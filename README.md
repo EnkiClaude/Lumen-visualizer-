@@ -1,0 +1,87 @@
+# Lumen
+
+Audio-reactive visualizer for macOS. Ships as a **VST3**, an **AU** and a **standalone app**.
+It passes audio through untouched. It analyses the sound and uses the results as cues
+to drive GLSL visuals. Every parameter can be automated by the DAW, mapped to MIDI CCs,
+or controlled over OSC.
+
+![Lumen](docs/screenshot.png)
+
+## Build (macOS)
+
+Requirements: Xcode command line tools and CMake 3.22 or later (`brew install cmake`).
+
+```sh
+cmake -B build -G Xcode          # or: -G Ninja -DCMAKE_BUILD_TYPE=Release
+cmake --build build --config Release
+```
+
+JUCE 8.0.10 is downloaded automatically. If you'd rather use a local copy, clone it into `./JUCE`.
+The build installs the plugins into `~/Library/Audio/Plug-Ins/{VST3,Components}`.
+The standalone app is in `build/Lumen_artefacts/Release/Standalone/Lumen.app`.
+
+> Logic Pro only loads AUs. Ableton, Bitwig, Reaper and others can use the VST3.
+
+## How it works
+
+```
+audio thread ──► lock-free FIFO ──► analyser thread ──► cues (0..1) ──► mod matrix ──► OpenGL shader
+     │                                                                     ▲
+     └─ MIDI CC (learned) ─────────────► parameters ◄── OSC (UDP) ◄────────┘ (also DAW automation)
+```
+
+| Part | File |
+|---|---|
+| Parameters (all automatable) | `Source/Parameters.h` |
+| Analysis: level, low/mid/high bands, onsets, spectral brightness, beat and bar ramps | `Source/AudioAnalyzer.*` |
+| Pass-through processor, sidechain, state | `Source/PluginProcessor.*` |
+| MIDI learn | `Source/MidiLearn.*` |
+| OSC receiver | `Source/OscController.*` |
+| Shader renderer | `Source/VisualizerComponent.*` |
+| UI: knobs, mod matrix, MIDI/OSC tab, meters, pop-out window | `Source/PluginEditor.*` |
+
+### Cues
+**Level, Low, Mid, High, Brightness** are smoothed by the Attack/Release settings.
+**Onset** jumps to 1 on each transient and then decays; *Onset Sens* sets the threshold.
+**Beat Ramp / Bar Ramp** are 0→1 sawtooth ramps locked to the host tempo. When the host
+is stopped, or in the standalone app, they run at *Free BPM*.
+
+### Sidechain
+Enable the sidechain input in your DAW and set **Analyse** to *Sidechain*. The visuals
+then follow, say, the kick drum, while Lumen sits on another track.
+
+### MIDI
+1. Click **MIDI Learn**, click a knob, then move a control on your controller.
+2. Right-click a knob while in learn mode to remove its mapping.
+
+Mappings are saved with the project or preset.
+In the standalone app, choose your MIDI device under **Options → Audio/MIDI Settings**.
+In a DAW, route MIDI to the plugin. In Ableton, send a MIDI track's output to the Lumen
+device; in Logic, use the MIDI FX sidechain menu on the plugin header.
+
+### OSC
+Lumen listens on UDP port **9000** by default; you can change this in the *MIDI / OSC* tab.
+
+```
+/lumen/<paramID>       float 0..1      e.g. /lumen/zoom 0.8
+/lumen/<paramID>/raw   float           e.g. /lumen/fallbackBpm/raw 128
+```
+
+The *MIDI / OSC* tab lists every parameter ID. If you run more than one instance, give
+each one its own port.
+
+### Standalone with a laptop mic
+Open the app. Under **Options → Audio/MIDI Settings**, pick the built-in microphone as
+the input. macOS will ask for microphone permission the first time. The app never plays
+the mic back to the speakers, so it can't feed back.
+
+### Visuals
+Double-click the view, or press **Pop Out**, to open the visuals in their own window.
+Double-click that window to go full screen, for example on a projector or second display.
+
+## Roadmap ideas
+- Multiple shaders/scenes, loaded from `.frag` files, with crossfades
+- Feedback/trails pass (ping-pong framebuffers)
+- Send cues out over OSC, and video over Syphon, to Resolume, TouchDesigner or OBS
+- A Metal renderer (Apple has deprecated OpenGL on macOS; it still works, including on Apple Silicon)
+- MIDI notes as triggers, plus 14-bit CC support

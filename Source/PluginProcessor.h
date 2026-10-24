@@ -1,0 +1,58 @@
+#pragma once
+
+#include <juce_audio_processors/juce_audio_processors.h>
+#include "AudioAnalyzer.h"
+#include "MidiLearn.h"
+#include "OscController.h"
+#include "Parameters.h"
+
+// Pass-through effect: audio is never changed. It's analysed and the results modulate
+// visual parameters, which the editor's OpenGL view renders.
+class LumenProcessor : public juce::AudioProcessor
+{
+public:
+    LumenProcessor();
+    ~LumenProcessor() override = default;
+
+    void prepareToPlay (double sampleRate, int samplesPerBlock) override;
+    void releaseResources() override {}
+    bool isBusesLayoutSupported (const BusesLayout&) const override;
+    void processBlock (juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
+    using AudioProcessor::processBlock;
+
+    juce::AudioProcessorEditor* createEditor() override;
+    bool hasEditor() const override { return true; }
+
+    const juce::String getName() const override { return JucePlugin_Name; }
+    bool acceptsMidi() const override  { return true; }
+    bool producesMidi() const override { return false; }
+    bool isMidiEffect() const override { return false; }
+    double getTailLengthSeconds() const override { return 0.0; }
+
+    int getNumPrograms() override    { return 1; }
+    int getCurrentProgram() override { return 0; }
+    void setCurrentProgram (int) override {}
+    const juce::String getProgramName (int) override { return {}; }
+    void changeProgramName (int, const juce::String&) override {}
+
+    void getStateInformation (juce::MemoryBlock&) override;
+    void setStateInformation (const void*, int) override;
+
+    // Base visual values plus modulation, each clamped to 0..1. Safe from any thread.
+    std::array<float, Params::numVisuals> getModulatedVisuals() const;
+
+    juce::AudioProcessorValueTreeState state;
+    AudioAnalyzer analyzer;
+    MidiLearn midiLearn;
+    OscController osc;
+
+    static constexpr int defaultOscPort = 9000;
+    void setOscPort (int port);
+
+private:
+    std::array<std::atomic<float>*, Params::numVisuals> visualValues {};
+    std::array<std::atomic<float>*, Params::numModSlots> slotSources {}, slotDestinations {}, slotAmounts {};
+    std::atomic<float>* analyseBusParam = nullptr;
+
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (LumenProcessor)
+};

@@ -1,0 +1,71 @@
+#pragma once
+
+#include <juce_audio_basics/juce_audio_basics.h>
+#include <juce_dsp/juce_dsp.h>
+#include "Parameters.h"
+
+// Turns incoming audio into smoothed 0..1 cues (level, bands, onsets, brightness, beat ramps).
+//
+// The audio thread only copies samples into a lock-free FIFO; FFT and smoothing run on
+// this class's own background thread, so analysis never costs audio-thread time.
+class AudioAnalyzer : private juce::Thread
+{
+public:
+    struct Settings
+    {
+        std::atomic<float>* gainDb      = nullptr;
+        std::atomic<float>* attackMs    = nullptr;
+        std::atomic<float>* releaseMs   = nullptr;
+        std::atomic<float>* sensitivity = nullptr;
+        std::atomic<float>* fallbackBpm = nullptr;
+    };
+
+    explicit AudioAnalyzer (Settings);
+    ~AudioAnalyzer() override;
+
+    void prepare (double sampleRate);
+
+    // Audio thread: real-time safe.
+    void pushSamples (const juce::AudioBuffer<float>& buffer);
+    void setTransport (bool hostIsPlaying, double ppqPosition, double bpm, int beatsPerBar);
+    void clearTransport();
+
+    // Any thread.
+    float getSource (int source) const noexcept;
+
+private:
+    void run() override;
+    void analyseFrame (float dtSeconds);
+    float smooth (float current, float target, float dtSeconds) const noexcept;
+
+    static constexpr int fftOrder = 11;
+    static constexpr int fftSize  = 1 << fftOrder;
+
+    Settings settings;
+
+    juce::AbstractFifo fifo { 1 << 15 };
+    std::vector<float> fifoData = std::vector<float> ((size_t) (1 << 15));
+
+    juce::dsp::FFT fft { fftOrder };
+    juce::dsp::WindowingFunction<float> window { (size_t) fftSize, juce::dsp::WindowingFunction<float>::hann };
+    std::vector<float> history = std::vector<float> ((size_t) fftSize);   // most recent fftSize samples
+    std::vector<float> fftData = std::vector<float> ((size_t) fftSize * 2);
+    std::vector<float> previousSpectrum = std::vector<float> ((size_t) fftSize / 2);
+    std::vector<float> scratch = std::vector<float> (4096);
+
+    std::atomic<double> sampleRate { 44100.0 };
+
+    // Transport, written by the audio thread.
+    std::atomic<bool>   transportValid { false }, transportPlaying { false };
+    std::atomic<double> transportPpq { 0.0 }, transportBpm { 120.0 }, transportStamp { 0.0 };
+    std::atomic<int>    transportBeatsPerBar { 4 };
+
+    // Analysis-thread state
+    float fluxMean = 0.0f, onsetEnvelope = 0.0f;
+    double freeRunBeats = 0.0, lastOnsetTime = 0.0;
+    std::array<float, Params::numSources> smoothed {};
+
+    std::array<std::atomic<float>, Params::numSources> outputs {};
+
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (AudioAnalyzer)
+};
