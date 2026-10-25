@@ -491,6 +491,102 @@ namespace
         return { c.getFloatRed(), c.getFloatGreen(), c.getFloatBlue() };
     }
 
+    // 3D models: drawn into their own buffer, which then becomes the media picture, so
+    // the effect layers, trails and blending all apply to them.
+    const char* modelVertexShader = R"(
+        attribute vec3 position;
+        attribute vec3 normal;
+        uniform mat4  uProjection;
+        uniform mat4  uModelView;
+        uniform float uScale;
+        uniform float uTime;
+        uniform float uWobble;
+        uniform float uLow;
+        uniform float uPointSize;
+        varying vec3  vNormal;
+        varying vec3  vView;
+        varying float vHeight;
+
+        void main()
+        {
+            // Wobble: the surface ripples along its normals, harder with the bass.
+            float ripple = sin (dot (position, vec3 (7.1, 5.3, 6.7)) + uTime * 4.0)
+                         * sin (dot (position, vec3 (-3.7, 8.9, 2.3)) - uTime * 3.1);
+            vec3 p = position + normal * ripple * uWobble * 0.18 * (0.35 + uLow * 1.3);
+
+            vec4 viewPosition = uModelView * vec4 (p * uScale, 1.0);
+            vNormal = (uModelView * vec4 (normal, 0.0)).xyz;
+            vView = -viewPosition.xyz;
+            vHeight = p.y;
+            gl_Position = uProjection * viewPosition;
+            gl_PointSize = uPointSize;
+        }
+    )";
+
+    const char* modelFragmentShader = R"(
+        uniform vec3  uStops[6];
+        uniform float uHueOffset;
+        uniform float uStyle;     // 0 shaded, 1 wireframe, 2 points, 3 x-ray
+        uniform float uHigh;
+        varying vec3  vNormal;
+        varying vec3  vView;
+        varying float vHeight;
+
+        vec3 palette (float t)
+        {
+            t = fract (t) * 6.0;
+            int i = int (t);
+            int j = i < 5 ? i + 1 : 0;
+            return mix (uStops[i], uStops[j], fract (t));
+        }
+
+        void main()
+        {
+            vec3 n = normalize (vNormal);
+            vec3 v = normalize (vView);
+            if (dot (n, v) < 0.0) n = -n;   // light both sides of thin surfaces
+
+            vec3 light = normalize (vec3 (0.5, 0.8, 0.6));
+            float diffuse = max (dot (n, light), 0.0);
+            float rim = pow (1.0 - max (dot (n, v), 0.0), 3.0);
+            float specular = pow (max (dot (reflect (-light, n), v), 0.0), 24.0);
+
+            vec3 col;
+            if (uStyle > 2.5)        // X-Ray: glowing edges, added together
+                col = palette (rim * 0.5 + uHueOffset + 0.3) * (rim * 1.4 + 0.03);
+            else if (uStyle > 0.5)   // Wireframe / Points: bright lines
+                col = palette (vHeight * 0.3 + uHueOffset) * 1.3;
+            else                     // Shaded with the palette, a highlight and a rim light
+                col = palette (vHeight * 0.25 + diffuse * 0.2 + uHueOffset) * (0.18 + 0.82 * diffuse)
+                    + specular * 0.5 + rim * palette (uHueOffset + 0.5) * (0.35 + uHigh);
+
+            gl_FragColor = vec4 (col, 1.0);
+        }
+    )";
+
+    std::unique_ptr<juce::OpenGLShaderProgram> buildModelProgram (juce::OpenGLContext& context)
+    {
+        auto program = std::make_unique<juce::OpenGLShaderProgram> (context);
+
+        if (! program->addVertexShader (juce::OpenGLHelpers::translateVertexShaderToV3 (modelVertexShader))
+            || ! program->addFragmentShader (juce::OpenGLHelpers::translateFragmentShaderToV3 (modelFragmentShader)))
+        {
+            DBG ("Model shader error: " << program->getLastError());
+            return {};
+        }
+
+        glBindAttribLocation (program->getProgramID(), 0, "position");
+        glBindAttribLocation (program->getProgramID(), 1, "normal");
+
+        if (! program->link())
+        {
+            DBG ("Model shader link error: " << program->getLastError());
+            return {};
+        }
+
+        return program;
+    }
+
     std::unique_ptr<juce::OpenGLShaderProgram> buildProgram (juce::OpenGLContext& context, const char* fragment)
     {
         auto program = std::make_unique<juce::OpenGLShaderProgram> (context);
@@ -711,6 +807,7 @@ void VisualizerComponent::newOpenGLContextCreated()
 {
     sceneShader   = buildProgram (context, sceneFragmentShader);
     presentShader = buildProgram (context, presentFragmentShader);
+    modelShader   = buildModelProgram (context);
 
     const GLfloat quad[] { -1.0f, -1.0f,  1.0f, -1.0f,  -1.0f, 1.0f,  1.0f, 1.0f };
 
@@ -739,8 +836,152 @@ void VisualizerComponent::openGLContextClosing()
     mediaFrameId = 0;
     mediaWidth = mediaHeight = 0;
 
+    releaseModelTarget();
+    if (modelVao != 0) glDeleteVertexArrays (1, &modelVao);
+    if (modelVbo != 0) glDeleteBuffers (1, &modelVbo);
+    if (modelIbo != 0) glDeleteBuffers (1, &modelIbo);
+    modelVao = modelVbo = modelIbo = 0;
+    modelIndexCount = 0;
+    modelShader.reset();
+
     sceneShader.reset();
     presentShader.reset();
+}
+
+void VisualizerComponent::uploadModel (const ModelMesh& mesh)
+{
+    if (modelVao == 0)
+    {
+        glGenVertexArrays (1, &modelVao);
+        glGenBuffers (1, &modelVbo);
+        glGenBuffers (1, &modelIbo);
+    }
+
+    glBindVertexArray (modelVao);
+
+    glBindBuffer (GL_ARRAY_BUFFER, modelVbo);
+    glBufferData (GL_ARRAY_BUFFER, (GLsizeiptr) (mesh.vertices.size() * sizeof (float)), mesh.vertices.data(), GL_STATIC_DRAW);
+    const auto stride = (GLsizei) (ModelMesh::floatsPerVertex * sizeof (float));
+    glEnableVertexAttribArray (0);
+    glVertexAttribPointer (0, 3, GL_FLOAT, GL_FALSE, stride, nullptr);
+    glEnableVertexAttribArray (1);
+    glVertexAttribPointer (1, 3, GL_FLOAT, GL_FALSE, stride, reinterpret_cast<const void*> (3 * sizeof (float)));
+
+    glBindBuffer (GL_ELEMENT_ARRAY_BUFFER, modelIbo);
+    glBufferData (GL_ELEMENT_ARRAY_BUFFER, (GLsizeiptr) (mesh.indices.size() * sizeof (juce::uint32)), mesh.indices.data(), GL_STATIC_DRAW);
+
+    glBindVertexArray (0);
+    modelIndexCount = (GLsizei) mesh.indices.size();
+}
+
+void VisualizerComponent::ensureModelTarget (int width, int height)
+{
+    if (width == modelTargetWidth && height == modelTargetHeight && modelTarget.framebuffer != 0)
+        return;
+
+    releaseModelTarget();
+    modelTargetWidth = width;
+    modelTargetHeight = height;
+
+    glGenTextures (1, &modelTarget.texture);
+    glBindTexture (GL_TEXTURE_2D, modelTarget.texture);
+    glTexImage2D (GL_TEXTURE_2D, 0, GL_RGBA8, width, height, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+    glTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    glTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_MIRRORED_REPEAT);
+    glTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_MIRRORED_REPEAT);
+    glBindTexture (GL_TEXTURE_2D, 0);
+
+    glGenRenderbuffers (1, &modelDepth);
+    glBindRenderbuffer (GL_RENDERBUFFER, modelDepth);
+    glRenderbufferStorage (GL_RENDERBUFFER, GL_DEPTH_COMPONENT24, width, height);
+    glBindRenderbuffer (GL_RENDERBUFFER, 0);
+
+    glGenFramebuffers (1, &modelTarget.framebuffer);
+    glBindFramebuffer (GL_FRAMEBUFFER, modelTarget.framebuffer);
+    glFramebufferTexture2D (GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, modelTarget.texture, 0);
+    glFramebufferRenderbuffer (GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, modelDepth);
+}
+
+void VisualizerComponent::releaseModelTarget()
+{
+    if (modelTarget.framebuffer != 0) glDeleteFramebuffers (1, &modelTarget.framebuffer);
+    if (modelTarget.texture != 0)     glDeleteTextures (1, &modelTarget.texture);
+    if (modelDepth != 0)              glDeleteRenderbuffers (1, &modelDepth);
+    modelTarget = {};
+    modelDepth = 0;
+    modelTargetWidth = modelTargetHeight = 0;
+}
+
+// Draws the 3D model into its own buffer. Leaves that buffer bound.
+void VisualizerComponent::renderModel (int width, int height, const std::array<float, Params::numVisuals>& v, float dt)
+{
+    using namespace Params;
+
+    modelAngle += dt * (v[modelSpin] - 0.5f) * 4.0f;   // 0.5 = still
+    const auto tilt  = (v[modelTilt] - 0.5f) * juce::MathConstants<float>::pi;
+    const auto style = (int) processor.state.getRawParameterValue (Params::modelStyle)->load();
+
+    ensureModelTarget (width, height);
+    glBindFramebuffer (GL_FRAMEBUFFER, modelTarget.framebuffer);
+    glViewport (0, 0, width, height);
+    glClearColor (0.0f, 0.0f, 0.0f, 0.0f);
+    glClear (GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+
+    // The media sampler reads pictures top row first, so draw upside down (top/bottom swapped).
+    const auto h = 0.42f;
+    const auto w = h * (float) width / (float) height;
+    const auto projection = juce::Matrix3D<float>::fromFrustum (-w, w, h, -h, 2.0f, 30.0f);
+    const auto modelView  = juce::Matrix3D<float>::fromTranslation ({ 0.0f, 0.0f, -5.0f })
+                          * juce::Matrix3D<float>::rotation ({ tilt, modelAngle, 0.0f });
+
+    if (style == 3)   // X-Ray: additive, no depth
+    {
+        glEnable (GL_BLEND);
+        glBlendFunc (GL_ONE, GL_ONE);
+    }
+    else
+    {
+        glEnable (GL_DEPTH_TEST);
+        glDepthFunc (GL_LESS);
+    }
+
+    if (style == 1) glPolygonMode (GL_FRONT_AND_BACK, GL_LINE);
+    if (style == 2) glEnable (GL_PROGRAM_POINT_SIZE);
+
+    modelShader->use();
+    modelShader->setUniformMat4 ("uProjection", projection.mat, 1, GL_FALSE);
+    modelShader->setUniformMat4 ("uModelView", modelView.mat, 1, GL_FALSE);
+    modelShader->setUniform ("uScale",     0.3f + v[modelSize] * 0.9f);   // 0.75 at the default size
+    modelShader->setUniform ("uTime",      time);
+    modelShader->setUniform ("uWobble",    v[modelWobble]);
+    modelShader->setUniform ("uLow",       processor.analyzer.getSource (srcLow));
+    modelShader->setUniform ("uHigh",      processor.analyzer.getSource (srcHigh));
+    modelShader->setUniform ("uPointSize", 2.5f * (float) context.getRenderingScale());
+    modelShader->setUniform ("uStyle",     (GLfloat) style);
+    modelShader->setUniform ("uHueOffset", v[hue] + hueDrift);
+    glUniform3fv (glGetUniformLocation (modelShader->getProgramID(), "uStops"), Palettes::numStops, paletteStopsFlat().data());
+
+    glBindVertexArray (modelVao);
+    glDrawElements (style == 2 ? GL_POINTS : GL_TRIANGLES, modelIndexCount, GL_UNSIGNED_INT, nullptr);
+    glBindVertexArray (0);
+
+    glPolygonMode (GL_FRONT_AND_BACK, GL_FILL);
+    glDisable (GL_PROGRAM_POINT_SIZE);
+    glDisable (GL_DEPTH_TEST);
+    glDisable (GL_BLEND);
+}
+
+std::array<float, Palettes::numStops * 3> VisualizerComponent::paletteStopsFlat() const
+{
+    std::array<float, Palettes::numStops * 3> stops;
+    for (size_t i = 0; i < (size_t) Palettes::numStops; ++i)
+    {
+        stops[i * 3]     = paletteShown[i].x;
+        stops[i * 3 + 1] = paletteShown[i].y;
+        stops[i * 3 + 2] = paletteShown[i].z;
+    }
+    return stops;
 }
 
 void VisualizerComponent::updateMediaTexture()
@@ -748,8 +989,17 @@ void VisualizerComponent::updateMediaTexture()
     auto& media = processor.media;
     media.update();
 
-    media.uploadIfChanged (mediaFrameId, [this] (const MediaFrame& frame)
+    media.uploadIfChanged (mediaFrameId, [this, &media] (const MediaFrame& frame)
     {
+        modelIndexCount = 0;
+
+        if (auto model = media.getModel())
+        {
+            uploadModel (*model);
+            mediaWidth = mediaHeight = 0;
+            return;
+        }
+
         if (frame.width == 0 || frame.pixels.empty())
         {
             mediaWidth = mediaHeight = 0;
@@ -908,6 +1158,11 @@ void VisualizerComponent::renderOpenGL()
     const auto& source = targets[(size_t) (1 - currentTarget)];
     const auto& dest   = targets[(size_t) currentTarget];
 
+    // --- Pass 0: a loaded 3D model is drawn first and used as the media picture
+    const auto showModel = processor.media.isModel() && modelIndexCount > 0 && modelShader != nullptr;
+    if (showModel)
+        renderModel (width, height, v, dt);
+
     // --- Pass 1: scene + echo into the offscreen buffer
     glBindFramebuffer (GL_FRAMEBUFFER, dest.framebuffer);
     glViewport (0, 0, width, height);
@@ -940,18 +1195,23 @@ void VisualizerComponent::renderOpenGL()
 
     // Media and effect layers
     const auto mediaMode = (int) processor.state.getRawParameterValue (Params::mediaMode)->load();
-    const auto turns = (mediaFileTurns + (int) processor.state.getRawParameterValue (Params::mediaRotate)->load()) % 4;
-    const auto hasFrame = processor.media.hasMedia() && mediaWidth > 0;
+    const auto rotate = (int) processor.state.getRawParameterValue (Params::mediaRotate)->load();
+    const auto turns = ((showModel ? 0 : mediaFileTurns) + rotate) % 4;
+    const auto hasFrame = showModel || (processor.media.hasMedia() && mediaWidth > 0);
+
+    // The model's buffer is exactly the view's size; pictures keep their own proportions.
+    const auto pictureWidth  = showModel ? (float) width  : (float) mediaWidth;
+    const auto pictureHeight = showModel ? (float) height : (float) mediaHeight;
 
     glActiveTexture (GL_TEXTURE1);
-    glBindTexture (GL_TEXTURE_2D, hasFrame ? mediaTexture : 0);
+    glBindTexture (GL_TEXTURE_2D, ! hasFrame ? 0 : (showModel ? modelTarget.texture : mediaTexture));
     glActiveTexture (GL_TEXTURE0);
 
     sceneShader->setUniform ("uMedia",       1);
     sceneShader->setUniform ("uMediaMode",   (GLfloat) (hasFrame ? mediaMode : 0));
     sceneShader->setUniform ("uMediaTurns",  (GLfloat) turns);
-    sceneShader->setUniform ("uMediaAspect", hasFrame ? (turns % 2 == 0 ? (float) mediaWidth / (float) mediaHeight
-                                                                        : (float) mediaHeight / (float) mediaWidth) : 1.0f);
+    sceneShader->setUniform ("uMediaAspect", hasFrame ? (turns % 2 == 0 ? pictureWidth / pictureHeight
+                                                                        : pictureHeight / pictureWidth) : 1.0f);
     sceneShader->setUniform ("uMediaHue",    v[hue]);
 
     const auto layers = processor.getEffectLayers();
@@ -968,14 +1228,7 @@ void VisualizerComponent::renderOpenGL()
     analyzer.getWaveform (waveform.data());
     sceneShader->setUniform ("uWave", waveform.data(), (GLsizei) waveform.size());
 
-    std::array<GLfloat, Palettes::numStops * 3> stops;
-    for (size_t i = 0; i < (size_t) Palettes::numStops; ++i)
-    {
-        stops[i * 3]     = paletteShown[i].x;
-        stops[i * 3 + 1] = paletteShown[i].y;
-        stops[i * 3 + 2] = paletteShown[i].z;
-    }
-    glUniform3fv (glGetUniformLocation (sceneShader->getProgramID(), "uStops"), Palettes::numStops, stops.data());
+    glUniform3fv (glGetUniformLocation (sceneShader->getProgramID(), "uStops"), Palettes::numStops, paletteStopsFlat().data());
 
     drawQuad();
 

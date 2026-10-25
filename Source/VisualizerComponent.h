@@ -9,7 +9,8 @@
 //   1. Scene pass, into an offscreen buffer: draw the current scene, then blend in the
 //      previous frame, slightly zoomed/rotated and faded ("echo" trails).
 //   2. Present pass: draw that buffer to the screen with vignette and flash.
-// Scene and palette changes crossfade over the Transition time.
+// Scene and palette changes crossfade over the Transition time. A loaded 3D model is drawn
+// first, into its own buffer, and then treated like any other media picture.
 //
 // Several can exist at once (e.g. the editor view and a pop-out window).
 class VisualizerComponent : public juce::Component,
@@ -47,12 +48,17 @@ private:
     void releaseTargets();
     void drawQuad();
     void updateMediaTexture();
+    void uploadModel (const ModelMesh&);
+    void ensureModelTarget (int width, int height);
+    void releaseModelTarget();
+    void renderModel (int width, int height, const std::array<float, Params::numVisuals>& visuals, float dt);
+    std::array<float, Palettes::numStops * 3> paletteStopsFlat() const;
     void showMessage (const juce::String&);
 
     LumenProcessor& processor;
     juce::OpenGLContext context;
 
-    std::unique_ptr<juce::OpenGLShaderProgram> sceneShader, presentShader;
+    std::unique_ptr<juce::OpenGLShaderProgram> sceneShader, presentShader, modelShader;
     juce::uint32 vao = 0, vbo = 0;
 
     // Ping-pong offscreen buffers for the feedback trails
@@ -64,6 +70,13 @@ private:
     juce::uint32 mediaTexture = 0;
     juce::uint64 mediaFrameId = 0;
     int mediaWidth = 0, mediaHeight = 0, mediaFileTurns = 0;
+
+    // 3D model: mesh buffers and a colour + depth target it's drawn into (render thread)
+    juce::uint32 modelVao = 0, modelVbo = 0, modelIbo = 0, modelDepth = 0;
+    juce::int32 modelIndexCount = 0;
+    Target modelTarget;
+    int modelTargetWidth = 0, modelTargetHeight = 0;
+    float modelAngle = 0.0f;
 
     std::atomic<int> logicalWidth { 1 }, logicalHeight { 1 };
 

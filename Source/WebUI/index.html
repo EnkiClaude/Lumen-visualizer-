@@ -93,7 +93,7 @@
         <div class="dropzone" id="media-drop">
           <div class="media-icon" id="media-icon"></div>
           <div class="media-name" id="media-name">No file loaded</div>
-          <div class="media-detail" id="media-detail">Drag an image or video onto the visuals, or choose one.</div>
+          <div class="media-detail" id="media-detail">Drag an image, video or 3D model onto the visuals, or choose one.</div>
           <div class="media-buttons">
             <button class="push" id="media-choose">Choose File&hellip;</button>
             <button class="push" id="media-clear">Remove</button>
@@ -104,6 +104,14 @@
           <select id="media-rotate"></select>
         </div>
         <div data-sliders="videoSpeed"></div>
+      </div>
+
+      <div id="model-section" hidden>
+        <h2><i class="dot-accent pink"></i>3D Model</h2>
+        <div class="card">
+          <div class="segmented" id="model-style"></div>
+          <div data-sliders="modelSpin modelSize modelTilt modelWobble"></div>
+        </div>
       </div>
 
       <h2>Effect Layers</h2>

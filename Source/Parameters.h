@@ -10,17 +10,21 @@ namespace Params
     //==============================================================================
     // Visual parameters: the base values that modulation is added on top of.
     enum Visual { zoom, rotation, warp, kaleido, hue, saturation, brightness, flash, speed, complexity,
-                  trails, echoZoom, echoTwist, colourCycle, wave, videoSpeed, numVisuals };
+                  trails, echoZoom, echoTwist, colourCycle, wave, videoSpeed,
+                  modelSpin, modelSize, modelTilt, modelWobble, numVisuals };
 
     inline const juce::StringArray visualIds   { "zoom", "rotation", "warp", "kaleido", "hue",
                                                  "saturation", "brightness", "flash", "speed", "complexity",
-                                                 "trails", "echoZoom", "echoTwist", "colourCycle", "wave", "videoSpeed" };
+                                                 "trails", "echoZoom", "echoTwist", "colourCycle", "wave", "videoSpeed",
+                                                 "modelSpin", "modelSize", "modelTilt", "modelWobble" };
     inline const juce::StringArray visualNames { "Zoom", "Rotation", "Warp", "Kaleido", "Hue",
                                                  "Saturation", "Brightness", "Flash", "Speed", "Complexity",
-                                                 "Trails", "Echo Zoom", "Echo Twist", "Colour Cycle", "Wave", "Video Speed" };
+                                                 "Trails", "Echo Zoom", "Echo Twist", "Colour Cycle", "Wave", "Video Speed",
+                                                 "Model Spin", "Model Size", "Model Tilt", "Model Wobble" };
     inline constexpr float visualDefaults[numVisuals] { 0.5f, 0.5f, 0.2f, 0.3f, 0.0f,
                                                         0.7f, 0.6f, 0.0f, 0.3f, 0.5f,
-                                                        0.6f, 0.6f, 0.5f, 0.15f, 0.3f, 0.5f };
+                                                        0.6f, 0.6f, 0.5f, 0.15f, 0.3f, 0.5f,
+                                                        0.62f, 0.5f, 0.6f, 0.2f };
 
     //==============================================================================
     // Scenes (the base pattern) and palettes (the colour scheme), MilkDrop-style.
@@ -54,6 +58,8 @@ namespace Params
     // Media mode: an image or video, processed by a stack of audio-reactive effect layers.
     inline const juce::String mediaMode   { "mediaMode" };
     inline const juce::String mediaRotate { "mediaRotate" };
+    inline const juce::String modelStyle  { "modelStyle" };
+    inline const juce::StringArray modelStyleNames { "Shaded", "Wireframe", "Points", "X-Ray" };
 
     enum MediaMode { mediaOff, mediaOnly, mediaOverScene };
     inline const juce::StringArray mediaModeNames   { "Off", "Media", "Media + Scene" };
@@ -118,7 +124,7 @@ namespace Params
         { srcBrightness, hue + 1,        0.3f  },
         { srcHigh,       warp + 1,       0.4f  },
         { srcLevel,      brightness + 1, 0.3f  },
-        { srcNone,       0,              0.0f  },
+        { srcLow,        modelSize + 1,  0.25f },   // 3D models pulse with the bass
         { srcNone,       0,              0.0f  },
         { srcNone,       0,              0.0f  },
     };
@@ -155,6 +161,7 @@ namespace Params
         auto media = std::make_unique<juce::AudioProcessorParameterGroup> ("media", "Media", "|");
         media->addChild (std::make_unique<juce::AudioParameterChoice> (juce::ParameterID { mediaMode, 1 }, "Media Mode", mediaModeNames, 0));
         media->addChild (std::make_unique<juce::AudioParameterChoice> (juce::ParameterID { mediaRotate, 1 }, "Media Rotate", mediaRotateNames, 0));
+        media->addChild (std::make_unique<juce::AudioParameterChoice> (juce::ParameterID { modelStyle, 1 }, "Model Style", modelStyleNames, 0));
 
         for (int l = 0; l < numEffectLayers; ++l)
         {

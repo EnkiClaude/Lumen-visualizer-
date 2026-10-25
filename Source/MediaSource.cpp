@@ -15,7 +15,7 @@ const juce::StringArray& MediaSource::videoExtensions()
 bool MediaSource::isSupported (const juce::File& f)
 {
     const auto extension = f.getFileExtension().trimCharactersAtStart (".").toLowerCase();
-    return imageExtensions().contains (extension) || videoExtensions().contains (extension);
+    return imageExtensions().contains (extension) || videoExtensions().contains (extension) || ModelLoader::isModelFile (f);
 }
 
 namespace
@@ -59,6 +59,21 @@ bool MediaSource::load (const juce::File& newFile, juce::String& error)
     else if (! isSupported (newFile))
         error = "Unsupported file type";
 
+    if (error.isEmpty() && ModelLoader::isModelFile (newFile))
+    {
+        // Normally models load in the background (LumenProcessor::loadMedia); this is the
+        // simple synchronous path.
+        auto mesh = ModelLoader::load (newFile, error);
+        if (mesh == nullptr)
+        {
+            setLoadError (error);
+            return false;
+        }
+
+        setModel (std::move (mesh), newFile);
+        return true;
+    }
+
     std::unique_ptr<VideoDecoder> newDecoder;
     MediaFrame newFrame;
 
@@ -79,6 +94,9 @@ bool MediaSource::load (const juce::File& newFile, juce::String& error)
     file = newFile;
     decoder = std::move (newDecoder);
     frame = std::move (newFrame);   // empty for video until the first frame arrives
+    model.reset();
+    loadingName.clear();
+    modelLoaded = false;
     video = decoder != nullptr;
     loaded = true;
     ++frameId;
@@ -94,11 +112,55 @@ void MediaSource::clear()
     const juce::ScopedLock sl (lock);
     decoder.reset();
     frame = {};
+    model.reset();
     file = juce::File();
     lastError.clear();
+    loadingName.clear();
     loaded = false;
     video = false;
+    modelLoaded = false;
     ++frameId;
+}
+
+void MediaSource::setModel (std::shared_ptr<const ModelMesh> newModel, const juce::File& newFile)
+{
+    const juce::ScopedLock sl (lock);
+    decoder.reset();
+    frame = {};
+    model = std::move (newModel);
+    file = newFile;
+    lastError.clear();
+    loadingName.clear();
+    video = false;
+    modelLoaded = model != nullptr;
+    loaded = model != nullptr;
+    ++frameId;   // renderers re-upload the mesh when this changes
+}
+
+void MediaSource::setLoading (const juce::String& fileName)
+{
+    const juce::ScopedLock sl (lock);
+    loadingName = fileName;
+    lastError.clear();
+}
+
+void MediaSource::setLoadError (const juce::String& error)
+{
+    const juce::ScopedLock sl (lock);
+    loadingName.clear();
+    lastError = error;
+}
+
+juce::String MediaSource::getLoadingName() const
+{
+    const juce::ScopedLock sl (lock);
+    return loadingName;
+}
+
+std::shared_ptr<const ModelMesh> MediaSource::getModel() const
+{
+    const juce::ScopedLock sl (lock);
+    return model;
 }
 
 void MediaSource::setPlaybackRate (float rate)

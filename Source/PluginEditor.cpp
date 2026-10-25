@@ -226,7 +226,10 @@ juce::var LumenEditor::statusState() const
     auto* mediaInfo = new juce::DynamicObject();
     mediaInfo->setProperty ("loaded", media.hasMedia());
     mediaInfo->setProperty ("name",   media.hasMedia() ? media.getFile().getFileName() : juce::String());
-    mediaInfo->setProperty ("kind",   media.isVideo() ? "Video" : "Image");
+    mediaInfo->setProperty ("kind",   media.isModel() ? "Model" : media.isVideo() ? "Video" : "Image");
+    mediaInfo->setProperty ("loading", media.getLoadingName());
+    if (auto model = media.getModel())
+        mediaInfo->setProperty ("triangles", (int) model->getNumTriangles());
     mediaInfo->setProperty ("width",  media.getSize().x);
     mediaInfo->setProperty ("height", media.getSize().y);
     mediaInfo->setProperty ("error",  media.getLastError());
@@ -307,8 +310,9 @@ void LumenEditor::chooseMediaFile()
     juce::StringArray patterns;
     for (auto& extension : MediaSource::imageExtensions()) patterns.add ("*." + extension);
     for (auto& extension : MediaSource::videoExtensions()) patterns.add ("*." + extension);
+    for (auto& extension : ModelLoader::extensions())      patterns.add ("*." + extension);
 
-    fileChooser = std::make_unique<juce::FileChooser> ("Choose an image or video",
+    fileChooser = std::make_unique<juce::FileChooser> ("Choose an image, video or 3D model",
                                                        processor.media.getFile().getParentDirectory(),
                                                        patterns.joinIntoString (";"));
 

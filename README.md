@@ -39,6 +39,7 @@ audio thread ──► lock-free FIFO ──► analyser thread ──► cues (
 | OSC receiver | `Source/OscController.*` |
 | Shader renderer | `Source/VisualizerComponent.*` |
 | Image/video loading (AVFoundation and ImageIO on macOS) | `Source/MediaSource.*`, `Source/MediaDecoders_*` |
+| 3D model loading (OBJ/STL, glTF via [cgltf](https://github.com/jkuhlmann/cgltf), USD via ModelIO) | `Source/ModelLoader*`, `Source/ThirdParty/cgltf.h` |
 | Editor: native visuals + web sidebar, pop-out window | `Source/PluginEditor.*` |
 | Sidebar interface (HTML/CSS/JavaScript) | `Source/WebUI/` |
 
@@ -77,7 +78,7 @@ relays, so they follow DAW automation, MIDI and OSC live.
 ### Media mode: pictures and video
 ![Media mode with a kaleidoscope layer over the Starburst scene](docs/media.png)
 
-Drag an image or video onto the visuals, or use **Choose File...** on the **Media** tab.
+Drag an image or video (or a [3D model](#3d-models)) onto the visuals, or use **Choose File...** on the **Media** tab.
 
 **Dragging from the Photos app** loads the original, not Photos' small preview. Lumen asks Photos to export it into `~/Library/Application Support/Lumen/Imports`; *Importing the original...* shows while that happens, which can take a moment if the file is in iCloud. You can delete old files from that folder whenever you like.
 
@@ -103,6 +104,20 @@ The effects menu is grouped:
 Palette Map, Duotone and Edge Glow take their colours from the current palette. The Visuals tab's Zoom, Rotation, Warp, Trails, Echo and colour controls apply to the media as well.
 
 The project stores the file's location, not the file itself. If you move or rename the file, load it again.
+
+### 3D models
+Drag a 3D model onto the visuals, or choose one on the **Media** tab.
+
+- **Formats:** OBJ, STL, glTF and GLB, plus USD/USDZ (Apple's format, e.g. iPhone 3D scans) on macOS.
+- **How it looks:** the model is drawn live in 3D and shaded with the current palette. Materials and textures in the file aren't used.
+- **The model becomes the media picture,** so the effect layers, trails, Zoom/Rotation and *Media + Scene* blending all apply to it.
+- **3D Model controls** appear on the Media tab while a model is loaded:
+  - **Style:** Shaded, Wireframe, Points or X-Ray.
+  - **Spin** (0.5 = still), **Size**, **Tilt** and **Wobble**. Wobble ripples the surface, harder with the bass.
+  - These four are also mod-matrix destinations. New instances route the bass to Model Size, so the model pulses with the kick.
+- **Large models** load in the background, up to 4 million triangles. Draco-compressed glTF isn't supported; re-export without compression.
+
+![A 3D model in X-Ray style with Kaleidoscope and Bloom layers over a scene](docs/model.png)
 
 ### Cues
 **Level, Low, Mid, High, Brightness** are smoothed by the Attack/Release settings.
@@ -135,7 +150,7 @@ Lumen listens on UDP port **9000** by default; you can change this on the **Cont
 The Control tab's *Addresses* list shows every parameter ID. Two more addresses control media:
 
 ```
-/lumen/media/load    string   full path of an image or video
+/lumen/media/load    string   full path of an image, video or 3D model
 /lumen/media/clear
 ```
 

@@ -49,17 +49,19 @@ target_sources(Lumen PRIVATE
     Source/PluginProcessor.cpp
     Source/PluginEditor.cpp
     Source/VisualizerComponent.cpp
-    Source/MediaSource.cpp)
+    Source/MediaSource.cpp
+    Source/ModelLoader.cpp)
 
 # Video and image decoding: AVFoundation/ImageIO on macOS, JUCE's image loader elsewhere.
 # FilePromises_mac.mm receives originals dragged from apps like Photos.
+# 3D models: OBJ/STL/glTF everywhere (ModelLoader.cpp, cgltf), USD/USDZ via ModelIO on macOS.
 if(APPLE)
-    target_sources(Lumen PRIVATE Source/MediaDecoders_mac.mm Source/FilePromises_mac.mm)
-    set_source_files_properties(Source/MediaDecoders_mac.mm Source/FilePromises_mac.mm
+    target_sources(Lumen PRIVATE Source/MediaDecoders_mac.mm Source/FilePromises_mac.mm Source/ModelLoader_mac.mm)
+    set_source_files_properties(Source/MediaDecoders_mac.mm Source/FilePromises_mac.mm Source/ModelLoader_mac.mm
                                 PROPERTIES COMPILE_FLAGS "-fobjc-arc")
     target_link_libraries(Lumen PRIVATE
         "-framework AVFoundation" "-framework CoreMedia" "-framework CoreVideo"
-        "-framework ImageIO")
+        "-framework ImageIO" "-framework ModelIO")
 else()
     target_sources(Lumen PRIVATE Source/MediaDecoders_stub.cpp)
 endif()

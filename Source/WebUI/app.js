@@ -19,6 +19,10 @@ const labels = {
   fallbackBpm: "Free BPM",
   onsetSensitivity: "Onset Sensitivity",
   colourCycle: "Colour Cycle",
+  modelSpin: "Spin",
+  modelSize: "Size",
+  modelTilt: "Tilt",
+  modelWobble: "Wobble",
 };
 const cycleLabels = ["Off", "Scenes", "Palettes", "Both", "All"];
 const nameOf = (id) => labels[id]
@@ -33,6 +37,7 @@ const icons = {
   shuffle: `<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 6h3c4 0 5 8 9 8h3M2.5 14h3c1.6 0 2.7-1.3 3.6-3M11 7c.9-.6 2-1 3.5-1h3M15.5 3.5 18 6l-2.5 2.5M15.5 11.5 18 14l-2.5 2.5"/></svg>`,
   left: `<svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M7.5 2 3.5 6l4 4"/></svg>`,
   photo: `<svg viewBox="0 0 30 30" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><rect x="3" y="5" width="24" height="20" rx="3"/><circle cx="10.5" cy="11.5" r="2.2"/><path d="M3.5 21.5 11 15l5 4.5 4-3.5 6.5 5.5"/></svg>`,
+  model: `<svg viewBox="0 0 30 30" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M15 3.5 25.5 9.5v11L15 26.5 4.5 20.5v-11z"/><path d="M4.5 9.5 15 15.5l10.5-6M15 15.5v11"/></svg>`,
   video: `<svg viewBox="0 0 30 30" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><rect x="3" y="6" width="18" height="18" rx="3"/><path d="M21 12.5 27 9v12l-6-3.5z"/></svg>`,
   right: `<svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 2l4 4-4 4"/></svg>`,
 };
@@ -378,6 +383,7 @@ function buildLayers() {
 function buildMedia() {
   bindSegmented($("#media-mode"), "mediaMode");
   bindSelect($("#media-rotate"), "mediaRotate");
+  bindSegmented($("#model-style"), "modelStyle");
   buildLayers();
 
   $("#media-icon").innerHTML = icons.photo;
@@ -401,18 +407,24 @@ function buildMedia() {
 function applyMediaStatus(media) {
   const zone = $("#media-drop");
   const detail = $("#media-detail");
+  const isModel = media.loaded && media.kind === "Model";
   zone.classList.toggle("loaded", media.loaded);
-  $("#media-icon").innerHTML = media.loaded && media.kind === "Video" ? icons.video : icons.photo;
-  $("#media-name").textContent = media.loaded ? media.name : "No file loaded";
+  $("#media-icon").innerHTML = isModel ? icons.model : media.loaded && media.kind === "Video" ? icons.video : icons.photo;
+  $("#media-name").textContent = media.loading ? media.loading : media.loaded ? media.name : "No file loaded";
   $("#media-clear").disabled = !media.loaded;
+  $("#model-section").hidden = !isModel;
 
   detail.classList.toggle("error", !!media.error);
   if (media.error)
     detail.textContent = media.error;
+  else if (media.loading)
+    detail.textContent = "Loading 3D model...";
+  else if (isModel)
+    detail.textContent = `3D model, ${Number(media.triangles).toLocaleString("en-US")} triangles`;
   else if (media.loaded)
     detail.textContent = media.width > 0 ? `${media.kind}, ${media.width} \u00d7 ${media.height}` : `${media.kind}, loading`;
   else
-    detail.textContent = "Drag an image or video onto the visuals, or choose one.";
+    detail.textContent = "Drag an image, video or 3D model onto the visuals, or choose one.";
 }
 
 // ---------------------------------------------------------------------------
@@ -469,7 +481,7 @@ const choiceIds = new Set(window.__JUCE__.initialisationData.__juce__comboBoxes 
 
 function groupOf(id) {
   if (/^mod\d/.test(id)) return "Modulation";
-  if (/^fx\d/.test(id) || id.startsWith("media")) return "Media";
+  if (/^fx\d/.test(id) || id.startsWith("media") || id.startsWith("model")) return "Media";
   if (["inputGain", "attack", "release", "onsetSensitivity", "fallbackBpm", "analyseBus"].includes(id)) return "Audio";
   if (id.startsWith("cycle") || id === "transition") return "Auto Cycle";
   return "Visuals";
@@ -477,7 +489,7 @@ function groupOf(id) {
 
 const searchIndex = info.params.map((p) => {
   // Numbered controls (layers, routes) need their full name to make sense out of context.
-  const label = /^(fx|mod)\d/.test(p.id) ? p.name : nameOf(p.id);
+  const label = /^(fx|mod)\d|^model/.test(p.id) ? p.name : nameOf(p.id);
   return { id: p.id, label, group: groupOf(p.id), text: `${label} ${p.name} ${groupOf(p.id)}`.toLowerCase() };
 });
 const resultRows = new Map();   // built on first match, then reused

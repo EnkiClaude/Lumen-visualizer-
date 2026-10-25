@@ -154,20 +154,56 @@ std::array<LumenProcessor::EffectLayer, Params::numEffectLayers> LumenProcessor:
     return layers;
 }
 
-bool LumenProcessor::loadMedia (const juce::File& file)
+bool LumenProcessor::loadMedia (const juce::File& file, bool switchMediaModeOn)
 {
+    const auto generation = ++mediaLoadGeneration;
+
+    auto switchModeOn = [this, switchMediaModeOn]
+    {
+        if (switchMediaModeOn && (int) state.getRawParameterValue (Params::mediaMode)->load() == Params::mediaOff)
+            setChoice (Params::mediaMode, Params::mediaOnly);
+    };
+
+    if (ModelLoader::isModelFile (file))
+    {
+        // Big models can take a while to parse, so do it off the message thread.
+        media.setLoading (file.getFileName());
+
+        juce::Thread::launch ([weak = juce::WeakReference<LumenProcessor> (this), file, generation, switchModeOn]
+        {
+            juce::String error;
+            auto mesh = ModelLoader::load (file, error);
+
+            juce::MessageManager::callAsync ([weak, file, generation, switchModeOn, mesh, error]
+            {
+                if (weak == nullptr || weak->mediaLoadGeneration != generation)
+                    return;
+
+                if (mesh == nullptr)
+                {
+                    weak->media.setLoadError (file.getFileName() + ": " + error);   // the previous media stays up
+                    return;
+                }
+
+                weak->media.setModel (mesh, file);
+                switchModeOn();
+            });
+        });
+
+        return true;
+    }
+
     juce::String error;
     if (! media.load (file, error))
         return false;
 
-    if ((int) state.getRawParameterValue (Params::mediaMode)->load() == Params::mediaOff)
-        setChoice (Params::mediaMode, Params::mediaOnly);
-
+    switchModeOn();
     return true;
 }
 
 void LumenProcessor::clearMedia()
 {
+    ++mediaLoadGeneration;   // drop any model still loading
     media.clear();
 }
 
@@ -297,9 +333,8 @@ void LumenProcessor::setStateInformation (const void* data, int sizeInBytes)
         if (weak == nullptr)
             return;
 
-        juce::String error;
         if (mediaFile.existsAsFile())
-            weak->media.load (mediaFile, error);
+            weak->loadMedia (mediaFile, false);
         else
             weak->media.clear();
     };

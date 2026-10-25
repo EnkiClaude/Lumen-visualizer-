@@ -53,8 +53,9 @@ public:
     OscController osc;
     MediaSource media;
 
-    // Message thread. Loads an image/video and switches Media mode on if it was off.
-    bool loadMedia (const juce::File&);
+    // Message thread. Loads an image, video or 3D model (models load in the background)
+    // and, unless told otherwise, switches Media mode on if it was off.
+    bool loadMedia (const juce::File&, bool switchMediaModeOn = true);
     void clearMedia();
 
     static constexpr int defaultOscPort = 9000;
@@ -73,6 +74,7 @@ private:
 
     juce::Random random;
     juce::int64 lastCycleIndex = -1;
+    int mediaLoadGeneration = 0;   // so only the newest of several overlapping loads wins
 
     std::array<std::atomic<float>*, Params::numVisuals> visualValues {};
     std::array<std::atomic<float>*, Params::numModSlots> slotSources {}, slotDestinations {}, slotAmounts {};

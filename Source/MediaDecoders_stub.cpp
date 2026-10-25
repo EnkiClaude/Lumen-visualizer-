@@ -12,3 +12,11 @@ bool loadImageNatively (const juce::File&, MediaFrame&, int)
 {
     return false;
 }
+
+#include "ModelLoader.h"
+
+std::shared_ptr<ModelMesh> loadModelNatively (const juce::File& file, juce::String& error)
+{
+    error = "." + file.getFileExtension().trimCharactersAtStart (".") + " models need macOS";
+    return nullptr;
+}
