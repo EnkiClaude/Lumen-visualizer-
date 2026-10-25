@@ -10,7 +10,7 @@
 //
 // Ints are accepted too. Works in the plugin and the standalone app.
 //
-//   /lumen/media/load     <string path>     load an image or video
+//   /lumen/media/load     <string path>     load an image, video or 3D model
 //   /lumen/media/clear                      remove it
 class OscController : private juce::OSCReceiver,
                       private juce::OSCReceiver::Listener<juce::OSCReceiver::MessageLoopCallback>
