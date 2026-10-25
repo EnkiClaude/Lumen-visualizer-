@@ -81,7 +81,7 @@ namespace
 
             if (error == nil && fileURL != nil)
             {
-                const juce::File file (juce::String ([fileURL.path UTF8String]));
+                const juce::File file { juce::String::fromUTF8 (fileURL.path.UTF8String) };
 
                 if (MediaSource::isSupported (file) && ! delivered->exchange (true))
                 {
@@ -91,7 +91,7 @@ namespace
             }
 
             if (isLast && ! delivered->exchange (true))
-                deliver (callback, {}, error != nil ? juce::String ([error.localizedDescription UTF8String])
+                deliver (callback, {}, error != nil ? juce::String::fromUTF8 (error.localizedDescription.UTF8String)
                                                     : juce::String ("The app didn't provide a file Lumen can open"));
         }];
     }

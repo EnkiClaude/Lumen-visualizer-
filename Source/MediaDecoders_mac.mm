@@ -183,7 +183,7 @@ namespace
         bool fail (NSError* nsError)
         {
             const juce::ScopedLock sl (frameLock);
-            error = nsError != nil ? juce::String ([nsError.localizedDescription UTF8String])
+            error = nsError != nil ? juce::String::fromUTF8 (nsError.localizedDescription.UTF8String)
                                    : juce::String ("Couldn't decode this video");
             return false;
         }

@@ -69,10 +69,11 @@ std::shared_ptr<ModelMesh> loadModelNatively (const juce::File& file, juce::Stri
 {
     @autoreleasepool
     {
-        NSString* path = [NSString stringWithUTF8String: file.getFullPathName().toRawUTF8()] ?: @"";
-        NSURL* url = [NSURL fileURLWithPath: path];
+        NSString* path = [NSString stringWithUTF8String: file.getFullPathName().toRawUTF8()];
+        NSURL* url = path != nil ? [NSURL fileURLWithPath: path] : nil;
+        NSString* extension = url.pathExtension;
 
-        if (! [MDLAsset canImportFileExtension: url.pathExtension ?: @""])
+        if (url == nil || extension == nil || ! [MDLAsset canImportFileExtension: extension])
         {
             error = "This macOS version can't open ." + file.getFileExtension().trimCharactersAtStart (".") + " files";
             return nullptr;
