@@ -33,6 +33,14 @@ public:
     // Any thread.
     float getSource (int source) const noexcept;
 
+    // Recent waveform, -1..1, aligned to a rising zero crossing so it doesn't jitter.
+    static constexpr int waveformSize = 128;
+    void getWaveform (float* dest) const noexcept;
+
+    // Running beat count (host transport or free-running clock) and the time signature.
+    double getBeats() const noexcept { return beatsOut.load(); }
+    int getBeatsPerBar() const noexcept { return beatsPerBarOut.load(); }
+
 private:
     void run() override;
     void analyseFrame (float dtSeconds);
@@ -66,6 +74,9 @@ private:
     std::array<float, Params::numSources> smoothed {};
 
     std::array<std::atomic<float>, Params::numSources> outputs {};
+    std::array<std::atomic<float>, waveformSize> waveform {};
+    std::atomic<double> beatsOut { 0.0 };
+    std::atomic<int> beatsPerBarOut { 4 };
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (AudioAnalyzer)
 };

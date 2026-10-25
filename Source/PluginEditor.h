@@ -6,6 +6,7 @@
 
 class VisualsPanel;
 class ModMatrixPanel;
+class AnalysisPanel;
 class ControlPanel;
 class MeterStrip;
 
@@ -31,11 +32,18 @@ private:
     juce::Label title;
     juce::TextButton learnButton { "MIDI Learn" }, popOutButton { "Pop Out" };
 
+    juce::ComboBox sceneBox, paletteBox;
+    juce::TextButton scenePrev { "<" }, sceneNext { ">" }, palettePrev { "<" }, paletteNext { ">" };
+    juce::TextButton randomButton { "Random" };
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> sceneAttachment, paletteAttachment;
+    std::unique_ptr<juce::Component> paletteSwatch;
+
     std::unique_ptr<VisualizerComponent> visualizer;
     std::unique_ptr<MeterStrip> meters;
     juce::TabbedComponent tabs { juce::TabbedButtonBar::TabsAtTop };
     VisualsPanel* visualsPanel = nullptr;
     ModMatrixPanel* matrixPanel = nullptr;
+    AnalysisPanel* analysisPanel = nullptr;
     ControlPanel* controlPanel = nullptr;
 
     std::unique_ptr<juce::DocumentWindow> popOutWindow;

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <juce_audio_processors/juce_audio_processors.h>
+#include "Palettes.h"
 
 // Every parameter here is host-automatable, MIDI-learnable and addressable over OSC
 // as /lumen/<id> (normalised 0..1) or /lumen/<id>/raw (real value).
@@ -8,14 +9,39 @@ namespace Params
 {
     //==============================================================================
     // Visual parameters: the base values that modulation is added on top of.
-    enum Visual { zoom, rotation, warp, kaleido, hue, saturation, brightness, flash, speed, complexity, numVisuals };
+    enum Visual { zoom, rotation, warp, kaleido, hue, saturation, brightness, flash, speed, complexity,
+                  trails, echoZoom, echoTwist, colourCycle, wave, numVisuals };
 
     inline const juce::StringArray visualIds   { "zoom", "rotation", "warp", "kaleido", "hue",
-                                                 "saturation", "brightness", "flash", "speed", "complexity" };
+                                                 "saturation", "brightness", "flash", "speed", "complexity",
+                                                 "trails", "echoZoom", "echoTwist", "colourCycle", "wave" };
     inline const juce::StringArray visualNames { "Zoom", "Rotation", "Warp", "Kaleido", "Hue",
-                                                 "Saturation", "Brightness", "Flash", "Speed", "Complexity" };
+                                                 "Saturation", "Brightness", "Flash", "Speed", "Complexity",
+                                                 "Trails", "Echo Zoom", "Echo Twist", "Colour Cycle", "Wave" };
     inline constexpr float visualDefaults[numVisuals] { 0.5f, 0.5f, 0.2f, 0.3f, 0.0f,
-                                                        0.7f, 0.6f, 0.0f, 0.3f, 0.5f };
+                                                        0.7f, 0.6f, 0.0f, 0.3f, 0.5f,
+                                                        0.6f, 0.6f, 0.5f, 0.15f, 0.3f };
+
+    //==============================================================================
+    // Scenes (the base pattern) and palettes (the colour scheme), MilkDrop-style.
+    inline const juce::String scene   { "scene" };
+    inline const juce::String palette { "palette" };
+
+    inline const juce::StringArray sceneNames { "Kaleido Rings", "Tunnel", "Plasma", "Starburst",
+                                                "Wave Ring", "Scope", "Julia" };
+
+    // Auto-cycle: change scene and/or palette every N bars, with a crossfade.
+    inline const juce::String cycleMode   { "cycleMode" };
+    inline const juce::String cycleLength { "cycleLength" };
+    inline const juce::String transition  { "transition" };
+
+    enum CycleMode { cycleOff, cycleScenes, cyclePalettes, cycleBoth, cycleEverything };
+    inline const juce::StringArray cycleModeNames { "Off", "Scenes", "Palettes", "Scenes + Palettes", "Everything" };
+    inline const juce::StringArray cycleLengthNames { "1 bar", "2 bars", "4 bars", "8 bars", "16 bars", "32 bars" };
+    inline constexpr int cycleLengthBars[] { 1, 2, 4, 8, 16, 32 };
+
+    // Visual parameters that "Randomise" and the Everything cycle mode are allowed to change.
+    inline constexpr Visual randomisable[] { zoom, warp, kaleido, complexity, trails, echoZoom, echoTwist, wave };
 
     //==============================================================================
     // Audio cues produced by the analyser. All are 0..1.
@@ -78,7 +104,18 @@ namespace Params
                                                                           visualNames[i],
                                                                           juce::NormalisableRange<float> (0.0f, 1.0f),
                                                                           visualDefaults[i], twoDecimals()));
+
+        group->addChild (std::make_unique<juce::AudioParameterChoice> (juce::ParameterID { scene, 1 }, "Scene", sceneNames, 0));
+        group->addChild (std::make_unique<juce::AudioParameterChoice> (juce::ParameterID { palette, 1 }, "Palette", Palettes::names(), 0));
         layout.add (std::move (group));
+
+        auto cycle = std::make_unique<juce::AudioProcessorParameterGroup> ("cycle", "Auto Cycle", "|");
+        cycle->addChild (std::make_unique<juce::AudioParameterChoice> (juce::ParameterID { cycleMode, 1 }, "Auto Cycle", cycleModeNames, 0));
+        cycle->addChild (std::make_unique<juce::AudioParameterChoice> (juce::ParameterID { cycleLength, 1 }, "Cycle Every", cycleLengthNames, 3));
+        cycle->addChild (std::make_unique<juce::AudioParameterFloat> (juce::ParameterID { transition, 1 }, "Transition",
+                                                                      juce::NormalisableRange<float> (0.0f, 10.0f, 0.1f), 2.0f,
+                                                                      juce::AudioParameterFloatAttributes().withLabel ("s")));
+        layout.add (std::move (cycle));
 
         auto analysis = std::make_unique<juce::AudioProcessorParameterGroup> ("analysis", "Analysis", "|");
         analysis->addChild (std::make_unique<juce::AudioParameterFloat> (juce::ParameterID { inputGain, 1 }, "Input Gain",

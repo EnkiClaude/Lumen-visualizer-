@@ -97,6 +97,31 @@ static LabelledSlider makeSlider (juce::Component& parent, LumenEditor& editor, 
 }
 
 //==============================================================================
+// Lays out labelled knobs in a grid, a row at a time.
+static void layoutKnobs (std::vector<LabelledSlider>& controls, size_t first, size_t last,
+                         juce::Rectangle<int>& area, int columns, int cellHeight)
+{
+    const auto cellWidth = area.getWidth() / columns;
+    juce::Rectangle<int> row;
+
+    for (size_t i = first; i < last; ++i)
+    {
+        if ((i - first) % (size_t) columns == 0)
+            row = area.removeFromTop (cellHeight);
+
+        auto cell = row.removeFromLeft (cellWidth);
+        controls[i].label->setBounds (cell.removeFromTop (16));
+        controls[i].slider->setBounds (cell);
+    }
+}
+
+static void styleHeader (juce::Label& label, const juce::String& text)
+{
+    label.setText (text, juce::dontSendNotification);
+    label.setFont (juce::FontOptions (14.0f, juce::Font::bold));
+}
+
+//==============================================================================
 class VisualsPanel : public juce::Component
 {
 public:
@@ -105,46 +130,38 @@ public:
         for (int i = 0; i < Params::numVisuals; ++i)
             controls.push_back (makeSlider (*this, editor, p, Params::visualIds[i], Params::visualNames[i]));
 
-        analysisHeader.setText ("Analysis", juce::dontSendNotification);
-        analysisHeader.setFont (juce::FontOptions (14.0f, juce::Font::bold));
-        addAndMakeVisible (analysisHeader);
+        styleHeader (cycleHeader, "Auto Cycle");
+        addAndMakeVisible (cycleHeader);
 
-        controls.push_back (makeSlider (*this, editor, p, Params::inputGain,   "Input Gain"));
-        controls.push_back (makeSlider (*this, editor, p, Params::attack,      "Attack"));
-        controls.push_back (makeSlider (*this, editor, p, Params::release,     "Release"));
-        controls.push_back (makeSlider (*this, editor, p, Params::sensitivity, "Onset Sens"));
-        controls.push_back (makeSlider (*this, editor, p, Params::fallbackBpm, "Free BPM"));
+        modeBox.addItemList (Params::cycleModeNames, 1);
+        lengthBox.addItemList (Params::cycleLengthNames, 1);
+        modeAttachment   = std::make_unique<ComboAttachment> (p.state, Params::cycleMode, modeBox);
+        lengthAttachment = std::make_unique<ComboAttachment> (p.state, Params::cycleLength, lengthBox);
+        modeBox.setTooltip ("Change scene and/or palette automatically, in time with the music");
+        lengthBox.setTooltip ("How often auto cycle changes the look");
+        addAndMakeVisible (modeBox);
+        addAndMakeVisible (lengthBox);
 
-        busBox.addItemList (p.state.getParameter (Params::analyseBus)->getAllValueStrings(), 1);
-        busAttachment = std::make_unique<ComboAttachment> (p.state, Params::analyseBus, busBox);
-        addAndMakeVisible (busBox);
+        controls.push_back (makeSlider (*this, editor, p, Params::transition, "Transition"));
     }
 
     void resized() override
     {
         auto area = getLocalBounds().reduced (6);
-        constexpr int cols = 4, cellH = 98;
-        const auto cellW = area.getWidth() / cols;
+        layoutKnobs (controls, 0, (size_t) Params::numVisuals, area, 5, 90);
 
-        auto layoutCells = [&] (size_t first, size_t last, juce::Rectangle<int>& region)
-        {
-            for (size_t i = first; i < last; ++i)
-            {
-                if ((i - first) % cols == 0)
-                    rowArea = region.removeFromTop (cellH);
+        area.removeFromTop (10);
+        cycleHeader.setBounds (area.removeFromTop (22));
 
-                auto cell = rowArea.removeFromLeft (cellW);
-                controls[i].label->setBounds (cell.removeFromTop (16));
-                controls[i].slider->setBounds (cell);
-            }
-        };
+        auto row = area.removeFromTop (90);
+        auto transitionCell = row.removeFromRight (90);
+        controls.back().label->setBounds (transitionCell.removeFromTop (16));
+        controls.back().slider->setBounds (transitionCell);
 
-        layoutCells (0, (size_t) Params::numVisuals, area);
-        area.removeFromTop (6);
-        auto header = area.removeFromTop (24);
-        busBox.setBounds (header.removeFromRight (130));
-        analysisHeader.setBounds (header);
-        layoutCells ((size_t) Params::numVisuals, controls.size(), area);
+        auto boxes = row.withTrimmedRight (10).reduced (0, 16);
+        modeBox.setBounds (boxes.removeFromTop (26).reduced (0, 1));
+        boxes.removeFromTop (6);
+        lengthBox.setBounds (boxes.removeFromTop (26).reduced (0, 1));
     }
 
     void refreshLearnState()
@@ -155,10 +172,59 @@ public:
 
 private:
     std::vector<LabelledSlider> controls;
-    juce::Label analysisHeader;
+    juce::Label cycleHeader;
+    juce::ComboBox modeBox, lengthBox;
+    std::unique_ptr<ComboAttachment> modeAttachment, lengthAttachment;
+};
+
+//==============================================================================
+class AnalysisPanel : public juce::Component
+{
+public:
+    AnalysisPanel (LumenEditor& editor, LumenProcessor& p)
+    {
+        controls.push_back (makeSlider (*this, editor, p, Params::inputGain,   "Input Gain"));
+        controls.push_back (makeSlider (*this, editor, p, Params::attack,      "Attack"));
+        controls.push_back (makeSlider (*this, editor, p, Params::release,     "Release"));
+        controls.push_back (makeSlider (*this, editor, p, Params::sensitivity, "Onset Sens"));
+        controls.push_back (makeSlider (*this, editor, p, Params::fallbackBpm, "Free BPM"));
+
+        styleHeader (busLabel, "Analyse");
+        addAndMakeVisible (busLabel);
+        busBox.addItemList (p.state.getParameter (Params::analyseBus)->getAllValueStrings(), 1);
+        busAttachment = std::make_unique<ComboAttachment> (p.state, Params::analyseBus, busBox);
+        addAndMakeVisible (busBox);
+
+        hint.setText ("Attack/Release smooth the Level, band and Brightness cues. Free BPM drives the beat "
+                      "ramps and auto cycle when the host isn't playing (or in the standalone app).",
+                      juce::dontSendNotification);
+        hint.setFont (juce::FontOptions (12.0f));
+        hint.setColour (juce::Label::textColourId, juce::Colours::grey);
+        addAndMakeVisible (hint);
+    }
+
+    void resized() override
+    {
+        auto area = getLocalBounds().reduced (6);
+        auto busRow = area.removeFromTop (28);
+        busLabel.setBounds (busRow.removeFromLeft (70));
+        busBox.setBounds (busRow.removeFromLeft (150).reduced (0, 1));
+        area.removeFromTop (8);
+        layoutKnobs (controls, 0, controls.size(), area, 4, 98);
+        hint.setBounds (area.removeFromTop (60));
+    }
+
+    void refreshLearnState()
+    {
+        for (auto& c : controls)
+            c.slider->refreshLearnState();
+    }
+
+private:
+    std::vector<LabelledSlider> controls;
+    juce::Label busLabel, hint;
     juce::ComboBox busBox;
     std::unique_ptr<ComboAttachment> busAttachment;
-    juce::Rectangle<int> rowArea;
 };
 
 //==============================================================================
@@ -321,6 +387,41 @@ private:
 };
 
 //==============================================================================
+// Preview of the current palette's gradient. Click to step to the next palette.
+class PaletteSwatch : public juce::Component,
+                      public juce::SettableTooltipClient
+{
+public:
+    explicit PaletteSwatch (LumenProcessor& p) : processor (p)
+    {
+        setTooltip ("Current colour palette. Click for the next one.");
+        setMouseCursor (juce::MouseCursor::PointingHandCursor);
+    }
+
+    void paint (juce::Graphics& g) override
+    {
+        const auto palette = (int) processor.state.getRawParameterValue (Params::palette)->load();
+        auto area = getLocalBounds().toFloat().reduced (1.0f);
+
+        juce::ColourGradient gradient;
+        gradient.point1 = area.getTopLeft();
+        gradient.point2 = area.getTopRight();
+        for (int i = 0; i <= 12; ++i)
+            gradient.addColour (i / 12.0, Palettes::colourAt (palette, (float) i / 12.0f));
+
+        g.setGradientFill (gradient);
+        g.fillRoundedRectangle (area, 4.0f);
+        g.setColour (juce::Colours::white.withAlpha (0.3f));
+        g.drawRoundedRectangle (area, 4.0f, 1.0f);
+    }
+
+    void mouseUp (const juce::MouseEvent&) override { processor.stepChoice (Params::palette, 1); }
+
+private:
+    LumenProcessor& processor;
+};
+
+//==============================================================================
 class MeterStrip : public juce::Component
 {
 public:
@@ -366,12 +467,13 @@ public:
         setUsingNativeTitleBar (true);
 
         auto* view = new VisualizerComponent (p);
-        view->onDoubleClick = [this] { setFullScreen (! isFullScreen()); };
+        view->onDoubleClick = view->onToggleFullScreen = [this] { setFullScreen (! isFullScreen()); };
         setContentOwned (view, false);
 
         setResizable (true, false);
         centreWithSize (1280, 720);
         setVisible (true);
+        view->grabKeyboardFocus();
     }
 
     void closeButtonPressed() override { closeCallback(); }
@@ -400,6 +502,31 @@ LumenEditor::LumenEditor (LumenProcessor& p)
     };
     addAndMakeVisible (learnButton);
 
+    auto setUpChoice = [this] (juce::ComboBox& box, const juce::StringArray& names, const juce::String& id,
+                               std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment>& attachment,
+                               juce::TextButton& prev, juce::TextButton& next)
+    {
+        box.addItemList (names, 1);
+        attachment = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment> (processor.state, id, box);
+        prev.onClick = [this, id] { processor.stepChoice (id, -1); };
+        next.onClick = [this, id] { processor.stepChoice (id, 1); };
+
+        for (auto* c : { (juce::Component*) &prev, (juce::Component*) &box, (juce::Component*) &next })
+            addAndMakeVisible (c);
+    };
+
+    setUpChoice (sceneBox,   Params::sceneNames, Params::scene,   sceneAttachment,   scenePrev,   sceneNext);
+    setUpChoice (paletteBox, Palettes::names(),  Params::palette, paletteAttachment, palettePrev, paletteNext);
+    sceneBox.setTooltip ("Scene: the base pattern (keys: Space / Left / Right)");
+    paletteBox.setTooltip ("Colour palette (keys: Up / Down)");
+
+    paletteSwatch = std::make_unique<PaletteSwatch> (p);
+    addAndMakeVisible (*paletteSwatch);
+
+    randomButton.setTooltip ("MilkDrop-style random preset: new scene, palette and shape settings (key: R)");
+    randomButton.onClick = [this] { processor.randomiseLook(); };
+    addAndMakeVisible (randomButton);
+
     popOutButton.setTooltip ("Open the visuals in their own window. Double-click it to go full screen.");
     popOutButton.onClick = [this] { togglePopOut(); };
     addAndMakeVisible (popOutButton);
@@ -411,11 +538,13 @@ LumenEditor::LumenEditor (LumenProcessor& p)
     meters = std::make_unique<MeterStrip> (p.analyzer);
     addAndMakeVisible (*meters);
 
-    visualsPanel = new VisualsPanel (*this, p);
-    matrixPanel  = new ModMatrixPanel (*this, p);
-    controlPanel = new ControlPanel (p);
-    tabs.addTab ("Visuals",    panelColour, visualsPanel, true);
-    tabs.addTab ("Mod Matrix", panelColour, matrixPanel,  true);
+    visualsPanel  = new VisualsPanel (*this, p);
+    matrixPanel   = new ModMatrixPanel (*this, p);
+    analysisPanel = new AnalysisPanel (*this, p);
+    controlPanel  = new ControlPanel (p);
+    tabs.addTab ("Visuals",    panelColour, visualsPanel,  true);
+    tabs.addTab ("Mod Matrix", panelColour, matrixPanel,   true);
+    tabs.addTab ("Analysis",   panelColour, analysisPanel, true);
     tabs.addTab ("MIDI / OSC", panelColour, controlPanel, true);
     tabs.setTabBarDepth (28);
     addAndMakeVisible (tabs);
@@ -429,8 +558,8 @@ LumenEditor::LumenEditor (LumenProcessor& p)
    #endif
 
     setResizable (true, true);
-    setResizeLimits (820, 560, 3000, 2000);
-    setSize (1120, 700);
+    setResizeLimits (1000, 640, 3000, 2000);
+    setSize (1180, 720);
 
     startTimerHz (30);
 }
@@ -451,10 +580,23 @@ void LumenEditor::resized()
     auto area = getLocalBounds();
 
     auto header = area.removeFromTop (40).reduced (10, 6);
-    title.setBounds (header.removeFromLeft (120));
-    popOutButton.setBounds (header.removeFromRight (90));
+    title.setBounds (header.removeFromLeft (84));
+
+    popOutButton.setBounds (header.removeFromRight (100));
     header.removeFromRight (8);
     learnButton.setBounds (header.removeFromRight (100));
+
+    scenePrev.setBounds (header.removeFromLeft (26));
+    sceneBox.setBounds (header.removeFromLeft (150).reduced (2, 0));
+    sceneNext.setBounds (header.removeFromLeft (26));
+    header.removeFromLeft (14);
+    palettePrev.setBounds (header.removeFromLeft (26));
+    paletteBox.setBounds (header.removeFromLeft (120).reduced (2, 0));
+    paletteNext.setBounds (header.removeFromLeft (26));
+    header.removeFromLeft (6);
+    paletteSwatch->setBounds (header.removeFromLeft (90).reduced (0, 2));
+    header.removeFromLeft (14);
+    randomButton.setBounds (header.removeFromLeft (80));
 
     meters->setBounds (area.removeFromBottom (78));
     tabs.setBounds (area.removeFromRight (400));
@@ -464,6 +606,7 @@ void LumenEditor::resized()
 void LumenEditor::timerCallback()
 {
     meters->repaint();
+    paletteSwatch->repaint();
     controlPanel->refresh();
 
     if (const auto change = processor.midiLearn.getChangeCount(); change != lastLearnChange)
@@ -471,6 +614,7 @@ void LumenEditor::timerCallback()
         lastLearnChange = change;
         visualsPanel->refreshLearnState();
         matrixPanel->refreshLearnState();
+        analysisPanel->refreshLearnState();
         controlPanel->refreshMappings();
     }
 }

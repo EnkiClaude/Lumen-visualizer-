@@ -14,6 +14,9 @@ AudioAnalyzer::AudioAnalyzer (Settings s)
     for (auto& o : outputs)
         o.store (0.0f);
 
+    for (auto& w : waveform)
+        w.store (0.0f);
+
     startThread (juce::Thread::Priority::normal);
 }
 
@@ -76,6 +79,12 @@ float AudioAnalyzer::getSource (int source) const noexcept
         return 0.0f;
 
     return outputs[(size_t) source].load (std::memory_order_relaxed);
+}
+
+void AudioAnalyzer::getWaveform (float* dest) const noexcept
+{
+    for (size_t i = 0; i < waveform.size(); ++i)
+        dest[i] = waveform[i].load (std::memory_order_relaxed);
 }
 
 float AudioAnalyzer::smooth (float current, float target, float dtSeconds) const noexcept
@@ -226,4 +235,24 @@ void AudioAnalyzer::analyseFrame (float dt)
 
     for (size_t i = 0; i < outputs.size(); ++i)
         outputs[i].store (smoothed[i], std::memory_order_relaxed);
+
+    beatsOut.store (beats);
+    beatsPerBarOut.store (beatsPerBar);
+
+    // --- Waveform: 1024 samples decimated to 128 points, starting at a rising zero
+    // crossing (like an oscilloscope trigger) so the shape holds still.
+    constexpr int span = 1024, step = span / waveformSize;
+    int start = fftSize - span;
+
+    for (int i = fftSize - span - 1; i > fftSize - span - 512; --i)
+    {
+        if (history[(size_t) i - 1] < 0.0f && history[(size_t) i] >= 0.0f)
+        {
+            start = i;
+            break;
+        }
+    }
+
+    for (int i = 0; i < waveformSize; ++i)
+        waveform[(size_t) i].store (juce::jlimit (-1.0f, 1.0f, history[(size_t) (start + i * step)] * gain), std::memory_order_relaxed);
 }

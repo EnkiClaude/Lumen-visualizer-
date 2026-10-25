@@ -8,11 +8,12 @@
 
 // Pass-through effect: audio is never changed. It's analysed and the results modulate
 // visual parameters, which the editor's OpenGL view renders.
-class LumenProcessor : public juce::AudioProcessor
+class LumenProcessor : public juce::AudioProcessor,
+                       private juce::Timer
 {
 public:
     LumenProcessor();
-    ~LumenProcessor() override = default;
+    ~LumenProcessor() override;
 
     void prepareToPlay (double sampleRate, int samplesPerBlock) override;
     void releaseResources() override {}
@@ -49,7 +50,20 @@ public:
     static constexpr int defaultOscPort = 9000;
     void setOscPort (int port);
 
+    // Scene/palette navigation (message thread). These behave like a user gesture,
+    // so the host records them if it's writing automation.
+    void stepChoice (const juce::String& paramID, int delta);
+    void randomiseChoice (const juce::String& paramID);
+    void randomiseLook();   // MilkDrop-style "random preset": scene, palette and shape controls
+
 private:
+    void timerCallback() override;
+    void setChoice (const juce::String& paramID, int index);
+    void setNormalised (const juce::String& paramID, float value);
+
+    juce::Random random;
+    juce::int64 lastCycleIndex = -1;
+
     std::array<std::atomic<float>*, Params::numVisuals> visualValues {};
     std::array<std::atomic<float>*, Params::numModSlots> slotSources {}, slotDestinations {}, slotAmounts {};
     std::atomic<float>* analyseBusParam = nullptr;

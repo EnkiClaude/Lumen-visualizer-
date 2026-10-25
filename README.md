@@ -40,6 +40,27 @@ audio thread ──► lock-free FIFO ──► analyser thread ──► cues (
 | Shader renderer | `Source/VisualizerComponent.*` |
 | UI: knobs, mod matrix, MIDI/OSC tab, meters, pop-out window | `Source/PluginEditor.*` |
 
+### Scenes, palettes and trails (MilkDrop-style)
+- **Scene**: the base pattern. Kaleido Rings, Tunnel, Plasma, Starburst, Wave Ring, Scope (oscilloscope) and Julia (fractal).
+- **Palette**: the colour scheme. Spectrum, Fire, Ocean, Neon, Toxic, Vapor, Sunset, Ice, Lava, Gold, Forest, Acid or Mono. The colour strip in the header previews it; click the strip for the next palette.
+- **Trails / Echo Zoom / Echo Twist**: each frame keeps a faded copy of the last one, slightly zoomed and rotated. This is the classic MilkDrop smear. Turn Trails to 0 to switch it off.
+- **Colour Cycle** slowly rotates through the palette; **Wave** draws the live waveform as a ring over any scene.
+- **Random** (or the R key) gives a MilkDrop-style random preset: a new scene and palette, with the shape knobs shuffled.
+- **Auto Cycle** changes the look every 1–32 bars, in time with your DAW's tempo (or with *Free BPM* in the standalone app). You choose whether it changes scenes, palettes, both, or everything. **Transition** sets how long the crossfade takes.
+
+**Keyboard shortcuts:** these work in the pop-out window and the standalone app; in a DAW, the host may keep some keys for itself.
+
+| Key | Action |
+|---|---|
+| Space / → | Next scene |
+| ← | Previous scene |
+| ↑ / P | Next palette |
+| ↓ | Previous palette |
+| R | Random preset |
+| F | Full screen (pop-out window) |
+
+**Adding your own palette:** open `Source/Palettes.h` and add a line with a name and six hex colours. Rebuild, and it appears in the menu.
+
 ### Cues
 **Level, Low, Mid, High, Brightness** are smoothed by the Attack/Release settings.
 **Onset** jumps to 1 on each transient and then decays; *Onset Sens* sets the threshold.
@@ -80,8 +101,8 @@ Double-click the view, or press **Pop Out**, to open the visuals in their own wi
 Double-click that window to go full screen, for example on a projector or second display.
 
 ## Roadmap ideas
-- Multiple shaders/scenes, loaded from `.frag` files, with crossfades
-- Feedback/trails pass (ping-pong framebuffers)
+- User scenes loaded from `.frag` files at runtime
+- Saveable presets (scene + palette + knobs) with a preset browser
 - Send cues out over OSC, and video over Syphon, to Resolume, TouchDesigner or OBS
 - A Metal renderer (Apple has deprecated OpenGL on macOS; it still works, including on Apple Silicon)
 - MIDI notes as triggers, plus 14-bit CC support

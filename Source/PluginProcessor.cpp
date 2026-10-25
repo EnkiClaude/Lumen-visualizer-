@@ -28,6 +28,12 @@ LumenProcessor::LumenProcessor()
     analyseBusParam = state.getRawParameterValue (Params::analyseBus);
 
     setOscPort (defaultOscPort);
+    startTimerHz (20);
+}
+
+LumenProcessor::~LumenProcessor()
+{
+    stopTimer();
 }
 
 bool LumenProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
@@ -128,6 +134,88 @@ void LumenProcessor::setOscPort (int port)
 {
     osc.connectToPort (port);
     state.state.setProperty ("oscPort", port, nullptr);
+}
+
+//==============================================================================
+void LumenProcessor::setChoice (const juce::String& paramID, int index)
+{
+    if (auto* param = dynamic_cast<juce::AudioParameterChoice*> (state.getParameter (paramID)))
+    {
+        param->beginChangeGesture();
+        *param = index;
+        param->endChangeGesture();
+    }
+}
+
+void LumenProcessor::setNormalised (const juce::String& paramID, float value)
+{
+    if (auto* param = state.getParameter (paramID))
+    {
+        param->beginChangeGesture();
+        param->setValueNotifyingHost (value);
+        param->endChangeGesture();
+    }
+}
+
+void LumenProcessor::stepChoice (const juce::String& paramID, int delta)
+{
+    if (auto* param = dynamic_cast<juce::AudioParameterChoice*> (state.getParameter (paramID)))
+    {
+        const auto count = param->choices.size();
+        setChoice (paramID, ((param->getIndex() + delta) % count + count) % count);
+    }
+}
+
+void LumenProcessor::randomiseChoice (const juce::String& paramID)
+{
+    if (auto* param = dynamic_cast<juce::AudioParameterChoice*> (state.getParameter (paramID)))
+    {
+        const auto count = param->choices.size();
+        if (count > 1)
+            setChoice (paramID, (param->getIndex() + 1 + random.nextInt (count - 1)) % count);   // always a different one
+    }
+}
+
+void LumenProcessor::randomiseLook()
+{
+    randomiseChoice (Params::scene);
+    randomiseChoice (Params::palette);
+
+    for (auto visual : Params::randomisable)
+        setNormalised (Params::visualIds[visual], 0.15f + 0.7f * random.nextFloat());   // stay away from the extremes
+}
+
+void LumenProcessor::timerCallback()
+{
+    const auto mode = (int) state.getRawParameterValue (Params::cycleMode)->load();
+
+    if (mode == Params::cycleOff)
+    {
+        lastCycleIndex = -1;
+        return;
+    }
+
+    const auto lengthIndex = juce::jlimit (0, (int) std::size (Params::cycleLengthBars) - 1,
+                                           (int) state.getRawParameterValue (Params::cycleLength)->load());
+    const auto beatsPerCycle = (double) (analyzer.getBeatsPerBar() * Params::cycleLengthBars[lengthIndex]);
+    const auto index = (juce::int64) std::floor (analyzer.getBeats() / beatsPerCycle);
+
+    if (lastCycleIndex < 0 || index == lastCycleIndex)
+    {
+        lastCycleIndex = index;
+        return;
+    }
+
+    lastCycleIndex = index;
+
+    switch (mode)
+    {
+        case Params::cycleScenes:     randomiseChoice (Params::scene); break;
+        case Params::cyclePalettes:   randomiseChoice (Params::palette); break;
+        case Params::cycleBoth:       randomiseChoice (Params::scene); randomiseChoice (Params::palette); break;
+        case Params::cycleEverything: randomiseLook(); break;
+        default: break;
+    }
 }
 
 //==============================================================================
