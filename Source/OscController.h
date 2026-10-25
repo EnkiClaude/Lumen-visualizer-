@@ -9,6 +9,9 @@
 //   /lumen/<paramID>/raw  <float>           value in the parameter's own units (e.g. dB, BPM)
 //
 // Ints are accepted too. Works in the plugin and the standalone app.
+//
+//   /lumen/media/load     <string path>     load an image or video
+//   /lumen/media/clear                      remove it
 class OscController : private juce::OSCReceiver,
                       private juce::OSCReceiver::Listener<juce::OSCReceiver::MessageLoopCallback>
 {
@@ -25,6 +28,9 @@ public:
     int getMessageCount() const noexcept { return messageCount; }
 
     static inline const juce::String addressPrefix { "/lumen/" };
+
+    std::function<void (const juce::String&)> onLoadMedia;
+    std::function<void()> onClearMedia;
 
 private:
     void oscMessageReceived (const juce::OSCMessage&) override;

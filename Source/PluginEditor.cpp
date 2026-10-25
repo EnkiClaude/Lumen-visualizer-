@@ -143,6 +143,8 @@ juce::WebBrowserComponent::Options LumenEditor::createWebOptions()
     add ("learnCancel",   [this] (auto&)   { processor.midiLearn.cancelLearning(); return juce::var(); });
     add ("learnClear",    [this] (auto& a) { processor.midiLearn.clearMapping (a[0].toString()); return juce::var(); });
     add ("learnClearAll", [this] (auto&)   { processor.midiLearn.clearAll(); return juce::var(); });
+    add ("chooseMedia",   [this] (auto&)   { chooseMediaFile(); return juce::var(); });
+    add ("clearMedia",    [this] (auto&)   { processor.clearMedia(); return juce::var(); });
     add ("requestState",  [this] (auto&)
     {
         pageReady = true;   // the page has loaded and is listening for events
@@ -217,6 +219,16 @@ juce::var LumenEditor::statusState() const
     state->setProperty ("oscConnected", processor.osc.isConnected());
     state->setProperty ("lastOsc", processor.osc.getLastMessage());
     state->setProperty ("popOut", popOutWindow != nullptr);
+
+    auto& media = processor.media;
+    auto* mediaInfo = new juce::DynamicObject();
+    mediaInfo->setProperty ("loaded", media.hasMedia());
+    mediaInfo->setProperty ("name",   media.hasMedia() ? media.getFile().getFileName() : juce::String());
+    mediaInfo->setProperty ("kind",   media.isVideo() ? "Video" : "Image");
+    mediaInfo->setProperty ("width",  media.getSize().x);
+    mediaInfo->setProperty ("height", media.getSize().y);
+    mediaInfo->setProperty ("error",  media.getLastError());
+    state->setProperty ("media", juce::var (mediaInfo));
     return juce::var (state);
 }
 
@@ -279,6 +291,24 @@ void LumenEditor::timerCallback()
         lastStatus = json;
         browser->emitEventIfBrowserIsVisible ("status", status);
     }
+}
+
+void LumenEditor::chooseMediaFile()
+{
+    juce::StringArray patterns;
+    for (auto& extension : MediaSource::imageExtensions()) patterns.add ("*." + extension);
+    for (auto& extension : MediaSource::videoExtensions()) patterns.add ("*." + extension);
+
+    fileChooser = std::make_unique<juce::FileChooser> ("Choose an image or video",
+                                                       processor.media.getFile().getParentDirectory(),
+                                                       patterns.joinIntoString (";"));
+
+    fileChooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
+                              [this] (const juce::FileChooser& chooser)
+    {
+        if (const auto file = chooser.getResult(); file.existsAsFile())
+            processor.loadMedia (file);
+    });
 }
 
 void LumenEditor::togglePopOut()

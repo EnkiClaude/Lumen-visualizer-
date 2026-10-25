@@ -38,6 +38,13 @@ namespace
         uniform float uTrails;
         uniform float uEchoZoom;
         uniform float uEchoTwist;
+        uniform sampler2D uMedia;
+        uniform float uMediaMode;     // 0 off (or nothing loaded), 1 media only, 2 media over scene
+        uniform float uMediaAspect;   // displayed width / height
+        uniform float uMediaTurns;    // clockwise quarter turns
+        uniform float uMediaHue;
+        uniform float uFxType[4];
+        uniform float uFxAmount[4];
 
         const float PI  = 3.14159265;
         const float TAU = 6.28318531;
@@ -150,6 +157,143 @@ namespace
             return palette (ti.x + uHueOffset) * ti.y;
         }
 
+        //----------------------------------------------------------------------
+        // Media: an image/video run through the effect layers. Effect type numbers
+        // match Params::effectNames.
+
+        float hash (float x)  { return fract (sin (x * 12.9898) * 43758.5453); }
+        float luma (vec3 c)   { return dot (c, vec3 (0.299, 0.587, 0.114)); }
+
+        vec3 hueRotate (vec3 c, float turns)
+        {
+            mat3 toYIQ = mat3 (0.299, 0.596, 0.211,  0.587, -0.274, -0.523,  0.114, -0.322, 0.312);
+            mat3 toRGB = mat3 (1.0, 1.0, 1.0,  0.956, -0.272, -1.106,  0.621, -0.647, 1.703);
+            vec3 yiq = toYIQ * c;
+            float a = turns * TAU;
+            yiq.yz = mat2 (cos (a), sin (a), -sin (a), cos (a)) * yiq.yz;
+            return toRGB * yiq;
+        }
+
+        // Shape effects move the point the image is sampled from, in layer order.
+        vec2 shapeEffects (vec2 c)
+        {
+            for (int i = 0; i < 4; ++i)
+            {
+                float type = uFxType[i];
+                float a = uFxAmount[i];
+                if (type < 0.5 || a < 0.001) continue;
+
+                if (type < 1.5)        // Zoom Pulse
+                    c /= 1.0 + a;
+                else if (type < 2.5)   // Ripple
+                {
+                    float r = length (c);
+                    c += a * 0.04 * sin (r * 28.0 - uTime * 8.0) * c / max (r, 0.0001);
+                }
+                else if (type < 3.5)   // Swirl
+                {
+                    float angle = a * 4.0 * max (0.0, 1.0 - length (c) * 1.2);
+                    c = mat2 (cos (angle), sin (angle), -sin (angle), cos (angle)) * c;
+                }
+                else if (type < 4.5)   // Kaleidoscope
+                {
+                    float seg = TAU / (2.0 + floor (a * 10.0));
+                    float angle = mod (atan (c.y, c.x), seg);
+                    angle = abs (angle - 0.5 * seg);
+                    c = length (c) * vec2 (cos (angle), sin (angle));
+                }
+                else if (type < 5.5)   // Mirror: left/right, then also top/bottom past halfway
+                {
+                    c.x = abs (c.x);
+                    if (a > 0.5) c.y = abs (c.y);
+                }
+                else if (type < 6.5)   // Tile
+                    c *= 1.0 + a * 4.0;
+                else if (type < 7.5)   // Pixelate
+                {
+                    float cells = mix (160.0, 6.0, a);
+                    c = (floor (c * cells) + 0.5) / cells;
+                }
+                else if (type < 8.5)   // Glitch: random horizontal slices jump sideways
+                {
+                    float slice = floor (c.y * 18.0 + hash (floor (uTime * 10.0)) * 5.0);
+                    if (hash (slice + floor (uTime * 14.0)) > 1.0 - a * 0.8)
+                        c.x += (hash (slice * 1.7 + floor (uTime * 14.0)) - 0.5) * a * 0.6;
+                }
+                else if (type < 9.5)   // Shake
+                {
+                    float tick = floor (uTime * 24.0);
+                    c += a * 0.05 * vec2 (hash (tick) - 0.5, hash (tick + 7.0) - 0.5);
+                }
+            }
+            return c;
+        }
+
+        // Screen position -> texture coordinate: fill the screen, apply rotation, top row first.
+        vec2 mediaUV (vec2 c)
+        {
+            vec2 extent = uResolution / min (uResolution.x, uResolution.y);
+            float height = max (extent.x / uMediaAspect, extent.y);
+            vec2 d = vec2 (c.x / (height * uMediaAspect), c.y / height);
+
+            for (int i = 0; i < 3; ++i)
+                if (float (i) < uMediaTurns - 0.5)
+                    d = vec2 (-d.y, d.x);
+
+            return vec2 (d.x + 0.5, 0.5 - d.y);
+        }
+
+        vec3 mediaColour (vec2 c)
+        {
+            c = shapeEffects (c);
+
+            float split = 0.0, edge = 0.0;
+            for (int i = 0; i < 4; ++i)
+            {
+                if (abs (uFxType[i] - 10.0) < 0.5) split += uFxAmount[i];
+                if (abs (uFxType[i] - 11.0) < 0.5) edge  += uFxAmount[i];
+            }
+
+            vec3 col = texture2D (uMedia, mediaUV (c)).rgb;
+
+            if (split > 0.001)   // RGB Split
+            {
+                vec2 offset = vec2 (split * 0.025, 0.0);
+                col.r = texture2D (uMedia, mediaUV (c + offset)).r;
+                col.b = texture2D (uMedia, mediaUV (c - offset)).b;
+            }
+
+            if (edge > 0.001)    // Edge Glow: outlines lit in palette colours
+            {
+                vec2 e = vec2 (0.003, 0.0);
+                float gx = luma (texture2D (uMedia, mediaUV (c + e.xy)).rgb) - luma (texture2D (uMedia, mediaUV (c - e.xy)).rgb);
+                float gy = luma (texture2D (uMedia, mediaUV (c + e.yx)).rgb) - luma (texture2D (uMedia, mediaUV (c - e.yx)).rgb);
+                float g = clamp (length (vec2 (gx, gy)) * 14.0, 0.0, 1.0);
+                col = mix (col, col * 0.2, min (edge, 1.0) * 0.8) + g * edge * palette (luma (col) + uHueOffset) * 2.5;
+            }
+
+            col = hueRotate (col, uMediaHue);
+
+            // Colour effects, in layer order
+            for (int i = 0; i < 4; ++i)
+            {
+                float type = uFxType[i];
+                float a = uFxAmount[i];
+                if (type < 11.5 || a < 0.001) continue;
+
+                if (type < 12.5)        col = hueRotate (col, a);                                        // Hue Shift
+                else if (type < 13.5)   col = mix (col, palette (luma (col) * 0.9 + uHueOffset), a);    // Palette Map
+                else if (type < 14.5)                                                                    // Posterize
+                {
+                    float levels = mix (12.0, 2.0, a);
+                    col = floor (col * levels + 0.5) / levels;
+                }
+                else                    col = mix (col, 1.0 - col, a);                                   // Invert
+            }
+
+            return clamp (col, 0.0, 1.0);
+        }
+
         void main()
         {
             vec2 uv = (gl_FragCoord.xy - 0.5 * uResolution) / min (uResolution.x, uResolution.y);
@@ -157,6 +301,7 @@ namespace
             // Rotate and zoom
             float c = cos (uAngle), s = sin (uAngle);
             vec2 p = mat2 (c, -s, s, c) * uv * mix (3.0, 0.4, uZoom);
+            vec2 pm = p;   // media skips the scene's kaleidoscope (it has its own effect layer)
 
             // Kaleidoscope fold
             if (uSegments > 1.5)
@@ -168,12 +313,25 @@ namespace
             }
 
             // Domain warp
-            p += uWarp * 0.6 * vec2 (sin (p.y * 3.0 + uTime), cos (p.x * 3.0 - uTime * 1.3));
+            p  += uWarp * 0.6 * vec2 (sin (p.y * 3.0 + uTime), cos (p.x * 3.0 - uTime * 1.3));
+            pm += uWarp * 0.15 * vec2 (sin (pm.y * 3.0 + uTime), cos (pm.x * 3.0 - uTime * 1.3));   // gentler on pictures
 
             // Scene, crossfading from the previous one during a transition
-            vec3 col = shade (uSceneB, p);
-            if (uSceneMix < 0.999)
-                col = mix (shade (uSceneA, p), col, uSceneMix);
+            vec3 col = vec3 (0.0);
+            if (uMediaMode < 0.5 || uMediaMode > 1.5)
+            {
+                col = shade (uSceneB, p);
+                if (uSceneMix < 0.999)
+                    col = mix (shade (uSceneA, p), col, uSceneMix);
+            }
+
+            // Media, alone or screen-blended over the scene. Dividing by 1.7 makes the
+            // default Zoom show the whole frame.
+            if (uMediaMode > 0.5)
+            {
+                vec3 m = mediaColour (pm / 1.7);
+                col = uMediaMode > 1.5 ? 1.0 - (1.0 - clamp (col, 0.0, 1.0)) * (1.0 - m) : m;
+            }
 
             // Waveform overlay ring
             if (uWaveAmount > 0.01)
@@ -309,6 +467,42 @@ bool VisualizerComponent::keyPressed (const juce::KeyPress& key)
 }
 
 //==============================================================================
+bool VisualizerComponent::isInterestedInFileDrag (const juce::StringArray& files)
+{
+    return files.size() == 1 && MediaSource::isSupported (juce::File (files[0]));
+}
+
+void VisualizerComponent::fileDragEnter (const juce::StringArray&, int, int)
+{
+    draggingFile = true;
+    repaint();
+}
+
+void VisualizerComponent::fileDragExit (const juce::StringArray&)
+{
+    draggingFile = false;
+    repaint();
+}
+
+void VisualizerComponent::filesDropped (const juce::StringArray& files, int, int)
+{
+    draggingFile = false;
+    const juce::File file (files[0]);
+
+    if (processor.loadMedia (file))
+        showMessage (file.getFileName());
+    else
+        showMessage ("Couldn't load " + file.getFileName() + ": " + processor.media.getLastError());
+}
+
+void VisualizerComponent::showMessage (const juce::String& text)
+{
+    overlayText  = text;
+    overlayStart = juce::Time::getMillisecondCounterHiRes();
+    repaint();
+}
+
+//==============================================================================
 void VisualizerComponent::timerCallback()
 {
     const auto scene   = (int) processor.state.getRawParameterValue (Params::scene)->load();
@@ -326,13 +520,35 @@ void VisualizerComponent::timerCallback()
         shownPalette = palette;
     }
 
-    if (overlayText.isNotEmpty())
+    // "Drop a file here" hint while Media mode is on but nothing is loaded
+    const auto dropHint = (int) processor.state.getRawParameterValue (Params::mediaMode)->load() != Params::mediaOff
+                       && ! processor.media.hasMedia();
+
+    if (overlayText.isNotEmpty() || dropHint != showingDropHint)
         repaint();
+
+    showingDropHint = dropHint;
 }
 
 void VisualizerComponent::paint (juce::Graphics& g)
 {
-    // The OpenGL renderer fills the background; this only draws the name overlay on top.
+    // The OpenGL renderer fills the background; this only draws hints and messages on top.
+    if (draggingFile || showingDropHint)
+    {
+        auto area = getLocalBounds().toFloat().reduced (14.0f);
+        g.setColour (juce::Colour (0xff0a84ff).withAlpha (draggingFile ? 1.0f : 0.5f));
+        g.drawRoundedRectangle (area, 14.0f, draggingFile ? 3.0f : 1.5f);
+
+        const auto text = draggingFile ? juce::String ("Drop to load")
+                                       : juce::String ("Drop an image or video here");
+        auto label = area.withSizeKeepingCentre (300.0f, 44.0f);
+        g.setColour (juce::Colours::black.withAlpha (0.55f));
+        g.fillRoundedRectangle (label, 10.0f);
+        g.setColour (juce::Colours::white);
+        g.setFont (juce::FontOptions (17.0f, juce::Font::bold));
+        g.drawText (text, label, juce::Justification::centred);
+    }
+
     if (overlayText.isEmpty())
         return;
 
@@ -381,8 +597,51 @@ void VisualizerComponent::openGLContextClosing()
     if (vao != 0) glDeleteVertexArrays (1, &vao);
     vbo = vao = 0;
 
+    if (mediaTexture != 0) glDeleteTextures (1, &mediaTexture);
+    mediaTexture = 0;
+    mediaFrameId = 0;
+    mediaWidth = mediaHeight = 0;
+
     sceneShader.reset();
     presentShader.reset();
+}
+
+void VisualizerComponent::updateMediaTexture()
+{
+    auto& media = processor.media;
+    media.update();
+
+    media.uploadIfChanged (mediaFrameId, [this] (const MediaFrame& frame)
+    {
+        if (frame.width == 0 || frame.pixels.empty())
+        {
+            mediaWidth = mediaHeight = 0;
+            return;
+        }
+
+        if (mediaTexture == 0)
+        {
+            glGenTextures (1, &mediaTexture);
+            glBindTexture (GL_TEXTURE_2D, mediaTexture);
+            glTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+            glTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+            glTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_MIRRORED_REPEAT);   // zoom out / Tile shows mirrored copies
+            glTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_MIRRORED_REPEAT);
+        }
+
+        glBindTexture (GL_TEXTURE_2D, mediaTexture);
+        glPixelStorei (GL_UNPACK_ALIGNMENT, 4);
+
+        if (frame.width == mediaWidth && frame.height == mediaHeight)
+            glTexSubImage2D (GL_TEXTURE_2D, 0, 0, 0, frame.width, frame.height, GL_BGRA, GL_UNSIGNED_BYTE, frame.pixels.data());
+        else
+            glTexImage2D (GL_TEXTURE_2D, 0, GL_RGBA8, frame.width, frame.height, 0, GL_BGRA, GL_UNSIGNED_BYTE, frame.pixels.data());
+
+        mediaWidth = frame.width;
+        mediaHeight = frame.height;
+        mediaFileTurns = frame.quarterTurns;
+        glBindTexture (GL_TEXTURE_2D, 0);
+    });
 }
 
 void VisualizerComponent::ensureTargets (int width, int height)
@@ -499,6 +758,7 @@ void VisualizerComponent::renderOpenGL()
     hueDrift += dt * v[colourCycle] * v[colourCycle] * 0.5f;
     hueDrift -= std::floor (hueDrift);
     updateTransitions (dt);
+    updateMediaTexture();
 
     const auto scale  = context.getRenderingScale();   // 2.0 on Retina displays
     const auto width  = juce::jmax (1, juce::roundToInt (scale * logicalWidth.load()));
@@ -540,6 +800,32 @@ void VisualizerComponent::renderOpenGL()
     sceneShader->setUniform ("uSceneA",     (GLfloat) sceneFrom);
     sceneShader->setUniform ("uSceneB",     (GLfloat) sceneTo);
     sceneShader->setUniform ("uSceneMix",   sceneMix);
+
+    // Media and effect layers
+    const auto mediaMode = (int) processor.state.getRawParameterValue (Params::mediaMode)->load();
+    const auto turns = (mediaFileTurns + (int) processor.state.getRawParameterValue (Params::mediaRotate)->load()) % 4;
+    const auto hasFrame = processor.media.hasMedia() && mediaWidth > 0;
+
+    glActiveTexture (GL_TEXTURE1);
+    glBindTexture (GL_TEXTURE_2D, hasFrame ? mediaTexture : 0);
+    glActiveTexture (GL_TEXTURE0);
+
+    sceneShader->setUniform ("uMedia",       1);
+    sceneShader->setUniform ("uMediaMode",   (GLfloat) (hasFrame ? mediaMode : 0));
+    sceneShader->setUniform ("uMediaTurns",  (GLfloat) turns);
+    sceneShader->setUniform ("uMediaAspect", hasFrame ? (turns % 2 == 0 ? (float) mediaWidth / (float) mediaHeight
+                                                                        : (float) mediaHeight / (float) mediaWidth) : 1.0f);
+    sceneShader->setUniform ("uMediaHue",    v[hue]);
+
+    const auto layers = processor.getEffectLayers();
+    std::array<GLfloat, Params::numEffectLayers> layerTypes, layerAmounts;
+    for (size_t l = 0; l < layers.size(); ++l)
+    {
+        layerTypes[l]   = (GLfloat) layers[l].type;
+        layerAmounts[l] = layers[l].amount;
+    }
+    sceneShader->setUniform ("uFxType",   layerTypes.data(),   (GLsizei) layerTypes.size());
+    sceneShader->setUniform ("uFxAmount", layerAmounts.data(), (GLsizei) layerAmounts.size());
 
     std::array<float, AudioAnalyzer::waveformSize> waveform;
     analyzer.getWaveform (waveform.data());

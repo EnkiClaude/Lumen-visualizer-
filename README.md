@@ -38,6 +38,7 @@ audio thread ──► lock-free FIFO ──► analyser thread ──► cues (
 | MIDI learn | `Source/MidiLearn.*` |
 | OSC receiver | `Source/OscController.*` |
 | Shader renderer | `Source/VisualizerComponent.*` |
+| Image/video loading (AVFoundation and ImageIO on macOS) | `Source/MediaSource.*`, `Source/MediaDecoders_*` |
 | Editor: native visuals + web sidebar, pop-out window | `Source/PluginEditor.*` |
 | Sidebar interface (HTML/CSS/JavaScript) | `Source/WebUI/` |
 
@@ -71,6 +72,23 @@ relays, so they follow DAW automation, MIDI and OSC live.
 
 **Adding your own palette:** open `Source/Palettes.h` and add a line with a name and six hex colours. Rebuild, and it appears in the menu.
 
+### Media mode: pictures and video
+Drag an image or video onto the visuals, or use **Choose File...** on the **Media** tab.
+
+- **Images:** PNG, JPEG, GIF, HEIC, TIFF, WebP. Photos are turned the right way up automatically.
+- **Video:** MOV, MP4, M4V. Video plays muted and loops. **Video Speed** sets the playback rate, and you can modulate it like any other setting.
+- **Rotate** fixes a picture that comes in sideways.
+- **Mode:** *Media* shows the picture on its own. *Media + Scene* blends it over the current scene.
+
+**Effect layers:** four layers process the picture from top to bottom. Each layer has:
+- an **Effect** and an **Amount**;
+- **React to**, which picks an audio cue;
+- **Reaction**, which sets how far that cue pushes the amount (negative pulls it back).
+
+The effects are Zoom Pulse, Ripple, Swirl, Kaleidoscope, Mirror, Tile, Pixelate, Glitch, Shake, RGB Split, Edge Glow, Hue Shift, Palette Map (recolours the picture with the current palette), Posterize and Invert. The Visuals tab's Zoom, Rotation, Warp, Trails, Echo and colour controls apply to the media as well.
+
+The project stores the file's location, not the file itself. If you move or rename the file, load it again.
+
 ### Cues
 **Level, Low, Mid, High, Brightness** are smoothed by the Attack/Release settings.
 **Onset** jumps to 1 on each transient and then decays; *Onset Sens* sets the threshold.
@@ -99,8 +117,14 @@ Lumen listens on UDP port **9000** by default; you can change this on the **Cont
 /lumen/<paramID>/raw   float           e.g. /lumen/fallbackBpm/raw 128
 ```
 
-The Control tab's *Addresses* list shows every parameter ID. If you run more than one instance, give
-each one its own port.
+The Control tab's *Addresses* list shows every parameter ID. Two more addresses control media:
+
+```
+/lumen/media/load    string   full path of an image or video
+/lumen/media/clear
+```
+
+If you run more than one instance, give each one its own port.
 
 ### Standalone with a laptop mic
 Open the app. Under **Options → Audio/MIDI Settings**, pick the built-in microphone as

@@ -374,6 +374,38 @@ code { font: 11.5px var(--mono); color: var(--secondary); }
 #mappings .mapping button:hover { color: var(--red); }
 #mappings .footer { display: flex; justify-content: space-between; align-items: center; padding: 8px 0 4px; border-top: 1px solid var(--separator); color: var(--secondary); font-size: 12px; }
 
+/* ---------- Media ---------- */
+
+.dropzone {
+  margin: 8px 0 6px;
+  padding: 16px 12px 12px;
+  border: 1.5px dashed rgba(255, 255, 255, 0.18);
+  border-radius: 10px;
+  text-align: center;
+  transition: border-color 0.15s, background 0.15s;
+}
+.dropzone.loaded { border-style: solid; border-color: var(--card-border); background: rgba(0, 0, 0, 0.15); }
+.dropzone.hover { border-color: var(--accent); background: var(--accent-soft); }
+.media-icon { width: 30px; height: 30px; margin: 0 auto 6px; color: var(--secondary); }
+.media-icon svg { width: 30px; height: 30px; }
+.media-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.media-detail { margin-top: 2px; font-size: 12px; color: var(--secondary); }
+.media-detail.error { color: var(--red); }
+.media-buttons { display: flex; justify-content: center; gap: 8px; margin-top: 10px; }
+.media-buttons .push:disabled { opacity: 0.4; }
+
+.layer { padding: 8px 0; }
+.layer + .layer { border-top: 1px solid var(--separator); }
+.layer-head { display: flex; align-items: center; gap: 8px; }
+.layer-head select { flex: 1; }
+.layer.off .layer-body { display: none; }
+.layer.off .route-number { background: var(--fill); color: var(--secondary); }
+.layer .route-number { background: var(--accent); color: white; }
+.layer-body { padding-left: 26px; }
+.layer-body .row { min-height: 30px; }
+.layer-body .row select { width: 140px; }
+.layer-body .slider-row { grid-template-columns: 70px 1fr 50px; min-height: 28px; }
+
 /* ---------- Modulation routes ---------- */
 
 .route { padding: 8px 0; }

@@ -11,7 +11,7 @@ const paramInfo = Object.fromEntries(info.params.map((p) => [p.id, p]));
 
 const native = Object.fromEntries(
   ["stepChoice", "randomise", "togglePopOut", "setOscPort", "learnStart",
-   "learnCancel", "learnClear", "learnClearAll", "requestState"]
+   "learnCancel", "learnClear", "learnClearAll", "requestState", "chooseMedia", "clearMedia"]
     .map((name) => [name, Juce.getNativeFunction(name)]));
 
 // Shorter labels than the host-facing parameter names, where those are long.
@@ -21,13 +21,17 @@ const labels = {
   colourCycle: "Colour Cycle",
 };
 const cycleLabels = ["Off", "Scenes", "Palettes", "Both", "All"];
-const nameOf = (id) => labels[id] ?? paramInfo[id]?.name ?? id;
+const nameOf = (id) => labels[id]
+  ?? (/^fx\dAmt$/.test(id) ? "Amount" : /^fx\dDepth$/.test(id) ? "Reaction" : null)
+  ?? paramInfo[id]?.name ?? id;
 
 const icons = {
   learn: `<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="10" cy="10" r="7.5"/><circle cx="6.5" cy="9" r=".9" fill="currentColor" stroke="none"/><circle cx="13.5" cy="9" r=".9" fill="currentColor" stroke="none"/><circle cx="8" cy="12.5" r=".9" fill="currentColor" stroke="none"/><circle cx="12" cy="12.5" r=".9" fill="currentColor" stroke="none"/><circle cx="10" cy="7" r=".9" fill="currentColor" stroke="none"/></svg>`,
   popout: `<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="4.5" width="12" height="11" rx="2"/><path d="M11 2.5h6.5V9M17.5 2.5 10 10"/></svg>`,
   shuffle: `<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 6h3c4 0 5 8 9 8h3M2.5 14h3c1.6 0 2.7-1.3 3.6-3M11 7c.9-.6 2-1 3.5-1h3M15.5 3.5 18 6l-2.5 2.5M15.5 11.5 18 14l-2.5 2.5"/></svg>`,
   left: `<svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M7.5 2 3.5 6l4 4"/></svg>`,
+  photo: `<svg viewBox="0 0 30 30" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><rect x="3" y="5" width="24" height="20" rx="3"/><circle cx="10.5" cy="11.5" r="2.2"/><path d="M3.5 21.5 11 15l5 4.5 4-3.5 6.5 5.5"/></svg>`,
+  video: `<svg viewBox="0 0 30 30" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><rect x="3" y="6" width="18" height="18" rx="3"/><path d="M21 12.5 27 9v12l-6-3.5z"/></svg>`,
   right: `<svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 2l4 4-4 4"/></svg>`,
 };
 
@@ -266,6 +270,73 @@ function buildRoutes() {
 }
 
 // ---------------------------------------------------------------------------
+// Media and effect layers
+
+function buildLayers() {
+  const container = $("#layers");
+
+  for (let n = 1; n <= 4; ++n) {
+    const layer = el("div", "layer");
+    const head = el("div", "layer-head");
+    const effect = el("select");
+    head.append(el("span", "route-number", String(n)), effect);
+
+    const body = el("div", "layer-body");
+    const reactRow = el("div", "row");
+    const source = el("select");
+    reactRow.append(el("span", "row-label", "React to"), source);
+    body.append(createSliderRow(`fx${n}Amt`), reactRow, createSliderRow(`fx${n}Depth`, { bipolar: true }));
+
+    layer.append(head, body);
+    container.append(layer);
+
+    bindSelect(effect, `fx${n}Type`);
+    bindSelect(source, `fx${n}Src`);
+    bindChoice(`fx${n}Type`, (index) => layer.classList.toggle("off", index === 0));
+  }
+}
+
+function buildMedia() {
+  bindSegmented($("#media-mode"), "mediaMode");
+  bindSelect($("#media-rotate"), "mediaRotate");
+  buildLayers();
+
+  $("#media-icon").innerHTML = icons.photo;
+  $("#media-choose").onclick = () => native.chooseMedia();
+  $("#media-clear").onclick = () => native.clearMedia();
+
+  // Files dropped on the web page can't be opened by path, so point people at the visuals.
+  const zone = $("#media-drop");
+  document.addEventListener("dragover", (event) => {
+    event.preventDefault();
+    zone.classList.add("hover");
+    $("#media-detail").textContent = "Drop files onto the visuals on the left";
+  });
+  document.addEventListener("dragleave", () => zone.classList.remove("hover"));
+  document.addEventListener("drop", (event) => {
+    event.preventDefault();
+    zone.classList.remove("hover");
+  });
+}
+
+function applyMediaStatus(media) {
+  const zone = $("#media-drop");
+  const detail = $("#media-detail");
+  zone.classList.toggle("loaded", media.loaded);
+  $("#media-icon").innerHTML = media.loaded && media.kind === "Video" ? icons.video : icons.photo;
+  $("#media-name").textContent = media.loaded ? media.name : "No file loaded";
+  $("#media-clear").disabled = !media.loaded;
+
+  detail.classList.toggle("error", !!media.error);
+  if (media.error)
+    detail.textContent = media.error;
+  else if (media.loaded)
+    detail.textContent = media.width > 0 ? `${media.kind}, ${media.width} \u00d7 ${media.height}` : `${media.kind}, loading`;
+  else
+    detail.textContent = "Drag an image or video onto the visuals, or choose one.";
+}
+
+// ---------------------------------------------------------------------------
 // Meters, status, OSC
 
 function buildMeters() {
@@ -294,6 +365,7 @@ function applyStatus(status) {
   $("#osc-status").textContent = status.oscConnected ? "Listening" : "Port unavailable";
   $("#osc-last").textContent = status.lastOsc || "None yet";
   $("#popout-button").classList.toggle("on", status.popOut);
+  if (status.media) applyMediaStatus(status.media);
 }
 
 function buildOscAddresses() {
@@ -365,6 +437,7 @@ function init() {
   bindSegmented($("#analyse-bus"), "analyseBus");
   buildPalettes();
   buildRoutes();
+  buildMedia();
   buildMeters();
   buildOscAddresses();
 

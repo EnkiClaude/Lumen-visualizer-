@@ -27,7 +27,17 @@ LumenProcessor::LumenProcessor()
 
     analyseBusParam = state.getRawParameterValue (Params::analyseBus);
 
+    for (int l = 0; l < Params::numEffectLayers; ++l)
+    {
+        layerTypes[(size_t) l]   = state.getRawParameterValue (Params::layerType (l));
+        layerAmounts[(size_t) l] = state.getRawParameterValue (Params::layerAmount (l));
+        layerSources[(size_t) l] = state.getRawParameterValue (Params::layerSource (l));
+        layerDepths[(size_t) l]  = state.getRawParameterValue (Params::layerDepth (l));
+    }
+
     setOscPort (defaultOscPort);
+    osc.onLoadMedia  = [this] (const juce::String& path) { loadMedia (juce::File (path)); };
+    osc.onClearMedia = [this] { clearMedia(); };
     startTimerHz (20);
 }
 
@@ -130,6 +140,37 @@ std::array<float, Params::numVisuals> LumenProcessor::getModulatedVisuals() cons
     return values;
 }
 
+std::array<LumenProcessor::EffectLayer, Params::numEffectLayers> LumenProcessor::getEffectLayers() const
+{
+    std::array<EffectLayer, Params::numEffectLayers> layers;
+
+    for (size_t l = 0; l < layers.size(); ++l)
+    {
+        const auto reaction = layerDepths[l]->load() * analyzer.getSource ((int) layerSources[l]->load());
+        layers[l].type   = (int) layerTypes[l]->load();
+        layers[l].amount = juce::jlimit (0.0f, 1.0f, layerAmounts[l]->load() + reaction);
+    }
+
+    return layers;
+}
+
+bool LumenProcessor::loadMedia (const juce::File& file)
+{
+    juce::String error;
+    if (! media.load (file, error))
+        return false;
+
+    if ((int) state.getRawParameterValue (Params::mediaMode)->load() == Params::mediaOff)
+        setChoice (Params::mediaMode, Params::mediaOnly);
+
+    return true;
+}
+
+void LumenProcessor::clearMedia()
+{
+    media.clear();
+}
+
 void LumenProcessor::setOscPort (int port)
 {
     osc.connectToPort (port);
@@ -187,6 +228,9 @@ void LumenProcessor::randomiseLook()
 
 void LumenProcessor::timerCallback()
 {
+    // Video Speed: 0.5 = normal, 0 = about a third, 1 = about three times as fast
+    media.setPlaybackRate (std::pow (2.0f, (getModulatedVisuals()[Params::videoSpeed] - 0.5f) * 3.0f));
+
     const auto mode = (int) state.getRawParameterValue (Params::cycleMode)->load();
 
     if (mode == Params::cycleOff)
@@ -225,6 +269,7 @@ void LumenProcessor::getStateInformation (juce::MemoryBlock& destData)
 
     tree.removeChild (tree.getChildWithName (MidiLearn::treeType), nullptr);
     tree.appendChild (midiLearn.toValueTree(), nullptr);
+    tree.setProperty ("mediaPath", media.hasMedia() ? media.getFile().getFullPathName() : juce::String(), nullptr);
 
     if (auto xml = tree.createXml())
         copyXmlToBinary (*xml, destData);
@@ -243,6 +288,26 @@ void LumenProcessor::setStateInformation (const void* data, int sizeInBytes)
     const auto port = (int) tree.getProperty ("oscPort", defaultOscPort);
     if (port != osc.getPort() || ! osc.isConnected())
         setOscPort (port);
+
+    // Reload the project's image/video if it's still there. Video playback must start on
+    // the message thread, and some hosts restore state from another thread.
+    const juce::File mediaFile (tree.getProperty ("mediaPath").toString());
+    auto restoreMedia = [weak = juce::WeakReference<LumenProcessor> (this), mediaFile]
+    {
+        if (weak == nullptr)
+            return;
+
+        juce::String error;
+        if (mediaFile.existsAsFile())
+            weak->media.load (mediaFile, error);
+        else
+            weak->media.clear();
+    };
+
+    if (juce::MessageManager::existsAndIsCurrentThread())
+        restoreMedia();
+    else
+        juce::MessageManager::callAsync (restoreMedia);
 }
 
 juce::AudioProcessorEditor* LumenProcessor::createEditor()

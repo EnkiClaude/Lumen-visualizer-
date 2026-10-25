@@ -25,6 +25,7 @@ public:
 private:
     void timerCallback() override;
     void togglePopOut();
+    void chooseMediaFile();
 
     juce::WebBrowserComponent::Options createWebOptions();
     std::optional<juce::WebBrowserComponent::Resource> getResource (const juce::String& url) const;
@@ -44,6 +45,7 @@ private:
     std::vector<std::unique_ptr<juce::WebComboBoxParameterAttachment>> comboAttachments;
 
     std::unique_ptr<juce::DocumentWindow> popOutWindow;
+    std::unique_ptr<juce::FileChooser> fileChooser;
     bool pageReady = false;
     int lastLearnChange = -1;
     juce::String lastStatus;

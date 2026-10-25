@@ -24,6 +24,7 @@
 
   <nav class="segmented tabs" id="tabs">
     <button data-page="visuals" class="selected">Visuals</button>
+    <button data-page="media">Media</button>
     <button data-page="modulation">Modulation</button>
     <button data-page="audio">Audio</button>
     <button data-page="control">Control</button>
@@ -71,6 +72,32 @@
         </div>
         <div data-sliders="transition"></div>
       </div>
+    </section>
+
+    <!-- Media -->
+    <section class="page" data-page="media">
+      <h2>Source</h2>
+      <div class="card">
+        <div class="segmented" id="media-mode"></div>
+        <div class="dropzone" id="media-drop">
+          <div class="media-icon" id="media-icon"></div>
+          <div class="media-name" id="media-name">No file loaded</div>
+          <div class="media-detail" id="media-detail">Drag an image or video onto the visuals, or choose one.</div>
+          <div class="media-buttons">
+            <button class="push" id="media-choose">Choose File&hellip;</button>
+            <button class="push" id="media-clear">Remove</button>
+          </div>
+        </div>
+        <div class="row">
+          <span class="row-label">Rotate</span>
+          <select id="media-rotate"></select>
+        </div>
+        <div data-sliders="videoSpeed"></div>
+      </div>
+
+      <h2>Effect Layers</h2>
+      <div class="card" id="layers"></div>
+      <p class="note">Layers run from top to bottom. Each one can react to the music: pick a cue, and Reaction sets how far it pushes the amount (negative pulls it back). Zoom, Rotation, Warp, Trails and the colour controls on the Visuals tab also apply to the media.</p>
     </section>
 
     <!-- Modulation -->

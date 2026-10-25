@@ -29,6 +29,22 @@ void OscController::oscMessageReceived (const juce::OSCMessage& message)
 {
     auto address = message.getAddressPattern().toString();
 
+    if (address == addressPrefix + "media/clear")
+    {
+        if (onClearMedia != nullptr) onClearMedia();
+        lastMessage = address;
+        ++messageCount;
+        return;
+    }
+
+    if (address == addressPrefix + "media/load" && ! message.isEmpty() && message[0].isString())
+    {
+        if (onLoadMedia != nullptr) onLoadMedia (message[0].getString());
+        lastMessage = address + " " + message[0].getString();
+        ++messageCount;
+        return;
+    }
+
     if (! address.startsWith (addressPrefix) || message.isEmpty())
         return;
 

@@ -13,6 +13,7 @@
 //
 // Several can exist at once (e.g. the editor view and a pop-out window).
 class VisualizerComponent : public juce::Component,
+                            public juce::FileDragAndDropTarget,
                             private juce::OpenGLRenderer,
                             private juce::Timer
 {
@@ -25,6 +26,12 @@ public:
     void mouseDown (const juce::MouseEvent&) override;
     void mouseDoubleClick (const juce::MouseEvent&) override;
     bool keyPressed (const juce::KeyPress&) override;
+
+    // Drop an image or video onto the visuals to load it.
+    bool isInterestedInFileDrag (const juce::StringArray&) override;
+    void fileDragEnter (const juce::StringArray&, int, int) override;
+    void fileDragExit (const juce::StringArray&) override;
+    void filesDropped (const juce::StringArray&, int, int) override;
 
     std::function<void()> onDoubleClick;
     std::function<void()> onToggleFullScreen;
@@ -39,6 +46,8 @@ private:
     void ensureTargets (int width, int height);
     void releaseTargets();
     void drawQuad();
+    void updateMediaTexture();
+    void showMessage (const juce::String&);
 
     LumenProcessor& processor;
     juce::OpenGLContext context;
@@ -50,6 +59,11 @@ private:
     struct Target { juce::uint32 framebuffer = 0, texture = 0; };
     std::array<Target, 2> targets;
     int targetWidth = 0, targetHeight = 0, currentTarget = 0;
+
+    // Media texture (render thread)
+    juce::uint32 mediaTexture = 0;
+    juce::uint64 mediaFrameId = 0;
+    int mediaWidth = 0, mediaHeight = 0, mediaFileTurns = 0;
 
     std::atomic<int> logicalWidth { 1 }, logicalHeight { 1 };
 
@@ -64,6 +78,7 @@ private:
     int shownScene = -1, shownPalette = -1;
     juce::String overlayText;
     double overlayStart = 0.0;
+    bool draggingFile = false, showingDropHint = false;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (VisualizerComponent)
 };

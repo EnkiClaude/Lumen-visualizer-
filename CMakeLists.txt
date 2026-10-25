@@ -48,7 +48,19 @@ target_sources(Lumen PRIVATE
     Source/OscController.cpp
     Source/PluginProcessor.cpp
     Source/PluginEditor.cpp
-    Source/VisualizerComponent.cpp)
+    Source/VisualizerComponent.cpp
+    Source/MediaSource.cpp)
+
+# Video and image decoding: AVFoundation/ImageIO on macOS, JUCE's image loader elsewhere.
+if(APPLE)
+    target_sources(Lumen PRIVATE Source/MediaDecoders_mac.mm)
+    set_source_files_properties(Source/MediaDecoders_mac.mm PROPERTIES COMPILE_FLAGS "-fobjc-arc")
+    target_link_libraries(Lumen PRIVATE
+        "-framework AVFoundation" "-framework CoreMedia" "-framework CoreVideo"
+        "-framework ImageIO" "-framework QuartzCore")
+else()
+    target_sources(Lumen PRIVATE Source/MediaDecoders_stub.cpp)
+endif()
 
 # The web interface (Source/WebUI) plus JUCE's JavaScript bridge, embedded into the plugin.
 juce_add_binary_data(LumenWebUI SOURCES

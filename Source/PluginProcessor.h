@@ -2,6 +2,7 @@
 
 #include <juce_audio_processors/juce_audio_processors.h>
 #include "AudioAnalyzer.h"
+#include "MediaSource.h"
 #include "MidiLearn.h"
 #include "OscController.h"
 #include "Parameters.h"
@@ -42,10 +43,19 @@ public:
     // Base visual values plus modulation, each clamped to 0..1. Safe from any thread.
     std::array<float, Params::numVisuals> getModulatedVisuals() const;
 
+    // Effect layers with their audio reaction applied. Safe from any thread.
+    struct EffectLayer { int type = 0; float amount = 0.0f; };
+    std::array<EffectLayer, Params::numEffectLayers> getEffectLayers() const;
+
     juce::AudioProcessorValueTreeState state;
     AudioAnalyzer analyzer;
     MidiLearn midiLearn;
     OscController osc;
+    MediaSource media;
+
+    // Message thread. Loads an image/video and switches Media mode on if it was off.
+    bool loadMedia (const juce::File&);
+    void clearMedia();
 
     static constexpr int defaultOscPort = 9000;
     void setOscPort (int port);
@@ -67,6 +77,8 @@ private:
     std::array<std::atomic<float>*, Params::numVisuals> visualValues {};
     std::array<std::atomic<float>*, Params::numModSlots> slotSources {}, slotDestinations {}, slotAmounts {};
     std::atomic<float>* analyseBusParam = nullptr;
+    std::array<std::atomic<float>*, Params::numEffectLayers> layerTypes {}, layerAmounts {}, layerSources {}, layerDepths {};
 
+    JUCE_DECLARE_WEAK_REFERENCEABLE (LumenProcessor)
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (LumenProcessor)
 };

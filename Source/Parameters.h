@@ -10,17 +10,17 @@ namespace Params
     //==============================================================================
     // Visual parameters: the base values that modulation is added on top of.
     enum Visual { zoom, rotation, warp, kaleido, hue, saturation, brightness, flash, speed, complexity,
-                  trails, echoZoom, echoTwist, colourCycle, wave, numVisuals };
+                  trails, echoZoom, echoTwist, colourCycle, wave, videoSpeed, numVisuals };
 
     inline const juce::StringArray visualIds   { "zoom", "rotation", "warp", "kaleido", "hue",
                                                  "saturation", "brightness", "flash", "speed", "complexity",
-                                                 "trails", "echoZoom", "echoTwist", "colourCycle", "wave" };
+                                                 "trails", "echoZoom", "echoTwist", "colourCycle", "wave", "videoSpeed" };
     inline const juce::StringArray visualNames { "Zoom", "Rotation", "Warp", "Kaleido", "Hue",
                                                  "Saturation", "Brightness", "Flash", "Speed", "Complexity",
-                                                 "Trails", "Echo Zoom", "Echo Twist", "Colour Cycle", "Wave" };
+                                                 "Trails", "Echo Zoom", "Echo Twist", "Colour Cycle", "Wave", "Video Speed" };
     inline constexpr float visualDefaults[numVisuals] { 0.5f, 0.5f, 0.2f, 0.3f, 0.0f,
                                                         0.7f, 0.6f, 0.0f, 0.3f, 0.5f,
-                                                        0.6f, 0.6f, 0.5f, 0.15f, 0.3f };
+                                                        0.6f, 0.6f, 0.5f, 0.15f, 0.3f, 0.5f };
 
     //==============================================================================
     // Scenes (the base pattern) and palettes (the colour scheme), MilkDrop-style.
@@ -49,6 +49,37 @@ namespace Params
 
     inline const juce::StringArray sourceNames { "None", "Level", "Low", "Mid", "High",
                                                  "Onset", "Brightness", "Beat Ramp", "Bar Ramp" };
+
+    //==============================================================================
+    // Media mode: an image or video, processed by a stack of audio-reactive effect layers.
+    inline const juce::String mediaMode   { "mediaMode" };
+    inline const juce::String mediaRotate { "mediaRotate" };
+
+    enum MediaMode { mediaOff, mediaOnly, mediaOverScene };
+    inline const juce::StringArray mediaModeNames   { "Off", "Media", "Media + Scene" };
+    inline const juce::StringArray mediaRotateNames { "None", "90 CW", "180", "90 CCW" };
+
+    // Effects, in shader order: shape effects move the image, colour effects recolour it.
+    // The index is what the shader receives, so only ever append to this list.
+    inline const juce::StringArray effectNames { "None", "Zoom Pulse", "Ripple", "Swirl", "Kaleidoscope", "Mirror",
+                                                 "Tile", "Pixelate", "Glitch", "Shake", "RGB Split", "Edge Glow",
+                                                 "Hue Shift", "Palette Map", "Posterize", "Invert" };
+
+    inline constexpr int numEffectLayers = 4;
+
+    inline juce::String layerType (int layer)   { return "fx" + juce::String (layer + 1) + "Type"; }
+    inline juce::String layerAmount (int layer) { return "fx" + juce::String (layer + 1) + "Amt"; }
+    inline juce::String layerSource (int layer) { return "fx" + juce::String (layer + 1) + "Src"; }
+    inline juce::String layerDepth (int layer)  { return "fx" + juce::String (layer + 1) + "Depth"; }
+
+    struct DefaultLayer { int type; float amount; Source source; float depth; };
+    inline constexpr DefaultLayer defaultLayers[numEffectLayers]
+    {
+        { 1,  0.0f, srcLow,   0.3f },   // Zoom Pulse on the bass
+        { 10, 0.1f, srcOnset, 0.8f },   // RGB Split on hits
+        { 0,  0.5f, srcNone,  0.5f },
+        { 0,  0.5f, srcNone,  0.5f },
+    };
 
     //==============================================================================
     // Analysis settings
@@ -116,6 +147,23 @@ namespace Params
                                                                       juce::NormalisableRange<float> (0.0f, 10.0f, 0.1f), 2.0f,
                                                                       juce::AudioParameterFloatAttributes().withLabel ("s")));
         layout.add (std::move (cycle));
+
+        auto media = std::make_unique<juce::AudioProcessorParameterGroup> ("media", "Media", "|");
+        media->addChild (std::make_unique<juce::AudioParameterChoice> (juce::ParameterID { mediaMode, 1 }, "Media Mode", mediaModeNames, 0));
+        media->addChild (std::make_unique<juce::AudioParameterChoice> (juce::ParameterID { mediaRotate, 1 }, "Media Rotate", mediaRotateNames, 0));
+
+        for (int l = 0; l < numEffectLayers; ++l)
+        {
+            const auto prefix = "Layer " + juce::String (l + 1) + " ";
+            const auto& d = defaultLayers[l];
+            media->addChild (std::make_unique<juce::AudioParameterChoice> (juce::ParameterID { layerType (l), 1 }, prefix + "Effect", effectNames, d.type));
+            media->addChild (std::make_unique<juce::AudioParameterFloat> (juce::ParameterID { layerAmount (l), 1 }, prefix + "Amount",
+                                                                          juce::NormalisableRange<float> (0.0f, 1.0f), d.amount, twoDecimals()));
+            media->addChild (std::make_unique<juce::AudioParameterChoice> (juce::ParameterID { layerSource (l), 1 }, prefix + "React To", sourceNames, (int) d.source));
+            media->addChild (std::make_unique<juce::AudioParameterFloat> (juce::ParameterID { layerDepth (l), 1 }, prefix + "Reaction",
+                                                                          juce::NormalisableRange<float> (-1.0f, 1.0f), d.depth, twoDecimals()));
+        }
+        layout.add (std::move (media));
 
         auto analysis = std::make_unique<juce::AudioProcessorParameterGroup> ("analysis", "Analysis", "|");
         analysis->addChild (std::make_unique<juce::AudioParameterFloat> (juce::ParameterID { inputGain, 1 }, "Input Gain",
