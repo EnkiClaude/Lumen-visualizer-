@@ -796,8 +796,14 @@ void VisualizerComponent::timerCallback()
     const auto dropHint = (int) processor.state.getRawParameterValue (Params::mediaMode)->load() != Params::mediaOff
                        && ! processor.media.hasMedia();
 
-    if (overlayText.isNotEmpty() || dropHint != showingDropHint)
+    // Recording badge: only redraw when the seconds tick over
+    const auto recordSeconds = processor.recorder.isRecording() && processor.outputOwner.load() == this
+                                   ? (int) processor.recorder.getElapsedSeconds() : -1;
+
+    if (overlayText.isNotEmpty() || dropHint != showingDropHint || recordSeconds != shownRecordSeconds)
         repaint();
+
+    shownRecordSeconds = recordSeconds;
 
     showingDropHint = dropHint;
 }
@@ -819,6 +825,20 @@ void VisualizerComponent::paint (juce::Graphics& g)
         g.setColour (juce::Colours::white);
         g.setFont (juce::FontOptions (17.0f, juce::Font::bold));
         g.drawText (text, label, juce::Justification::centred);
+    }
+
+    // Drawn over the view, not into the recording itself.
+    if (shownRecordSeconds >= 0)
+    {
+        const auto text = juce::String::formatted ("REC  %d:%02d", shownRecordSeconds / 60, shownRecordSeconds % 60);
+        const auto badge = juce::Rectangle<float> (12.0f, 12.0f, 104.0f, 28.0f);
+        g.setColour (juce::Colours::black.withAlpha (0.6f));
+        g.fillRoundedRectangle (badge, 14.0f);
+        g.setColour (juce::Colour (0xffff3b30));
+        g.fillEllipse (badge.getX() + 11.0f, badge.getCentreY() - 5.0f, 10.0f, 10.0f);
+        g.setColour (juce::Colours::white);
+        g.setFont (juce::FontOptions (13.0f, juce::Font::bold));
+        g.drawText (text, badge.withTrimmedLeft (28.0f), juce::Justification::centredLeft);
     }
 
     if (overlayText.isEmpty())
@@ -876,10 +896,14 @@ void VisualizerComponent::openGLContextClosing()
     mediaWidth = mediaHeight = 0;
 
     syphon.stop();
+    releaseReadback();
     releaseOutputTarget();
     const void* self = this;
-    if (processor.syphonOwner.compare_exchange_strong (self, nullptr))
+    if (processor.outputOwner.compare_exchange_strong (self, nullptr))
+    {
+        processor.outputOwnerIsPreferred.store (false);
         processor.syphonHasClients.store (false);
+    }
 
     releaseModelTarget();
     if (modelVao != 0) glDeleteVertexArrays (1, &modelVao);
@@ -1246,9 +1270,24 @@ void VisualizerComponent::renderOpenGL()
     updateTransitions (dt);
     updateMediaTexture();
 
-    const auto scale  = context.getRenderingScale();   // 2.0 on Retina displays
-    const auto width  = juce::jmax (1, juce::roundToInt (scale * logicalWidth.load()));
-    const auto height = juce::jmax (1, juce::roundToInt (scale * logicalHeight.load()));
+    const auto scale      = context.getRenderingScale();   // 2.0 on Retina displays
+    const auto viewWidth  = juce::jmax (1, juce::roundToInt (scale * logicalWidth.load()));
+    const auto viewHeight = juce::jmax (1, juce::roundToInt (scale * logicalHeight.load()));
+
+    // One view sends Syphon and records. While recording, everything renders at the
+    // recording's size, and the screen shows it letterboxed if the shapes differ.
+    const auto ownsOutput = claimOutput();
+    if (! ownsOutput)
+        syphon.stop();
+
+    const auto recordSize = ownsOutput ? processor.recorder.getFrameSize ({ viewWidth, viewHeight })
+                                       : std::optional<juce::Point<int>>();
+    const auto recording = recordSize.has_value();
+    if (! recording)
+        releaseReadback();
+
+    const auto width  = recording ? recordSize->x : viewWidth;
+    const auto height = recording ? recordSize->y : viewHeight;
 
     GLint screenFramebuffer = 0;
     glGetIntegerv (GL_FRAMEBUFFER_BINDING, &screenFramebuffer);
@@ -1331,17 +1370,18 @@ void VisualizerComponent::renderOpenGL()
 
     drawQuad();
 
-    // --- Pass 2: offscreen buffer to the screen. While an app is receiving over Syphon, the
-    // final picture goes into a texture first, which is sent and then copied to the screen.
-    const auto ownsSyphon = claimSyphon();
-    const auto sending = ownsSyphon && syphon.update (context.getRawContext(), processor.syphonEnabled.load(), "Lumen");
-    if (ownsSyphon)
+    // --- Pass 2: offscreen buffer to the screen. While an app is receiving over Syphon or a
+    // recording is running, the final picture goes into a texture first; it's sent and
+    // recorded from there, then copied to the screen.
+    const auto sending = ownsOutput && syphon.update (context.getRawContext(), processor.syphonEnabled.load(), "Lumen");
+    if (ownsOutput)
         processor.syphonHasClients.store (sending);
 
-    if (sending)
+    const auto offscreen = sending || recording;
+    if (offscreen)
         ensureOutputTarget (width, height);
 
-    glBindFramebuffer (GL_FRAMEBUFFER, sending ? outputTarget.framebuffer : (GLuint) screenFramebuffer);
+    glBindFramebuffer (GL_FRAMEBUFFER, offscreen ? outputTarget.framebuffer : (GLuint) screenFramebuffer);
     glViewport (0, 0, width, height);
     glBindTexture (GL_TEXTURE_2D, dest.texture);
 
@@ -1351,24 +1391,112 @@ void VisualizerComponent::renderOpenGL()
     presentShader->setUniform ("uFlash",      v[flash]);
     drawQuad();
 
-    if (sending)
+    if (offscreen)
     {
+        if (recording)
+            captureFrame (width, height);
+
+        // Fit the picture into the view, keeping its shape.
+        const auto fit = juce::jmin ((double) viewWidth / width, (double) viewHeight / height);
+        const auto shownWidth  = juce::roundToInt (width * fit), shownHeight = juce::roundToInt (height * fit);
+        const auto x = (viewWidth - shownWidth) / 2, y = (viewHeight - shownHeight) / 2;
+        const auto exact = shownWidth == width && shownHeight == height;
+
+        glBindFramebuffer (GL_FRAMEBUFFER, (GLuint) screenFramebuffer);
+        if (shownWidth != viewWidth || shownHeight != viewHeight)
+        {
+            glViewport (0, 0, viewWidth, viewHeight);
+            glClearColor (0.0f, 0.0f, 0.0f, 1.0f);
+            glClear (GL_COLOR_BUFFER_BIT);
+        }
+
         glBindFramebuffer (GL_READ_FRAMEBUFFER, outputTarget.framebuffer);
         glBindFramebuffer (GL_DRAW_FRAMEBUFFER, (GLuint) screenFramebuffer);
-        glBlitFramebuffer (0, 0, width, height, 0, 0, width, height, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+        glBlitFramebuffer (0, 0, width, height, x, y, x + shownWidth, y + shownHeight,
+                           GL_COLOR_BUFFER_BIT, exact ? GL_NEAREST : GL_LINEAR);
         glBindFramebuffer (GL_FRAMEBUFFER, (GLuint) screenFramebuffer);
-        syphon.publish (outputTarget.texture, width, height);
+        glViewport (0, 0, viewWidth, viewHeight);
+
+        if (sending)
+            syphon.publish (outputTarget.texture, width, height);
     }
 
     glBindTexture (GL_TEXTURE_2D, 0);
     currentTarget = 1 - currentTarget;
 }
 
-// Only one view per plugin instance sends over Syphon: the first one that renders.
-bool VisualizerComponent::claimSyphon()
+// Only one view per plugin instance sends over Syphon and records: the first one that
+// renders, unless a pop-out window opens, which takes over until it closes.
+bool VisualizerComponent::claimOutput()
 {
-    const void* expected = nullptr;
-    return processor.syphonOwner.load() == this || processor.syphonOwner.compare_exchange_strong (expected, this);
+    const void* self = this;
+    auto owner = processor.outputOwner.load();
+
+    if (owner == self)
+        return true;
+
+    if (owner == nullptr || (preferredOutput && ! processor.outputOwnerIsPreferred.load()))
+    {
+        if (processor.outputOwner.compare_exchange_strong (owner, self))
+        {
+            processor.outputOwnerIsPreferred.store (preferredOutput);
+            return true;
+        }
+    }
+
+    return false;
+}
+
+void VisualizerComponent::captureFrame (int width, int height)
+{
+    const auto bytes = (GLsizeiptr) width * height * 4;
+
+    if (readbackWidth != width || readbackHeight != height || readbackBuffers[0] == 0)
+    {
+        releaseReadback();
+        glGenBuffers (numReadbacks, readbackBuffers.data());
+        for (auto buffer : readbackBuffers)
+        {
+            glBindBuffer (GL_PIXEL_PACK_BUFFER, buffer);
+            glBufferData (GL_PIXEL_PACK_BUFFER, bytes, nullptr, GL_STREAM_READ);
+        }
+        readbackWidth = width;
+        readbackHeight = height;
+    }
+
+    // Ask for this frame...
+    glBindFramebuffer (GL_READ_FRAMEBUFFER, outputTarget.framebuffer);
+    glPixelStorei (GL_PACK_ALIGNMENT, 4);
+    glBindBuffer (GL_PIXEL_PACK_BUFFER, readbackBuffers[(size_t) readbackIndex]);
+    glReadPixels (0, 0, width, height, GL_BGRA, GL_UNSIGNED_BYTE, nullptr);
+    readbackTimes[(size_t) readbackIndex] = processor.recorder.getTime();
+    readbackPending[(size_t) readbackIndex] = true;
+    readbackIndex = (readbackIndex + 1) % numReadbacks;
+
+    // ...and collect the one from two frames ago, which the GPU has finished by now.
+    if (readbackPending[(size_t) readbackIndex])
+    {
+        glBindBuffer (GL_PIXEL_PACK_BUFFER, readbackBuffers[(size_t) readbackIndex]);
+        if (auto* pixels = glMapBufferRange (GL_PIXEL_PACK_BUFFER, 0, bytes, GL_MAP_READ_BIT))
+        {
+            processor.recorder.pushFrame (static_cast<const juce::uint8*> (pixels), width, height,
+                                          readbackTimes[(size_t) readbackIndex]);
+            glUnmapBuffer (GL_PIXEL_PACK_BUFFER);
+        }
+        readbackPending[(size_t) readbackIndex] = false;
+    }
+
+    glBindBuffer (GL_PIXEL_PACK_BUFFER, 0);
+}
+
+void VisualizerComponent::releaseReadback()
+{
+    if (readbackBuffers[0] != 0)
+        glDeleteBuffers (numReadbacks, readbackBuffers.data());
+
+    readbackBuffers = {};
+    readbackPending = {};
+    readbackIndex = readbackWidth = readbackHeight = 0;
 }
 
 void VisualizerComponent::ensureOutputTarget (int width, int height)

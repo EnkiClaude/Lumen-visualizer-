@@ -52,20 +52,30 @@ target_sources(Lumen PRIVATE
     Source/MediaSource.cpp
     Source/ModelLoader.cpp
     Source/MediaCache.cpp
-    Source/PresetManager.cpp)
+    Source/PresetManager.cpp
+    Source/CueSender.cpp
+    Source/VideoRecorder.cpp)
 
 # Video and image decoding: AVFoundation/ImageIO on macOS, JUCE's image loader elsewhere.
 # FilePromises_mac.mm receives originals dragged from apps like Photos.
 # 3D models: OBJ/STL/glTF everywhere (ModelLoader.cpp, cgltf), USD/USDZ via ModelIO on macOS.
+# Recording: AVAssetWriter on macOS (VideoRecorder_mac.mm); unavailable elsewhere.
 if(APPLE)
-    target_sources(Lumen PRIVATE Source/MediaDecoders_mac.mm Source/FilePromises_mac.mm Source/ModelLoader_mac.mm)
-    set_source_files_properties(Source/MediaDecoders_mac.mm Source/FilePromises_mac.mm Source/ModelLoader_mac.mm
-                                PROPERTIES COMPILE_FLAGS "-fobjc-arc")
+    set(LUMEN_MAC_SOURCES Source/MediaDecoders_mac.mm Source/FilePromises_mac.mm Source/ModelLoader_mac.mm
+                          Source/VideoRecorder_mac.mm)
+    target_sources(Lumen PRIVATE ${LUMEN_MAC_SOURCES})
+    set_source_files_properties(${LUMEN_MAC_SOURCES} PROPERTIES COMPILE_FLAGS "-fobjc-arc")
     target_link_libraries(Lumen PRIVATE
         "-framework AVFoundation" "-framework CoreMedia" "-framework CoreVideo"
         "-framework ImageIO" "-framework ModelIO")
 else()
-    target_sources(Lumen PRIVATE Source/MediaDecoders_stub.cpp)
+    target_sources(Lumen PRIVATE Source/MediaDecoders_stub.cpp Source/VideoRecorder_stub.cpp)
+
+    # For checking the recording pipeline off macOS: saves the audio and some frames instead.
+    option(LUMEN_TEST_RECORDER "Use the test recorder (WAV + PNG frames) on non-Apple platforms" OFF)
+    if(LUMEN_TEST_RECORDER)
+        set_source_files_properties(Source/VideoRecorder_stub.cpp PROPERTIES COMPILE_DEFINITIONS LUMEN_TEST_RECORDER=1)
+    endif()
 endif()
 
 # Syphon video output (macOS): Syphon's source is downloaded and compiled into the plugin.

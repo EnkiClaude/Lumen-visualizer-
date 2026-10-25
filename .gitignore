@@ -4,3 +4,4 @@ JUCE/
 *.xcodeproj/
 build.log
 build-syphon.log
+Lumen.zip

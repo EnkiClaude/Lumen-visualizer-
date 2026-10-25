@@ -14,6 +14,7 @@
       <div class="app-name">Lumen</div>
     </div>
     <div class="toolbar">
+      <button id="record-button" class="tool" title="Record the visuals to a movie"></button>
       <button id="learn-button" class="tool" title="MIDI Learn"></button>
       <button id="popout-button" class="tool" title="Open the visuals in their own window"></button>
     </div>
@@ -32,6 +33,7 @@
     <button data-page="modulation" title="Modulation">Mod</button>
     <button data-page="audio">Audio</button>
     <button data-page="control">Control</button>
+    <button data-page="output">Output</button>
   </nav>
 
   <div class="learn-banner" id="learn-banner">
@@ -211,8 +213,34 @@
           <div class="addresses" id="osc-addresses"></div>
         </details>
       </div>
+    </section>
 
-      <h2>Syphon</h2>
+    <!-- Output: recording, Syphon and OSC cues -->
+    <section class="page" data-page="output">
+      <h2><i class="dot-accent red"></i>Record</h2>
+      <div class="card" id="record-card">
+        <button class="record-big" id="record-big"><span class="rec-dot"></span><span id="record-label">Record</span></button>
+        <div class="record-status" id="record-status"></div>
+        <div class="row">
+          <span class="row-label">Size</span>
+          <select id="record-size"></select>
+        </div>
+        <div class="row">
+          <span class="row-label">Format</span>
+          <select id="record-codec"></select>
+        </div>
+        <div class="row">
+          <span class="row-label">Include audio</span>
+          <button class="switch" id="record-audio" role="switch" aria-checked="true"><span></span></button>
+        </div>
+        <div class="list-footer">
+          <span id="record-folder"></span>
+          <button class="push small" id="record-reveal">Show in Finder</button>
+        </div>
+      </div>
+      <p class="note" id="record-note">Records what you see, without the sidebar, plus the audio passing through Lumen (the microphone in the standalone app). Keep the visuals on screen while recording; for a big, sharp picture, open them in their own window. H.264 plays everywhere, HEVC makes smaller files, ProRes is best for editing (large files).</p>
+
+      <h2><i class="dot-accent blue"></i>Syphon</h2>
       <div class="card" id="syphon-card">
         <div class="row">
           <span class="row-label">Send video</span>
@@ -223,6 +251,31 @@
           <span class="status"><span class="dot" id="syphon-dot"></span><span id="syphon-status"></span></span>
         </div>
         <p class="note inset" id="syphon-note">Other apps (Resolume, MadMapper, OBS with the Syphon plugin, VDMX&hellip;) can pick up the visuals as a video source named &ldquo;Lumen&rdquo;. Frames are sent while the visuals are on screen, here or in their own window.</p>
+      </div>
+
+      <h2><i class="dot-accent green"></i>Send Cues</h2>
+      <div class="card" id="cue-card">
+        <div class="row">
+          <span class="row-label">Send over OSC</span>
+          <button class="switch" id="cue-switch" role="switch" aria-checked="false"><span></span></button>
+        </div>
+        <div class="row">
+          <span class="row-label">To address</span>
+          <input id="cue-host" class="wide-field" type="text" maxlength="64" spellcheck="false">
+        </div>
+        <div class="row">
+          <span class="row-label">Port</span>
+          <input id="cue-port" type="text" inputmode="numeric" maxlength="5">
+        </div>
+        <div class="row">
+          <span class="row-label">Status</span>
+          <span class="status"><span class="dot" id="cue-dot"></span><span id="cue-status"></span></span>
+        </div>
+        <details>
+          <summary>Addresses</summary>
+          <p class="note inset">Sent 60 times a second while on. Use 127.0.0.1 for an app on this Mac.</p>
+          <div class="addresses" id="cue-addresses"></div>
+        </details>
       </div>
     </section>
   </main>

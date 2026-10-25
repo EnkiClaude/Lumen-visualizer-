@@ -10,7 +10,7 @@
 //
 // Ints are accepted too. Works in the plugin and the standalone app.
 //
-// Other addresses under /lumen/media/, /lumen/clip/ and /lumen/preset/ are passed to
+// Other addresses under /lumen/media/, /lumen/clip/, /lumen/preset/ and /lumen/record/ are passed to
 // onCommand (see LumenProcessor::handleOscCommand).
 class OscController : private juce::OSCReceiver,
                       private juce::OSCReceiver::Listener<juce::OSCReceiver::MessageLoopCallback>

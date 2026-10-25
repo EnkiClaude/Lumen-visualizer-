@@ -38,6 +38,9 @@ public:
     std::function<void()> onDoubleClick;
     std::function<void()> onToggleFullScreen;
 
+    // Pop-out windows take over Syphon and recording from the editor's view while open.
+    void setPreferredOutput (bool shouldBePreferred) { preferredOutput = shouldBePreferred; }
+
 private:
     void newOpenGLContextCreated() override;
     void renderOpenGL() override;
@@ -56,9 +59,11 @@ private:
     void renderModel (int width, int height, const std::array<float, Params::numVisuals>& visuals, float dt);
     std::array<float, Palettes::numStops * 3> paletteStopsFlat() const;
     void showMessage (const juce::String&);
-    bool claimSyphon();
+    bool claimOutput();
     void ensureOutputTarget (int width, int height);
     void releaseOutputTarget();
+    void captureFrame (int width, int height);
+    void releaseReadback();
 
     LumenProcessor& processor;
     juce::OpenGLContext context;
@@ -85,10 +90,20 @@ private:
     int modelTargetWidth = 0, modelTargetHeight = 0;
     float modelAngle = 0.0f;
 
-    // Syphon output: the final picture, drawn into a texture while an app is receiving
+    // Syphon and recording: the final picture, drawn into a texture while an app is
+    // receiving or a recording is running
     SyphonOutput syphon;
     Target outputTarget;
     int outputWidth = 0, outputHeight = 0;
+    bool preferredOutput = false;
+
+    // Recording reads frames back through a ring of pixel buffers, so the GPU never has
+    // to stop and wait: each frame is collected two frames after it was asked for.
+    static constexpr int numReadbacks = 3;
+    std::array<juce::uint32, numReadbacks> readbackBuffers {};
+    std::array<double, numReadbacks> readbackTimes {};
+    std::array<bool, numReadbacks> readbackPending {};
+    int readbackIndex = 0, readbackWidth = 0, readbackHeight = 0;
 
     std::atomic<int> logicalWidth { 1 }, logicalHeight { 1 };
 
@@ -104,6 +119,7 @@ private:
     juce::String overlayText;
     double overlayStart = 0.0;
     bool draggingFile = false, showingDropHint = false;
+    int shownRecordSeconds = -1;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (VisualizerComponent)
 };

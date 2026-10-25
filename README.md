@@ -46,6 +46,8 @@ audio thread ──► lock-free FIFO ──► analyser thread ──► cues (
 | Presets (factory and user) | `Source/PresetManager.*` |
 | Decoded-media cache for fast clip switching | `Source/MediaCache.*` |
 | Syphon video output | `Source/SyphonOutput*` |
+| Recording to movie files (AVAssetWriter on macOS) | `Source/VideoRecorder*` |
+| Sending cues out over OSC | `Source/CueSender.*` |
 | Editor: native visuals + web sidebar, pop-out window | `Source/PluginEditor.*` |
 | Sidebar interface (HTML/CSS/JavaScript) | `Source/WebUI/` |
 
@@ -148,15 +150,45 @@ The clip list is a queue of images, videos and 3D models to switch between durin
 - Images and models are decoded in advance and kept in memory, so switching between them is instant.
 - The list is saved with the project, as file locations. A clip shows *Missing* if its file has moved.
 
+### Recording
+Click the red **record button** at the top of the sidebar, or **Record** on the **Output** tab,
+to record the visuals to a movie. Click again to stop. Recordings go to `~/Movies/Lumen`;
+**Show in Finder** opens the latest one.
+
+- **What's recorded:** the visuals without the sidebar or on-screen messages, plus the audio passing through Lumen (in the standalone app, the microphone). Turn **Include audio** off for a silent movie.
+- **Size:** *720p*, *1080p* or *4K* render the visuals at exactly that size (16:9), and the view shows them letterboxed while recording. *Window* records at the size of the visuals on screen; big windows are scaled down to fit 4K.
+- **Format:** *H.264* (an `.mp4` that plays everywhere), *HEVC* (smaller files, same quality) or *ProRes 422* (a `.mov` for video editing; large files).
+- **Keep the visuals on screen while recording.** Lumen records what it draws, and macOS stops drawing windows that are minimised or hidden. If the pop-out window is open, the recording comes from it.
+- If your Mac can't keep up (4K on an older Mac, say), frames are skipped rather than slowing the visuals; the status says *dropping frames*. Try a smaller size or H.264.
+- Over OSC: `/lumen/record/start`, `/lumen/record/stop` and `/lumen/record/toggle`.
+
+### Sending cues to other apps
+Lumen can send its audio analysis out over OSC, so Resolume, TouchDesigner, VDMX, Max or a
+lighting controller can react to the same kick and snare. Turn on **Send over OSC** on the
+**Output** tab and set the address and port the other app listens on (`127.0.0.1` means
+this Mac; the default port is 9001). Lumen sends, 60 times a second:
+
+```
+/lumen/cue/level  /lumen/cue/low  /lumen/cue/mid  /lumen/cue/high
+/lumen/cue/onset  /lumen/cue/brightness  /lumen/cue/beat  /lumen/cue/bar     float 0..1
+/lumen/cues            all eight floats in one message, in that order
+/lumen/trigger/onset   int 1, on each detected hit
+/lumen/trigger/beat    int, the beat in the bar (1, 2, 3, 4 in 4/4)
+/lumen/trigger/bar     int, the bar number
+```
+
+In Resolume, use the OSC input's learn mode (Shortcuts → Edit OSC) and pick an address while
+Lumen is sending. Don't point the cues at Lumen's own listening port (9000).
+
 ### Syphon video output
 Lumen can send its visuals to other Mac apps as a [Syphon](https://syphon.info) source named
 **Lumen**: Resolume, MadMapper, VDMX, Millumin, TouchDesigner, or OBS (with the Syphon plugin)
-for streaming. The switch is on the **Control** tab and is on by default; the status shows
+for streaming. The switch is on the **Output** tab and is on by default; the status shows
 *Sending* when an app is receiving.
 
 Frames are sent while the visuals are on screen, in the plugin window or the pop-out window,
-so keep one of them open (it can be behind other windows). With several Lumen instances,
-the first one sends.
+so keep one of them open (it can be behind other windows). The pop-out window sends while
+it's open. With several Lumen instances, each one is a separate Syphon source named Lumen.
 
 ### Cues
 **Level, Low, Mid, High, Brightness** are smoothed by the Attack/Release settings.
@@ -199,6 +231,9 @@ clips and presets:
 /lumen/preset/load    string   preset name, or an int (position in the list, starting at 1)
 /lumen/preset/next
 /lumen/preset/prev
+/lumen/record/start
+/lumen/record/stop
+/lumen/record/toggle
 ```
 
 If you run more than one instance, give each one its own port.
@@ -214,6 +249,5 @@ Double-click that window to go full screen, for example on a projector or second
 
 ## Roadmap ideas
 - User scenes loaded from `.frag` files at runtime
-- Send cues out over OSC to Resolume or TouchDesigner
 - A Metal renderer (Apple has deprecated OpenGL on macOS; it still works, including on Apple Silicon)
-- MIDI notes as triggers, plus 14-bit CC support
+- 14-bit MIDI CC support

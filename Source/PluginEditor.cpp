@@ -38,6 +38,7 @@ public:
         setUsingNativeTitleBar (true);
 
         auto* view = new VisualizerComponent (p);
+        view->setPreferredOutput (true);
         view->onDoubleClick = view->onToggleFullScreen = [this] { setFullScreen (! isFullScreen()); };
         setContentOwned (view, false);
 
@@ -173,6 +174,39 @@ juce::WebBrowserComponent::Options LumenEditor::createWebOptions()
     add ("clipClear",      [this] (auto&)   { processor.clearClips(); return juce::var(); });
 
     add ("setSyphon",      [this] (auto& a) { processor.syphonEnabled.store ((bool) a[0]); return juce::var(); });
+
+    // OSC cue output
+    add ("cueSetEnabled",  [this] (auto& a) { processor.cues.setEnabled ((bool) a[0]); return statusState(); });
+    add ("cueSetTarget",   [this] (auto& a) { processor.cues.setTarget (a[0].toString(), (int) a[1]); return statusState(); });
+
+    // Recording
+    add ("recordToggle",   [this] (auto&)
+    {
+        auto& recorder = processor.recorder;
+        if (recorder.isRecording())
+            recorder.stop();
+        else
+            recorder.start();
+        return statusState();
+    });
+    add ("recordSettings", [this] (auto& a)
+    {
+        VideoRecorder::Settings settings;
+        settings.size  = juce::jlimit (0, VideoRecorder::sizeNames.size() - 1, (int) a[0]);
+        settings.codec = juce::jlimit (0, VideoRecorder::numCodecs - 1, (int) a[1]);
+        settings.audio = (bool) a[2];
+        processor.recorder.setSettings (settings);
+        return statusState();
+    });
+    add ("recordReveal",   [this] (auto&)
+    {
+        auto& recorder = processor.recorder;
+        if (const auto file = recorder.getFile(); file.existsAsFile())
+            file.revealToUser();
+        else if (recorder.getFolder().createDirectory())
+            recorder.getFolder().revealToUser();
+        return juce::var();
+    });
     add ("requestState",  [this] (auto&)
     {
         pageReady = true;   // the page has loaded and is listening for events
@@ -222,6 +256,14 @@ juce::var LumenEditor::describeForPage() const
     result->setProperty ("palettes", palettes);
     result->setProperty ("params", params);
     result->setProperty ("sources", sources);
+
+    juce::Array<juce::var> recordSizes, recordCodecs, cueNames;
+    for (auto& name : VideoRecorder::sizeNames)  recordSizes.add (name);
+    for (auto& name : VideoRecorder::codecNames) recordCodecs.add (name);
+    for (auto* name : CueSender::cueNames)       cueNames.add (juce::String (name));
+    result->setProperty ("recordSizes", recordSizes);
+    result->setProperty ("recordCodecs", recordCodecs);
+    result->setProperty ("cueNames", cueNames);
     result->setProperty ("version", JucePlugin_VersionString);
     return juce::var (result);
 }
@@ -297,6 +339,35 @@ juce::var LumenEditor::statusState() const
     syphon->setProperty ("enabled", processor.syphonEnabled.load());
     syphon->setProperty ("clients", processor.syphonHasClients.load());
     state->setProperty ("syphon", juce::var (syphon));
+
+    // OSC cue output
+    auto* cues = new juce::DynamicObject();
+    cues->setProperty ("enabled",   processor.cues.isEnabled());
+    cues->setProperty ("host",      processor.cues.getHost());
+    cues->setProperty ("port",      processor.cues.getPort());
+    cues->setProperty ("connected", processor.cues.isConnected());
+    state->setProperty ("cues", juce::var (cues));
+
+    // Recording
+    auto& recorder = processor.recorder;
+    const auto settings = recorder.getSettings();
+    auto* record = new juce::DynamicObject();
+    record->setProperty ("available", VideoRecorder::isAvailable());
+    record->setProperty ("recording", recorder.isRecording());
+    record->setProperty ("finishing", recorder.isFinishing());
+    record->setProperty ("seconds",   (int) recorder.getElapsedSeconds());
+    record->setProperty ("file",      recorder.getFile().getFileName());
+    record->setProperty ("saved",     ! recorder.isRecording() && ! recorder.isFinishing() && recorder.getFile().existsAsFile());
+    record->setProperty ("error",     recorder.getLastError());
+    record->setProperty ("dropped",   recorder.getDroppedFrames() / 30);   // coarse, so the status isn't resent every frame
+    record->setProperty ("width",     recorder.getRecordedSize().x);
+    record->setProperty ("height",    recorder.getRecordedSize().y);
+    record->setProperty ("size",      settings.size);
+    record->setProperty ("codec",     settings.codec);
+    record->setProperty ("audio",     settings.audio);
+    record->setProperty ("folder",    recorder.getFolder().getFullPathName().replace (juce::File::getSpecialLocation (juce::File::userHomeDirectory).getFullPathName(), "~"));
+    record->setProperty ("waiting",   recorder.isRecording() && recorder.getRecordedSize().x == 0);
+    state->setProperty ("record", juce::var (record));
 
     return juce::var (state);
 }

@@ -70,6 +70,7 @@ bool LumenProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
 void LumenProcessor::prepareToPlay (double sampleRate, int)
 {
     analyzer.prepare (sampleRate);
+    recorder.prepareAudio (sampleRate);
 }
 
 void LumenProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)
@@ -123,6 +124,9 @@ void LumenProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiB
 
     analyzer.pushSamples (useSidechain ? getBusBuffer (buffer, true, 1)
                                        : getBusBuffer (buffer, true, 0));
+
+    // Recordings get the audio passing through (or the mic, in the standalone app).
+    recorder.pushAudio (getBusBuffer (buffer, true, 0));
 
     // The plugin is a pass-through, so the main bus is left untouched. In the standalone
     // app there's nothing to pass through to, and playing the mic back would feed back.
@@ -350,6 +354,9 @@ void LumenProcessor::handleOscCommand (const juce::String& command, const juce::
     else if (command == "preset/load")              presets.loadIndex (number - 1);
     else if (command == "preset/next")              presets.step (1);
     else if (command == "preset/prev")              presets.step (-1);
+    else if (command == "record/start")             recorder.start();
+    else if (command == "record/stop")              recorder.stop();
+    else if (command == "record/toggle")            recorder.isRecording() ? recorder.stop() : (void) recorder.start();
 }
 
 void LumenProcessor::clearMedia()
@@ -481,6 +488,15 @@ void LumenProcessor::getStateInformation (juce::MemoryBlock& destData)
     tree.setProperty ("syphon", syphonEnabled.load(), nullptr);
     tree.setProperty ("clipIndex", currentClip, nullptr);
 
+    tree.setProperty ("cueOut", cues.isEnabled(), nullptr);
+    tree.setProperty ("cueHost", cues.getHost(), nullptr);
+    tree.setProperty ("cuePort", cues.getPort(), nullptr);
+
+    const auto recording = recorder.getSettings();
+    tree.setProperty ("recordSize", recording.size, nullptr);
+    tree.setProperty ("recordCodec", recording.codec, nullptr);
+    tree.setProperty ("recordAudio", recording.audio, nullptr);
+
     tree.removeChild (tree.getChildWithName ("Clips"), nullptr);
     juce::ValueTree clipTree ("Clips");
     for (auto& clip : clips)
@@ -502,6 +518,15 @@ void LumenProcessor::setStateInformation (const void* data, int sizeInBytes)
     state.replaceState (tree);
 
     syphonEnabled.store ((bool) tree.getProperty ("syphon", true));
+
+    cues.setTarget (tree.getProperty ("cueHost", "127.0.0.1").toString(), (int) tree.getProperty ("cuePort", CueSender::defaultPort));
+    cues.setEnabled ((bool) tree.getProperty ("cueOut", false));
+
+    VideoRecorder::Settings recording;
+    recording.size  = juce::jlimit (0, VideoRecorder::sizeNames.size() - 1,  (int) tree.getProperty ("recordSize", recording.size));
+    recording.codec = juce::jlimit (0, VideoRecorder::numCodecs - 1,         (int) tree.getProperty ("recordCodec", recording.codec));
+    recording.audio = (bool) tree.getProperty ("recordAudio", recording.audio);
+    recorder.setSettings (recording);
 
     const auto port = (int) tree.getProperty ("oscPort", defaultOscPort);
     if (port != osc.getPort() || ! osc.isConnected())

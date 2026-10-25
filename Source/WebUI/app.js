@@ -14,7 +14,7 @@ const native = Object.fromEntries(
    "learnCancel", "learnClear", "learnClearAll", "requestState", "chooseMedia", "clearMedia",
    "presetLoad", "presetStep", "presetSave", "presetDelete", "presetRefresh", "presetReveal",
    "clipAdd", "clipAddCurrent", "clipPlay", "clipStep", "clipRemove", "clipMove", "clipClear",
-   "setSyphon"]
+   "setSyphon", "cueSetEnabled", "cueSetTarget", "recordToggle", "recordSettings", "recordReveal"]
     .map((name) => [name, Juce.getNativeFunction(name)]));
 
 // Shorter labels than the host-facing parameter names, where those are long.
@@ -42,6 +42,7 @@ const icons = {
   photo: `<svg viewBox="0 0 30 30" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><rect x="3" y="5" width="24" height="20" rx="3"/><circle cx="10.5" cy="11.5" r="2.2"/><path d="M3.5 21.5 11 15l5 4.5 4-3.5 6.5 5.5"/></svg>`,
   model: `<svg viewBox="0 0 30 30" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M15 3.5 25.5 9.5v11L15 26.5 4.5 20.5v-11z"/><path d="M4.5 9.5 15 15.5l10.5-6M15 15.5v11"/></svg>`,
   video: `<svg viewBox="0 0 30 30" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><rect x="3" y="6" width="18" height="18" rx="3"/><path d="M21 12.5 27 9v12l-6-3.5z"/></svg>`,
+  record: `<svg viewBox="0 0 20 20"><circle cx="10" cy="10" r="5.5" fill="currentColor"/></svg>`,
   right: `<svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 2l4 4-4 4"/></svg>`,
 };
 
@@ -689,6 +690,117 @@ function buildSyphon() {
 }
 
 // ---------------------------------------------------------------------------
+// Output: recording and OSC cues
+
+let recordState = null;
+
+const formatTime = (seconds) => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
+
+function sendRecordSettings() {
+  native.recordSettings(Number($("#record-size").value), Number($("#record-codec").value),
+                        $("#record-audio").classList.contains("on")).then(applyStatus);
+}
+
+function buildRecording() {
+  $("#record-button").innerHTML = icons.record;
+  $("#record-size").replaceChildren(...info.recordSizes.map((name, i) => new Option(name, i)));
+  $("#record-codec").replaceChildren(...info.recordCodecs.map((name, i) => new Option(name, i)));
+
+  const toggle = () => native.recordToggle().then(applyStatus);
+  $("#record-button").onclick = toggle;
+  $("#record-big").onclick = toggle;
+  $("#record-reveal").onclick = () => native.recordReveal();
+  $("#record-size").addEventListener("change", sendRecordSettings);
+  $("#record-codec").addEventListener("change", sendRecordSettings);
+  $("#record-audio").onclick = () => {
+    $("#record-audio").classList.toggle("on");
+    sendRecordSettings();
+  };
+}
+
+function applyRecordStatus(record) {
+  recordState = record;
+  const busy = record.recording || record.finishing;
+
+  const big = $("#record-big");
+  big.disabled = !record.available || record.finishing;
+  big.classList.toggle("recording", record.recording);
+  $("#record-label").textContent = record.recording ? `Stop  ${formatTime(record.seconds)}`
+                                 : record.finishing ? "Saving..." : "Record";
+
+  const tool = $("#record-button");
+  tool.disabled = !record.available;
+  tool.classList.toggle("recording", record.recording);
+  tool.title = record.recording ? `Recording ${formatTime(record.seconds)}: click to stop` : "Record the visuals to a movie";
+
+  const status = $("#record-status");
+  status.classList.toggle("error", !!record.error && !busy);
+  if (!record.available)
+    status.textContent = "Recording needs macOS.";
+  else if (record.waiting)
+    status.textContent = "Waiting for the visuals to be on screen...";
+  else if (record.recording)
+    status.textContent = `${record.file}, ${record.width} × ${record.height}` + (record.dropped > 0 ? ", dropping frames" : "");
+  else if (record.finishing)
+    status.textContent = `Finishing ${record.file}`;
+  else if (record.error)
+    status.textContent = record.error;
+  else if (record.saved)
+    status.textContent = `Saved ${record.file}`;
+  else
+    status.textContent = "";
+
+  for (const id of ["#record-size", "#record-codec"]) $(id).disabled = busy || !record.available;
+  $("#record-audio").disabled = busy || !record.available;
+  if (document.activeElement !== $("#record-size")) $("#record-size").value = String(record.size);
+  if (document.activeElement !== $("#record-codec")) $("#record-codec").value = String(record.codec);
+  $("#record-audio").classList.toggle("on", record.audio);
+  $("#record-audio").setAttribute("aria-checked", String(record.audio));
+  $("#record-folder").textContent = record.folder;
+}
+
+function buildCues() {
+  const toggle = $("#cue-switch");
+  toggle.onclick = () => {
+    const on = !toggle.classList.contains("on");
+    toggle.classList.toggle("on", on);
+    native.cueSetEnabled(on).then(applyStatus);
+  };
+
+  const host = $("#cue-host");
+  const port = $("#cue-port");
+  const apply = () => {
+    const value = parseInt(port.value, 10);
+    if (value > 0 && value < 65536 && host.value.trim()) native.cueSetTarget(host.value.trim(), value).then(applyStatus);
+  };
+  for (const field of [host, port]) {
+    field.addEventListener("change", apply);
+    field.addEventListener("keydown", (event) => { if (event.key === "Enter") field.blur(); });
+  }
+
+  const list = $("#cue-addresses");
+  for (const name of info.cueNames) list.append(el("code", "", `/lumen/cue/${name}`), el("span", "", "float 0..1"));
+  list.append(el("code", "", "/lumen/cues"), el("span", "", "all eight, in that order"));
+  list.append(el("code", "", "/lumen/trigger/onset"), el("span", "", "1 on each hit"));
+  list.append(el("code", "", "/lumen/trigger/beat"), el("span", "", "beat in the bar, 1, 2, 3, 4"));
+  list.append(el("code", "", "/lumen/trigger/bar"), el("span", "", "bar number"));
+}
+
+function applyCueStatus(cues) {
+  const toggle = $("#cue-switch");
+  toggle.classList.toggle("on", cues.enabled);
+  toggle.setAttribute("aria-checked", String(cues.enabled));
+  if (document.activeElement !== $("#cue-host")) $("#cue-host").value = cues.host;
+  if (document.activeElement !== $("#cue-port")) $("#cue-port").value = cues.port;
+
+  const [dot, text] = !cues.enabled   ? ["dot", "Off"]
+                    : cues.connected  ? ["dot ok", `Sending to ${cues.host}:${cues.port}`]
+                                      : ["dot error", "Can't send to that address"];
+  $("#cue-dot").className = dot;
+  $("#cue-status").textContent = text;
+}
+
+// ---------------------------------------------------------------------------
 // Meters, status, OSC
 
 function buildMeters() {
@@ -720,6 +832,8 @@ function applyStatus(status) {
   if (status.media) applyMediaStatus(status.media);
   if (status.presets) applyLibraryStatus(status);
   if (status.syphon) applySyphonStatus(status.syphon);
+  if (status.record) applyRecordStatus(status.record);
+  if (status.cues) applyCueStatus(status.cues);
 }
 
 function buildOscAddresses() {
@@ -899,6 +1013,8 @@ function init() {
   buildMedia();
   buildLibrary();
   buildSyphon();
+  buildRecording();
+  buildCues();
   buildMeters();
   buildOscAddresses();
   buildSearch();

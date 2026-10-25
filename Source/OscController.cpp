@@ -29,7 +29,7 @@ void OscController::oscMessageReceived (const juce::OSCMessage& message)
 {
     auto address = message.getAddressPattern().toString();
 
-    for (auto* group : { "media/", "clip/", "preset/" })
+    for (auto* group : { "media/", "clip/", "preset/", "record/" })
     {
         if (address.startsWith (addressPrefix + group))
         {

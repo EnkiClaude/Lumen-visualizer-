@@ -2,12 +2,14 @@
 
 #include <juce_audio_processors/juce_audio_processors.h>
 #include "AudioAnalyzer.h"
+#include "CueSender.h"
 #include "MediaCache.h"
 #include "MediaSource.h"
 #include "MidiLearn.h"
 #include "OscController.h"
 #include "Parameters.h"
 #include "PresetManager.h"
+#include "VideoRecorder.h"
 
 // Pass-through effect: audio is never changed. It's analysed and the results modulate
 // visual parameters, which the editor's OpenGL view renders.
@@ -57,6 +59,8 @@ public:
     MediaSource media;
     MediaCache cache;
     PresetManager presets { state };
+    CueSender cues { analyzer };
+    VideoRecorder recorder;
 
     // Message thread. Loads an image, video or 3D model (models load in the background)
     // and, unless told otherwise, switches Media mode on if it was off.
@@ -74,9 +78,13 @@ public:
     bool playClip (int index);
     void stepClip (int delta);
 
-    // Syphon output (macOS): the setting, whether an app is receiving, and which view sends.
+    // Syphon output (macOS): the setting and whether an app is receiving.
     std::atomic<bool> syphonEnabled { true }, syphonHasClients { false };
-    std::atomic<const void*> syphonOwner { nullptr };
+
+    // The view that sends Syphon and records: the first one to render, or a pop-out window,
+    // which takes over from the editor's view while it's open.
+    std::atomic<const void*> outputOwner { nullptr };
+    std::atomic<bool> outputOwnerIsPreferred { false };
 
     static constexpr int defaultOscPort = 9000;
     void setOscPort (int port);
