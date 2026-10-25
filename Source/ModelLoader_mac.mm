@@ -47,6 +47,7 @@ namespace
                     case MDLIndexBitDepthUInt8:  index = bytes[i]; break;
                     case MDLIndexBitDepthUInt16: index = reinterpret_cast<const juce::uint16*> (bytes)[i]; break;
                     case MDLIndexBitDepthUInt32: index = reinterpret_cast<const juce::uint32*> (bytes)[i]; break;
+                    case MDLIndexBitDepthInvalid:
                     default: break;
                 }
                 mesh.indices.push_back (base + index);
@@ -68,9 +69,10 @@ std::shared_ptr<ModelMesh> loadModelNatively (const juce::File& file, juce::Stri
 {
     @autoreleasepool
     {
-        NSURL* url = [NSURL fileURLWithPath: [NSString stringWithUTF8String: file.getFullPathName().toRawUTF8()]];
+        NSString* path = [NSString stringWithUTF8String: file.getFullPathName().toRawUTF8()] ?: @"";
+        NSURL* url = [NSURL fileURLWithPath: path];
 
-        if (! [MDLAsset canImportFileExtension: url.pathExtension])
+        if (! [MDLAsset canImportFileExtension: url.pathExtension ?: @""])
         {
             error = "This macOS version can't open ." + file.getFileExtension().trimCharactersAtStart (".") + " files";
             return nullptr;

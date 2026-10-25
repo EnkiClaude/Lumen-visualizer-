@@ -2,3 +2,4 @@ build/
 JUCE/
 .DS_Store
 *.xcodeproj/
+build.log

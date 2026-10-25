@@ -1,5 +1,10 @@
 #include "ModelLoader.h"
 
+#include <cctype>
+#include <cstdlib>
+#include <cstring>
+#include <unordered_map>
+
 #define CGLTF_IMPLEMENTATION
 #include "ThirdParty/cgltf.h"
 

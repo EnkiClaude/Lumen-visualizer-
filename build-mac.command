@@ -25,7 +25,18 @@ fi
 
 # 3. Build (the first time downloads JUCE and takes several minutes)
 cmake -B build -DCMAKE_BUILD_TYPE=Release
-cmake --build build --config Release -j "$(sysctl -n hw.ncpu)"
+
+# The full output goes to build.log too. If the build fails, the errors are repeated at the
+# end so they're easy to find (warnings are normal and can be ignored).
+set -o pipefail
+if ! cmake --build build --config Release -j "$(sysctl -n hw.ncpu)" 2>&1 | tee build.log; then
+    echo
+    echo "== Build failed =="
+    echo "These are the errors (the full output is in build.log in the Lumen folder):"
+    echo
+    grep -E "error:|Error [0-9]|ld: |undefined symbol" build.log | grep -v "^make" | head -20
+    exit 1
+fi
 
 echo
 echo "== Done =="
