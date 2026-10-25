@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Lumen</title>
+  <link rel="stylesheet" href="style.css">
+  <script type="module" src="app.js"></script>
+</head>
+<body>
+  <header class="titlebar">
+    <div class="brand">
+      <div class="app-icon" aria-hidden="true"></div>
+      <div>
+        <div class="app-name">Lumen</div>
+        <div class="app-subtitle">Audio Visualizer</div>
+      </div>
+    </div>
+    <div class="toolbar">
+      <button id="learn-button" class="tool" title="MIDI Learn"></button>
+      <button id="popout-button" class="tool" title="Open the visuals in their own window"></button>
+    </div>
+  </header>
+
+  <nav class="segmented tabs" id="tabs">
+    <button data-page="visuals" class="selected">Visuals</button>
+    <button data-page="modulation">Modulation</button>
+    <button data-page="audio">Audio</button>
+    <button data-page="control">Control</button>
+  </nav>
+
+  <div class="learn-banner" id="learn-banner">
+    <span><strong>MIDI Learn</strong> Click a slider, then move a control on your MIDI device. Right-click a slider to unmap it.</span>
+    <button class="push small" id="learn-done">Done</button>
+  </div>
+
+  <main id="pages">
+    <!-- Visuals -->
+    <section class="page selected" data-page="visuals">
+      <h2>Look</h2>
+      <div class="card">
+        <div class="row">
+          <span class="row-label">Scene</span>
+          <div class="stepper">
+            <button class="push icon" data-step="scene" data-delta="-1" title="Previous scene"></button>
+            <select id="scene-select"></select>
+            <button class="push icon" data-step="scene" data-delta="1" title="Next scene"></button>
+          </div>
+        </div>
+        <div class="separator"></div>
+        <div class="row-label stacked">Palette</div>
+        <div class="palettes" id="palettes"></div>
+        <button class="push wide" id="random-button"></button>
+      </div>
+
+      <h2>Shape</h2>
+      <div class="card" data-sliders="zoom rotation warp kaleido complexity speed"></div>
+
+      <h2>Colour</h2>
+      <div class="card" data-sliders="hue saturation brightness colourCycle flash"></div>
+
+      <h2>Echo</h2>
+      <div class="card" data-sliders="trails echoZoom echoTwist wave"></div>
+
+      <h2>Auto Cycle</h2>
+      <div class="card">
+        <div class="segmented" id="cycle-mode"></div>
+        <div class="row">
+          <span class="row-label">Change every</span>
+          <select id="cycle-length"></select>
+        </div>
+        <div data-sliders="transition"></div>
+      </div>
+    </section>
+
+    <!-- Modulation -->
+    <section class="page" data-page="modulation">
+      <p class="note">Each route sends an audio cue to a visual setting. Positive amounts push the setting up as the cue rises; negative amounts push it down.</p>
+      <div class="card" id="routes"></div>
+    </section>
+
+    <!-- Audio -->
+    <section class="page" data-page="audio">
+      <h2>Input</h2>
+      <div class="card">
+        <div class="segmented" id="analyse-bus"></div>
+        <div data-sliders="inputGain attack release onsetSensitivity fallbackBpm"></div>
+      </div>
+      <p class="note">Attack and Release smooth the Level, band and Brightness cues. Free BPM drives the beat ramps and auto cycle when the host isn't playing, and in the standalone app.</p>
+    </section>
+
+    <!-- Control -->
+    <section class="page" data-page="control">
+      <h2>MIDI</h2>
+      <div class="card">
+        <p class="note inset">Map any slider to a knob or fader on your controller.</p>
+        <button class="push wide accent" id="learn-start">Start MIDI Learn</button>
+        <div id="mappings"></div>
+      </div>
+
+      <h2>OSC</h2>
+      <div class="card">
+        <div class="row">
+          <span class="row-label">Listening on port</span>
+          <input id="osc-port" type="text" inputmode="numeric" maxlength="5">
+        </div>
+        <div class="row">
+          <span class="row-label">Status</span>
+          <span class="status"><span class="dot" id="osc-dot"></span><span id="osc-status"></span></span>
+        </div>
+        <div class="row" id="osc-last-row">
+          <span class="row-label">Last message</span>
+          <code id="osc-last"></code>
+        </div>
+        <details>
+          <summary>Addresses</summary>
+          <p class="note inset">Send a float from 0 to 1, or append <code>/raw</code> to send the real value.</p>
+          <div class="addresses" id="osc-addresses"></div>
+        </details>
+      </div>
+    </section>
+  </main>
+
+  <footer class="meters" id="meters"></footer>
+</body>
+</html>

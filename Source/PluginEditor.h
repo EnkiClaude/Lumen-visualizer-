@@ -4,12 +4,12 @@
 #include "PluginProcessor.h"
 #include "VisualizerComponent.h"
 
-class VisualsPanel;
-class ModMatrixPanel;
-class AnalysisPanel;
-class ControlPanel;
-class MeterStrip;
-
+// The editor: native OpenGL visuals on the left, and a web-page sidebar (HTML/CSS/JS in
+// Source/WebUI, served from memory) for all the controls on the right.
+//
+// Parameters are bridged with JUCE 8's web relays, so the page's sliders and menus stay
+// in sync with host automation, MIDI and OSC. Everything else goes through a few native
+// functions (page -> C++) and events (C++ -> page).
 class LumenEditor : public juce::AudioProcessorEditor,
                     private juce::Timer
 {
@@ -20,34 +20,33 @@ public:
     void paint (juce::Graphics&) override;
     void resized() override;
 
-    bool isLearnModeActive() const { return learnButton.getToggleState(); }
+    static constexpr int sidebarWidth = 420;
 
 private:
     void timerCallback() override;
     void togglePopOut();
 
+    juce::WebBrowserComponent::Options createWebOptions();
+    std::optional<juce::WebBrowserComponent::Resource> getResource (const juce::String& url) const;
+    juce::var describeForPage() const;
+    juce::var learnState() const;
+    juce::var statusState() const;
+
     LumenProcessor& processor;
-    juce::TooltipWindow tooltips { this, 400 };
-
-    juce::Label title;
-    juce::TextButton learnButton { "MIDI Learn" }, popOutButton { "Pop Out" };
-
-    juce::ComboBox sceneBox, paletteBox;
-    juce::TextButton scenePrev { "<" }, sceneNext { ">" }, palettePrev { "<" }, paletteNext { ">" };
-    juce::TextButton randomButton { "Random" };
-    std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> sceneAttachment, paletteAttachment;
-    std::unique_ptr<juce::Component> paletteSwatch;
 
     std::unique_ptr<VisualizerComponent> visualizer;
-    std::unique_ptr<MeterStrip> meters;
-    juce::TabbedComponent tabs { juce::TabbedButtonBar::TabsAtTop };
-    VisualsPanel* visualsPanel = nullptr;
-    ModMatrixPanel* matrixPanel = nullptr;
-    AnalysisPanel* analysisPanel = nullptr;
-    ControlPanel* controlPanel = nullptr;
+
+    // Order matters: relays must outlive the browser, and attachments are created last.
+    std::vector<std::unique_ptr<juce::WebSliderRelay>> sliderRelays;
+    std::vector<std::unique_ptr<juce::WebComboBoxRelay>> comboRelays;
+    std::unique_ptr<juce::WebBrowserComponent> browser;
+    std::vector<std::unique_ptr<juce::WebSliderParameterAttachment>> sliderAttachments;
+    std::vector<std::unique_ptr<juce::WebComboBoxParameterAttachment>> comboAttachments;
 
     std::unique_ptr<juce::DocumentWindow> popOutWindow;
+    bool pageReady = false;
     int lastLearnChange = -1;
+    juce::String lastStatus;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (LumenEditor)
 };

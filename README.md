@@ -38,17 +38,27 @@ audio thread ──► lock-free FIFO ──► analyser thread ──► cues (
 | MIDI learn | `Source/MidiLearn.*` |
 | OSC receiver | `Source/OscController.*` |
 | Shader renderer | `Source/VisualizerComponent.*` |
-| UI: knobs, mod matrix, MIDI/OSC tab, meters, pop-out window | `Source/PluginEditor.*` |
+| Editor: native visuals + web sidebar, pop-out window | `Source/PluginEditor.*` |
+| Sidebar interface (HTML/CSS/JavaScript) | `Source/WebUI/` |
+
+### The interface
+The visuals on the left are native OpenGL. The sidebar on the right is a small web page
+(JUCE 8's `WebBrowserComponent`, which uses Apple's WebKit on macOS) styled like macOS
+dark mode. Its sliders and menus are linked to the plugin's parameters through JUCE's web
+relays, so they follow DAW automation, MIDI and OSC live.
+
+- **Double-click a slider** to reset it to its default.
+- To restyle the interface, edit `Source/WebUI/style.css`, or `index.html` and `app.js`, then rebuild. The files are embedded into the plugin, so nothing extra needs installing.
 
 ### Scenes, palettes and trails (MilkDrop-style)
 - **Scene**: the base pattern. Kaleido Rings, Tunnel, Plasma, Starburst, Wave Ring, Scope (oscilloscope) and Julia (fractal).
-- **Palette**: the colour scheme. Spectrum, Fire, Ocean, Neon, Toxic, Vapor, Sunset, Ice, Lava, Gold, Forest, Acid or Mono. The colour strip in the header previews it; click the strip for the next palette.
+- **Palette**: the colour scheme. Spectrum, Fire, Ocean, Neon, Toxic, Vapor, Sunset, Ice, Lava, Gold, Forest, Acid or Mono. Pick one from the swatches on the Visuals tab.
 - **Trails / Echo Zoom / Echo Twist**: each frame keeps a faded copy of the last one, slightly zoomed and rotated. This is the classic MilkDrop smear. Turn Trails to 0 to switch it off.
 - **Colour Cycle** slowly rotates through the palette; **Wave** draws the live waveform as a ring over any scene.
 - **Random** (or the R key) gives a MilkDrop-style random preset: a new scene and palette, with the shape knobs shuffled.
 - **Auto Cycle** changes the look every 1–32 bars, in time with your DAW's tempo (or with *Free BPM* in the standalone app). You choose whether it changes scenes, palettes, both, or everything. **Transition** sets how long the crossfade takes.
 
-**Keyboard shortcuts:** these work in the pop-out window and the standalone app; in a DAW, the host may keep some keys for itself.
+**Keyboard shortcuts:** these work in the sidebar, the visuals and the pop-out window; in a DAW, the host may keep some keys for itself.
 
 | Key | Action |
 |---|---|
@@ -68,12 +78,13 @@ audio thread ──► lock-free FIFO ──► analyser thread ──► cues (
 is stopped, or in the standalone app, they run at *Free BPM*.
 
 ### Sidechain
-Enable the sidechain input in your DAW and set **Analyse** to *Sidechain*. The visuals
+Enable the sidechain input in your DAW and choose *Sidechain* on the **Audio** tab. The visuals
 then follow, say, the kick drum, while Lumen sits on another track.
 
 ### MIDI
-1. Click **MIDI Learn**, click a knob, then move a control on your controller.
-2. Right-click a knob while in learn mode to remove its mapping.
+1. Click the **MIDI Learn** button (top right of the sidebar) or *Start MIDI Learn* on the Control tab.
+2. Click a slider, then move a control on your controller. Its CC number appears next to the slider name.
+3. Right-click a slider while in learn mode to remove its mapping. The Control tab also lists every mapping.
 
 Mappings are saved with the project or preset.
 In the standalone app, choose your MIDI device under **Options → Audio/MIDI Settings**.
@@ -81,14 +92,14 @@ In a DAW, route MIDI to the plugin. In Ableton, send a MIDI track's output to th
 device; in Logic, use the MIDI FX sidechain menu on the plugin header.
 
 ### OSC
-Lumen listens on UDP port **9000** by default; you can change this in the *MIDI / OSC* tab.
+Lumen listens on UDP port **9000** by default; you can change this on the **Control** tab.
 
 ```
 /lumen/<paramID>       float 0..1      e.g. /lumen/zoom 0.8
 /lumen/<paramID>/raw   float           e.g. /lumen/fallbackBpm/raw 128
 ```
 
-The *MIDI / OSC* tab lists every parameter ID. If you run more than one instance, give
+The Control tab's *Addresses* list shows every parameter ID. If you run more than one instance, give
 each one its own port.
 
 ### Standalone with a laptop mic
@@ -97,7 +108,7 @@ the input. macOS will ask for microphone permission the first time. The app neve
 the mic back to the speakers, so it can't feed back.
 
 ### Visuals
-Double-click the view, or press **Pop Out**, to open the visuals in their own window.
+Double-click the visuals, or click the pop-out button (top right of the sidebar), to open them in their own window.
 Double-click that window to go full screen, for example on a projector or second display.
 
 ## Roadmap ideas

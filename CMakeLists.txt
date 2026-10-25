@@ -33,6 +33,7 @@ juce_add_plugin(Lumen
     NEEDS_MIDI_OUTPUT FALSE
     IS_MIDI_EFFECT FALSE
     EDITOR_WANTS_KEYBOARD_FOCUS FALSE
+    NEEDS_WEB_BROWSER TRUE              # the controls are a web page (JUCE 8 WebBrowserComponent)
     COPY_PLUGIN_AFTER_BUILD TRUE        # installs to ~/Library/Audio/Plug-Ins on macOS
     VST3_CATEGORIES Fx Analyzer
     AU_MAIN_TYPE kAudioUnitType_MusicEffect
@@ -49,14 +50,23 @@ target_sources(Lumen PRIVATE
     Source/PluginEditor.cpp
     Source/VisualizerComponent.cpp)
 
+# The web interface (Source/WebUI) plus JUCE's JavaScript bridge, embedded into the plugin.
+juce_add_binary_data(LumenWebUI SOURCES
+    Source/WebUI/index.html
+    Source/WebUI/style.css
+    Source/WebUI/app.js
+    ${JUCE_MODULES_DIR}/juce_gui_extra/native/javascript/index.js
+    ${JUCE_MODULES_DIR}/juce_gui_extra/native/javascript/check_native_interop.js)
+
 target_compile_definitions(Lumen PUBLIC
-    JUCE_WEB_BROWSER=0
+    JUCE_WEB_BROWSER=1
     JUCE_USE_CURL=0
     JUCE_VST3_CAN_REPLACE_VST2=0
     JUCE_DISPLAY_SPLASH_SCREEN=0)
 
 target_link_libraries(Lumen
     PRIVATE
+        LumenWebUI
         juce::juce_audio_utils
         juce::juce_dsp
         juce::juce_opengl

@@ -46,12 +46,4 @@ namespace Palettes
     {
         return juce::Colour (0xff000000 | all[juce::jlimit (0, numPalettes - 1, palette)].stops[stop % numStops]);
     }
-
-    // Same lookup as the shader, for drawing previews in the UI.
-    inline juce::Colour colourAt (int palette, float position)
-    {
-        const auto scaled = (position - std::floor (position)) * (float) numStops;
-        const auto index  = (int) scaled;
-        return stopColour (palette, index).interpolatedWith (stopColour (palette, index + 1), scaled - (float) index);
-    }
 }
