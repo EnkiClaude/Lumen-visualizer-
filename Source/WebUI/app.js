@@ -272,10 +272,38 @@ function buildRoutes() {
 // ---------------------------------------------------------------------------
 // Media and effect layers
 
+// Effect menu groups, by effect name (the order inside the plugin is fixed for saved projects).
+const effectGroups = [
+  ["Motion", ["Zoom Pulse", "Ripple", "Swirl", "Kaleidoscope", "Mirror", "Tile", "Pixelate", "Glitch", "Shake"]],
+  ["Lens", ["RGB Split", "Edge Glow", "Zoom Blur", "Bloom", "VHS"]],
+  ["Colour", ["Hue Shift", "Palette Map", "Duotone", "Posterize", "Threshold", "Halftone", "Invert"]],
+  ["Overlay", ["Scanlines", "Film Grain", "Vignette", "Strobe", "Light Leak", "Scope"]],
+];
+
+function bindEffectSelect(select, id) {
+  const state = bindChoice(id, (index, choices) => {
+    if (select.dataset.built !== String(choices.length)) {
+      select.replaceChildren(new Option(choices[0] ?? "None", 0));
+      for (const [label, names] of effectGroups) {
+        const group = document.createElement("optgroup");
+        group.label = label;
+        for (const name of names) {
+          const i = choices.indexOf(name);
+          if (i > 0) group.append(new Option(name, i));
+        }
+        select.append(group);
+      }
+      select.dataset.built = String(choices.length);
+    }
+    select.value = String(index);
+  });
+  select.addEventListener("change", () => state.setChoiceIndex(Number(select.value)));
+}
+
 function buildLayers() {
   const container = $("#layers");
 
-  for (let n = 1; n <= 4; ++n) {
+  for (let n = 1; n <= 6; ++n) {
     const layer = el("div", "layer");
     const head = el("div", "layer-head");
     const effect = el("select");
@@ -290,7 +318,7 @@ function buildLayers() {
     layer.append(head, body);
     container.append(layer);
 
-    bindSelect(effect, `fx${n}Type`);
+    bindEffectSelect(effect, `fx${n}Type`);
     bindSelect(source, `fx${n}Src`);
     bindChoice(`fx${n}Type`, (index) => layer.classList.toggle("off", index === 0));
   }

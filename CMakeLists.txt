@@ -52,9 +52,11 @@ target_sources(Lumen PRIVATE
     Source/MediaSource.cpp)
 
 # Video and image decoding: AVFoundation/ImageIO on macOS, JUCE's image loader elsewhere.
+# FilePromises_mac.mm receives originals dragged from apps like Photos.
 if(APPLE)
-    target_sources(Lumen PRIVATE Source/MediaDecoders_mac.mm)
-    set_source_files_properties(Source/MediaDecoders_mac.mm PROPERTIES COMPILE_FLAGS "-fobjc-arc")
+    target_sources(Lumen PRIVATE Source/MediaDecoders_mac.mm Source/FilePromises_mac.mm)
+    set_source_files_properties(Source/MediaDecoders_mac.mm Source/FilePromises_mac.mm
+                                PROPERTIES COMPILE_FLAGS "-fobjc-arc")
     target_link_libraries(Lumen PRIVATE
         "-framework AVFoundation" "-framework CoreMedia" "-framework CoreVideo"
         "-framework ImageIO")

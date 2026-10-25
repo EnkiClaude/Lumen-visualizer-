@@ -77,17 +77,28 @@ relays, so they follow DAW automation, MIDI and OSC live.
 
 Drag an image or video onto the visuals, or use **Choose File...** on the **Media** tab.
 
+**Dragging from the Photos app** loads the original, not Photos' small preview. Lumen asks Photos to export it into `~/Library/Application Support/Lumen/Imports`; *Importing the original...* shows while that happens, which can take a moment if the file is in iCloud. You can delete old files from that folder whenever you like.
+
 - **Images:** PNG, JPEG, GIF, HEIC, TIFF, WebP. Photos are turned the right way up automatically.
 - **Video:** MOV, MP4, M4V. Video plays muted and loops. **Video Speed** sets the playback rate, and you can modulate it like any other setting.
 - **Rotate** fixes a picture that comes in sideways.
 - **Mode:** *Media* shows the picture on its own. *Media + Scene* blends it over the current scene.
 
-**Effect layers:** four layers process the picture from top to bottom. Each layer has:
+**Effect layers:** six layers process the picture from top to bottom. Each layer has:
 - an **Effect** and an **Amount**;
 - **React to**, which picks an audio cue;
 - **Reaction**, which sets how far that cue pushes the amount (negative pulls it back).
 
-The effects are Zoom Pulse, Ripple, Swirl, Kaleidoscope, Mirror, Tile, Pixelate, Glitch, Shake, RGB Split, Edge Glow, Hue Shift, Palette Map (recolours the picture with the current palette), Posterize and Invert. The Visuals tab's Zoom, Rotation, Warp, Trails, Echo and colour controls apply to the media as well.
+The effects menu is grouped:
+
+| Group | Effects |
+|---|---|
+| Motion | Zoom Pulse, Ripple, Swirl, Kaleidoscope, Mirror, Tile, Pixelate, Glitch, Shake |
+| Lens | RGB Split, Edge Glow, Zoom Blur, Bloom, VHS |
+| Colour | Hue Shift, Palette Map, Duotone, Posterize, Threshold, Halftone, Invert |
+| Overlay | Scanlines, Film Grain, Vignette, Strobe, Light Leak, Scope (the live waveform drawn across the picture) |
+
+Palette Map, Duotone and Edge Glow take their colours from the current palette. The Visuals tab's Zoom, Rotation, Warp, Trails, Echo and colour controls apply to the media as well.
 
 The project stores the file's location, not the file itself. If you move or rename the file, load it again.
 

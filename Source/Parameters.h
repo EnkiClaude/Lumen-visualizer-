@@ -63,9 +63,11 @@ namespace Params
     // The index is what the shader receives, so only ever append to this list.
     inline const juce::StringArray effectNames { "None", "Zoom Pulse", "Ripple", "Swirl", "Kaleidoscope", "Mirror",
                                                  "Tile", "Pixelate", "Glitch", "Shake", "RGB Split", "Edge Glow",
-                                                 "Hue Shift", "Palette Map", "Posterize", "Invert" };
+                                                 "Hue Shift", "Palette Map", "Posterize", "Invert",
+                                                 "Zoom Blur", "Bloom", "Halftone", "Scanlines", "Film Grain", "VHS",
+                                                 "Vignette", "Duotone", "Threshold", "Strobe", "Light Leak", "Scope" };
 
-    inline constexpr int numEffectLayers = 4;
+    inline constexpr int numEffectLayers = 6;
 
     inline juce::String layerType (int layer)   { return "fx" + juce::String (layer + 1) + "Type"; }
     inline juce::String layerAmount (int layer) { return "fx" + juce::String (layer + 1) + "Amt"; }
@@ -77,6 +79,8 @@ namespace Params
     {
         { 1,  0.0f, srcLow,   0.3f },   // Zoom Pulse on the bass
         { 10, 0.1f, srcOnset, 0.8f },   // RGB Split on hits
+        { 0,  0.5f, srcNone,  0.5f },
+        { 0,  0.5f, srcNone,  0.5f },
         { 0,  0.5f, srcNone,  0.5f },
         { 0,  0.5f, srcNone,  0.5f },
     };

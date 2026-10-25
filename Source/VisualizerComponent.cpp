@@ -1,4 +1,5 @@
 #include "VisualizerComponent.h"
+#include "FilePromises.h"
 
 using namespace juce::gl;
 
@@ -43,8 +44,8 @@ namespace
         uniform float uMediaAspect;   // displayed width / height
         uniform float uMediaTurns;    // clockwise quarter turns
         uniform float uMediaHue;
-        uniform float uFxType[4];
-        uniform float uFxAmount[4];
+        uniform float uFxType[6];
+        uniform float uFxAmount[6];
 
         const float PI  = 3.14159265;
         const float TAU = 6.28318531;
@@ -174,10 +175,13 @@ namespace
             return toRGB * yiq;
         }
 
+        float hash2 (vec2 p)               { return fract (sin (dot (p, vec2 (12.9898, 78.233))) * 43758.5453); }
+        bool isType (float type, float n)  { return abs (type - n) < 0.5; }
+
         // Shape effects move the point the image is sampled from, in layer order.
         vec2 shapeEffects (vec2 c)
         {
-            for (int i = 0; i < 4; ++i)
+            for (int i = 0; i < 6; ++i)
             {
                 float type = uFxType[i];
                 float a = uFxAmount[i];
@@ -225,6 +229,14 @@ namespace
                     float tick = floor (uTime * 24.0);
                     c += a * 0.05 * vec2 (hash (tick) - 0.5, hash (tick + 7.0) - 0.5);
                 }
+                else if (isType (type, 21.0))   // VHS: wobbly lines and a rolling tracking band
+                {
+                    c.x += a * (0.004 * sin (c.y * 60.0 + uTime * 6.0)
+                                + 0.004 * (hash (floor (c.y * 120.0) + floor (uTime * 20.0)) - 0.5));
+                    float band = fract (uTime * 0.15);
+                    if (abs (fract (0.5 - c.y) - band) < 0.03 * a)
+                        c.x += 0.03 * a;
+                }
             }
             return c;
         }
@@ -243,24 +255,48 @@ namespace
             return vec2 (d.x + 0.5, 0.5 - d.y);
         }
 
-        vec3 mediaColour (vec2 c)
+        vec3 sampleMedia (vec2 c, float split)
         {
-            c = shapeEffects (c);
-
-            float split = 0.0, edge = 0.0;
-            for (int i = 0; i < 4; ++i)
-            {
-                if (abs (uFxType[i] - 10.0) < 0.5) split += uFxAmount[i];
-                if (abs (uFxType[i] - 11.0) < 0.5) edge  += uFxAmount[i];
-            }
-
             vec3 col = texture2D (uMedia, mediaUV (c)).rgb;
 
-            if (split > 0.001)   // RGB Split
+            if (split > 0.001)   // RGB Split (and VHS colour bleed)
             {
                 vec2 offset = vec2 (split * 0.025, 0.0);
                 col.r = texture2D (uMedia, mediaUV (c + offset)).r;
                 col.b = texture2D (uMedia, mediaUV (c - offset)).b;
+            }
+
+            return col;
+        }
+
+        vec3 mediaColour (vec2 c)
+        {
+            c = shapeEffects (c);
+
+            // Lens effects need extra texture reads, so they're summed up front.
+            float split = 0.0, edge = 0.0, zoomBlur = 0.0, bloom = 0.0;
+            for (int i = 0; i < 6; ++i)
+            {
+                float type = uFxType[i];
+                float a = uFxAmount[i];
+                if (isType (type, 10.0)) split    += a;
+                if (isType (type, 11.0)) edge     += a;
+                if (isType (type, 16.0)) zoomBlur += a;
+                if (isType (type, 17.0)) bloom    += a;
+                if (isType (type, 21.0)) split    += a * 0.35;
+            }
+
+            vec3 col;
+            if (zoomBlur > 0.001)   // Zoom Blur: average along the line to the centre
+            {
+                col = vec3 (0.0);
+                for (int k = 0; k < 12; ++k)
+                    col += sampleMedia (c * (1.0 - min (zoomBlur, 1.5) * 0.04 * float (k)), split);
+                col /= 12.0;
+            }
+            else
+            {
+                col = sampleMedia (c, split);
             }
 
             if (edge > 0.001)    // Edge Glow: outlines lit in palette colours
@@ -272,23 +308,91 @@ namespace
                 col = mix (col, col * 0.2, min (edge, 1.0) * 0.8) + g * edge * palette (luma (col) + uHueOffset) * 2.5;
             }
 
+            if (bloom > 0.001)   // Bloom: bright areas glow outward
+            {
+                vec3 glow = vec3 (0.0);
+                for (int k = 0; k < 12; ++k)
+                {
+                    float angle = float (k) * TAU / 12.0;
+                    float radius = mod (float (k), 2.0) < 0.5 ? 0.012 : 0.028;
+                    glow += max (texture2D (uMedia, mediaUV (c + radius * vec2 (cos (angle), sin (angle)))).rgb - 0.55, 0.0);
+                }
+                col += glow / 12.0 * bloom * 4.0;
+            }
+
             col = hueRotate (col, uMediaHue);
 
-            // Colour effects, in layer order
-            for (int i = 0; i < 4; ++i)
+            // Colour and overlay effects, in layer order
+            vec2 st = gl_FragCoord.xy / uResolution;
+
+            for (int i = 0; i < 6; ++i)
             {
                 float type = uFxType[i];
                 float a = uFxAmount[i];
                 if (type < 11.5 || a < 0.001) continue;
 
-                if (type < 12.5)        col = hueRotate (col, a);                                        // Hue Shift
-                else if (type < 13.5)   col = mix (col, palette (luma (col) * 0.9 + uHueOffset), a);    // Palette Map
-                else if (type < 14.5)                                                                    // Posterize
+                if (isType (type, 12.0))        // Hue Shift
+                    col = hueRotate (col, a);
+                else if (isType (type, 13.0))   // Palette Map
+                    col = mix (col, palette (luma (col) * 0.9 + uHueOffset), a);
+                else if (isType (type, 14.0))   // Posterize
                 {
                     float levels = mix (12.0, 2.0, a);
                     col = floor (col * levels + 0.5) / levels;
                 }
-                else                    col = mix (col, 1.0 - col, a);                                   // Invert
+                else if (isType (type, 15.0))   // Invert
+                    col = mix (col, 1.0 - col, a);
+                else if (isType (type, 18.0))   // Halftone: dark areas become big ink dots
+                {
+                    vec2 grid = mat2 (0.707, -0.707, 0.707, 0.707) * (gl_FragCoord.xy / uResolution.y * 90.0);
+                    float radius = sqrt (1.0 - clamp (luma (col), 0.0, 1.0)) * 0.62;
+                    float ink = smoothstep (radius, radius - 0.12, length (fract (grid) - 0.5));
+                    col = mix (col, mix (col * 1.15 + 0.08, vec3 (0.04), ink), a);
+                }
+                else if (isType (type, 19.0))   // Scanlines
+                {
+                    float line = 0.5 + 0.5 * sin ((st.y * uResolution.y / 3.0 + uTime * 2.0) * PI);
+                    col *= (1.0 - a * 0.6 * (1.0 - line)) * (1.0 + a * 0.15);
+                }
+                else if (isType (type, 20.0))   // Film Grain
+                    col += (hash2 (gl_FragCoord.xy + floor (uTime * 24.0) * vec2 (17.0, 31.0)) - 0.5) * a * 0.4;
+                else if (isType (type, 21.0))   // VHS: washed-out colour, noise and a bright tracking band
+                {
+                    float noise = hash2 (vec2 (floor (st.y * uResolution.y / 2.0), floor (uTime * 30.0)));
+                    col = mix (col, vec3 (luma (col)), a * 0.25) + (noise - 0.5) * a * 0.12;
+                    col += a * 0.25 * smoothstep (0.03, 0.0, abs (st.y - (1.0 - fract (uTime * 0.15))));
+                }
+                else if (isType (type, 22.0))   // Vignette
+                {
+                    vec2 v = st - 0.5;
+                    v.x *= uResolution.x / uResolution.y;
+                    col *= mix (1.0, smoothstep (0.85, 0.25, length (v)), a);
+                }
+                else if (isType (type, 23.0))   // Duotone: shadows and highlights from the palette
+                {
+                    vec3 shadows = palette (uHueOffset) * 0.35;
+                    vec3 highlights = palette (uHueOffset + 0.5) * 1.1 + 0.1;
+                    col = mix (col, mix (shadows, highlights, smoothstep (0.05, 0.95, luma (col))), a);
+                }
+                else if (isType (type, 24.0))   // Threshold
+                    col = mix (col, vec3 (step (0.5, luma (col))), a);
+                else if (isType (type, 25.0))   // Strobe
+                    col = mix (col, vec3 (step (0.5, fract (uTime * 4.0))), a * 0.85);
+                else if (isType (type, 26.0))   // Light Leak: warm drifting glows, screen-blended
+                {
+                    vec2 q = vec2 (st.x * uResolution.x / uResolution.y, st.y);
+                    vec2 p1 = vec2 (0.3 + 0.3 * sin (uTime * 0.4), 0.8 + 0.1 * cos (uTime * 0.3));
+                    vec2 p2 = vec2 (1.2 + 0.2 * sin (uTime * 0.27 + 1.0), 0.25 + 0.2 * sin (uTime * 0.33));
+                    vec3 leak = vec3 (1.0, 0.45, 0.15) * smoothstep (0.8, 0.0, distance (q, p1))
+                              + vec3 (1.0, 0.2, 0.5) * smoothstep (0.7, 0.0, distance (q, p2)) * 0.8;
+                    col = 1.0 - (1.0 - clamp (col, 0.0, 1.0)) * (1.0 - clamp (leak * a, 0.0, 1.0));
+                }
+                else if (isType (type, 27.0))   // Scope: the live waveform drawn across the picture
+                {
+                    float d = abs (st.y - 0.5 - waveAt (st.x) * 0.3);
+                    float line = smoothstep (0.006, 0.0, d) + 0.001 / (d + 0.004);
+                    col += palette (st.x + uHueOffset) * line * a;
+                }
             }
 
             return clamp (col, 0.0, 1.0);
@@ -476,17 +580,50 @@ void VisualizerComponent::fileDragEnter (const juce::StringArray&, int, int)
 {
     draggingFile = true;
     repaint();
+
+    // If the drag comes from Photos, ask it for the original instead of the preview.
+    // Originals are copied into ~/Library/Application Support/Lumen/Imports.
+    const auto importFolder = juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory)
+                                  .getChildFile ("Application Support/Lumen/Imports");
+
+    FilePromises::beginDrag (getPeer(), importFolder,
+                             [weakProcessor = juce::WeakReference<LumenProcessor> (&processor),
+                              safeThis = juce::Component::SafePointer<VisualizerComponent> (this)] (const juce::File& file, const juce::String& error)
+    {
+        if (weakProcessor == nullptr)
+            return;
+
+        juce::String message;
+        if (file == juce::File())
+            message = "Couldn't import: " + error;
+        else if (weakProcessor->loadMedia (file))
+            message = file.getFileName();
+        else
+            message = "Couldn't load " + file.getFileName() + ": " + weakProcessor->media.getLastError();
+
+        if (safeThis != nullptr)
+            safeThis->showMessage (message);
+    });
 }
 
 void VisualizerComponent::fileDragExit (const juce::StringArray&)
 {
     draggingFile = false;
+    FilePromises::endDrag();
     repaint();
 }
 
 void VisualizerComponent::filesDropped (const juce::StringArray& files, int, int)
 {
     draggingFile = false;
+    FilePromises::endDrag();
+
+    if (FilePromises::takePendingImport())
+    {
+        showMessage ("Importing the original...");   // loads when the other app has exported it
+        return;
+    }
+
     const juce::File file (files[0]);
 
     if (processor.loadMedia (file))
