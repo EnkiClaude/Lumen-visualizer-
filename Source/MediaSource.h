@@ -10,7 +10,7 @@ struct MediaFrame
     std::vector<juce::uint8> pixels;
 };
 
-// Platform video playback. macOS uses AVFoundation (MediaDecoders_mac.mm); elsewhere
+// Platform video decoding. macOS uses AVFoundation (MediaDecoders_mac.mm); elsewhere
 // open() returns nullptr and only images are supported.
 class VideoDecoder
 {
@@ -24,6 +24,9 @@ public:
 
     // Message thread. 1.0 = normal speed.
     virtual void setRate (float rate) = 0;
+
+    // Any thread. A description of the last playback problem, or empty.
+    virtual juce::String getError() const { return {}; }
 };
 
 // Platform image decoding with better format support (HEIC, TIFF, WebP and EXIF rotation

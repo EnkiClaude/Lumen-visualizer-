@@ -122,6 +122,10 @@ juce::File MediaSource::getFile() const
 juce::String MediaSource::getLastError() const
 {
     const juce::ScopedLock sl (lock);
+
+    if (lastError.isEmpty() && decoder != nullptr)
+        return decoder->getError();
+
     return lastError;
 }
 

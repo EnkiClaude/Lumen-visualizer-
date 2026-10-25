@@ -57,7 +57,7 @@ if(APPLE)
     set_source_files_properties(Source/MediaDecoders_mac.mm PROPERTIES COMPILE_FLAGS "-fobjc-arc")
     target_link_libraries(Lumen PRIVATE
         "-framework AVFoundation" "-framework CoreMedia" "-framework CoreVideo"
-        "-framework ImageIO" "-framework QuartzCore")
+        "-framework ImageIO")
 else()
     target_sources(Lumen PRIVATE Source/MediaDecoders_stub.cpp)
 endif()
