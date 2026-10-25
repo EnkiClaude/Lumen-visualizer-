@@ -44,10 +44,12 @@ audio thread ──► lock-free FIFO ──► analyser thread ──► cues (
 
 ### The interface
 The visuals on the left are native OpenGL. The sidebar on the right is a small web page
-(JUCE 8's `WebBrowserComponent`, which uses Apple's WebKit on macOS) styled like macOS
-dark mode. Its sliders and menus are linked to the plugin's parameters through JUCE's web
+(JUCE 8's `WebBrowserComponent`, which uses Apple's WebKit on macOS) styled as a matte black
+"device" panel. Its sliders and menus are linked to the plugin's parameters through JUCE's web
 relays, so they follow DAW automation, MIDI and OSC live.
 
+- **Search** (click the search slot or press `/`) finds any control by name, on any tab, and lets you adjust it right in the results. Press Esc to clear.
+- **Scenes** are a deck of preview cards: click a card, use the arrows, or scroll over the deck to flip through.
 - **Double-click a slider** to reset it to its default.
 - To restyle the interface, edit `Source/WebUI/style.css`, or `index.html` and `app.js`, then rebuild. The files are embedded into the plugin, so nothing extra needs installing.
 

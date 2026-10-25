@@ -26,6 +26,8 @@ const nameOf = (id) => labels[id]
   ?? paramInfo[id]?.name ?? id;
 
 const icons = {
+  logo: `<svg viewBox="0 0 26 26"><path fill="currentColor" d="M13 1c.6 6.6 5.4 11.4 12 12-6.6.6-11.4 5.4-12 12-.6-6.6-5.4-11.4-12-12 6.6-.6 11.4-5.4 12-12z"/><circle cx="13" cy="13" r="2.2" fill="#fff"/></svg>`,
+  search: `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="7" cy="7" r="5"/><path d="m11 11 3.5 3.5"/></svg>`,
   learn: `<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="10" cy="10" r="7.5"/><circle cx="6.5" cy="9" r=".9" fill="currentColor" stroke="none"/><circle cx="13.5" cy="9" r=".9" fill="currentColor" stroke="none"/><circle cx="8" cy="12.5" r=".9" fill="currentColor" stroke="none"/><circle cx="12" cy="12.5" r=".9" fill="currentColor" stroke="none"/><circle cx="10" cy="7" r=".9" fill="currentColor" stroke="none"/></svg>`,
   popout: `<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="4.5" width="12" height="11" rx="2"/><path d="M11 2.5h6.5V9M17.5 2.5 10 10"/></svg>`,
   shuffle: `<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 6h3c4 0 5 8 9 8h3M2.5 14h3c1.6 0 2.7-1.3 3.6-3M11 7c.9-.6 2-1 3.5-1h3M15.5 3.5 18 6l-2.5 2.5M15.5 11.5 18 14l-2.5 2.5"/></svg>`,
@@ -111,13 +113,13 @@ function formatValue(state, bipolar) {
   return sign + value.toFixed(digits) + (label ? ` ${label}` : "");
 }
 
-function createSliderRow(id, { bipolar = false } = {}) {
+function createSliderRow(id, { bipolar = false, label } = {}) {
   const state = Juce.getSliderState(id);
   const row = el("div", "slider-row");
   row.dataset.param = id;
 
   const name = el("span", "name");
-  name.append(el("span", "", nameOf(id)));
+  name.append(el("span", "", label ?? nameOf(id)));
   const badge = el("span", "badge");
   badge.hidden = true;
   name.append(badge);
@@ -223,6 +225,55 @@ function bindSegmented(container, id, displayNames) {
     }
     [...container.children].forEach((button, i) => button.classList.toggle("selected", i === index));
   });
+}
+
+// Scenes as a fanned deck of preview cards; the current one sits in front.
+function buildSceneDeck() {
+  const deck = $("#scene-deck");
+  const state = Juce.getComboBoxState("scene");
+  let cards = [];
+
+  bindChoice("scene", (index, choices) => {
+    if (cards.length !== choices.length) {
+      cards = choices.map((name, i) => {
+        const card = el("button", "deck-card");
+        card.style.backgroundImage = `url(scene-${i}.jpg)`;
+        card.title = name;
+        card.onclick = () => state.setChoiceIndex(i);
+        return card;
+      });
+      deck.replaceChildren(...cards);
+      $("#scene-count").textContent = choices.length;
+    }
+
+    const n = cards.length;
+    cards.forEach((card, i) => {
+      let offset = i - index;   // the deck wraps around
+      if (offset > n / 2) offset -= n;
+      if (offset < -n / 2) offset += n;
+      const distance = Math.abs(offset);
+
+      card.style.transform = `translateX(${offset * 76}px) translateZ(${-distance * 80}px) rotateY(${-offset * 24}deg)`;
+      card.style.zIndex = String(10 - distance);
+      card.style.opacity = distance > 2 ? "0" : "1";
+      card.style.pointerEvents = distance > 2 ? "none" : "";
+      card.classList.toggle("current", i === index);
+    });
+
+    $("#scene-name").textContent = choices[index] ?? "";
+    $("#scene-index").textContent = `${String(index + 1).padStart(2, "0")} / ${String(n).padStart(2, "0")}`;
+  });
+
+  // Scroll or swipe over the deck to flip through it.
+  let travel = 0;
+  deck.addEventListener("wheel", (event) => {
+    event.preventDefault();
+    travel += Math.abs(event.deltaX) > Math.abs(event.deltaY) ? event.deltaX : event.deltaY;
+    if (Math.abs(travel) > 40) {
+      native.stepChoice("scene", Math.sign(travel));
+      travel = 0;
+    }
+  }, { passive: false });
 }
 
 function buildPalettes() {
@@ -412,6 +463,106 @@ function buildOscAddresses() {
 }
 
 // ---------------------------------------------------------------------------
+// Search: find any control by name, on any tab, and use it right in the results.
+
+const choiceIds = new Set(window.__JUCE__.initialisationData.__juce__comboBoxes ?? []);
+
+function groupOf(id) {
+  if (/^mod\d/.test(id)) return "Modulation";
+  if (/^fx\d/.test(id) || id.startsWith("media")) return "Media";
+  if (["inputGain", "attack", "release", "onsetSensitivity", "fallbackBpm", "analyseBus"].includes(id)) return "Audio";
+  if (id.startsWith("cycle") || id === "transition") return "Auto Cycle";
+  return "Visuals";
+}
+
+const searchIndex = info.params.map((p) => {
+  // Numbered controls (layers, routes) need their full name to make sense out of context.
+  const label = /^(fx|mod)\d/.test(p.id) ? p.name : nameOf(p.id);
+  return { id: p.id, label, group: groupOf(p.id), text: `${label} ${p.name} ${groupOf(p.id)}`.toLowerCase() };
+});
+const resultRows = new Map();   // built on first match, then reused
+
+function resultRowFor(entry) {
+  if (resultRows.has(entry.id)) return resultRows.get(entry.id);
+
+  let row;
+  if (choiceIds.has(entry.id)) {
+    row = el("div", "row");
+    const select = el("select");
+    row.append(el("span", "row-label", entry.label), select);
+    (/^fx\dType$/.test(entry.id) ? bindEffectSelect : bindSelect)(select, entry.id);
+  } else {
+    row = createSliderRow(entry.id, { label: entry.label, bipolar: /^mod\dAmt$|Depth$/.test(entry.id) });
+  }
+
+  resultRows.set(entry.id, row);
+  return row;
+}
+
+let lastTab = "visuals";
+
+function showPage(name) {
+  $$(".page").forEach((page) => page.classList.toggle("selected", page.dataset.page === name));
+  $("#pages").scrollTop = 0;
+}
+
+function runSearch(query) {
+  const terms = query.toLowerCase().split(/\s+/).filter(Boolean);
+  document.body.classList.toggle("searching", terms.length > 0);
+
+  if (terms.length === 0) {
+    showPage(lastTab);
+    return;
+  }
+
+  const matches = searchIndex.filter((entry) => terms.every((term) => entry.text.includes(term))).slice(0, 40);
+  const results = $("#search-results");
+  results.replaceChildren();
+
+  let group = "";
+  for (const entry of matches) {
+    if (entry.group !== group) {
+      group = entry.group;
+      results.append(el("div", "result-group", group));
+    }
+    results.append(resultRowFor(entry));
+  }
+
+  $("#search-count").textContent = matches.length;
+  $("[data-page=search]").classList.toggle("no-results", matches.length === 0);
+  if (!$("[data-page=search]").classList.contains("selected")) showPage("search");
+}
+
+function buildSearch() {
+  const input = $("#search");
+  $("#search-icon").innerHTML = icons.search;
+  input.addEventListener("input", () => runSearch(input.value));
+  input.addEventListener("keydown", (event) => {
+    if (event.key === "Escape") {
+      input.value = "";
+      runSearch("");
+      input.blur();
+    }
+  });
+}
+
+// Small counts next to section labels, like "SHAPE 6".
+function addSectionCounts() {
+  for (const heading of $$("h2")) {
+    if (heading.querySelector(".count")) continue;
+    const card = heading.nextElementSibling;
+    if (!card?.classList.contains("card")) continue;
+
+    // Count routes or layers if the card holds them, otherwise sliders, but only for
+    // cards that are just a list of sliders (a count of mixed controls means little).
+    const groups = $$(".route, .layer", card).length;
+    const mixed = card.querySelector(".segmented, .dropzone, select, button:not(.slider-row button)");
+    const count = groups || (mixed ? 0 : $$(".slider-row", card).length);
+    if (count > 0) heading.append(el("span", "count", String(count)));
+  }
+}
+
+// ---------------------------------------------------------------------------
 // Keyboard: the same shortcuts as the visuals window
 
 document.addEventListener("keydown", (event) => {
@@ -426,6 +577,7 @@ document.addEventListener("keydown", (event) => {
     p: () => native.stepChoice("palette", 1),
     r: () => native.randomise(),
     Escape: () => learning && setLearning(false),
+    "/": () => $("#search").focus(),
   };
 
   const action = actions[event.key.length === 1 ? event.key.toLowerCase() : event.key];
@@ -438,6 +590,7 @@ document.addEventListener("keydown", (event) => {
 // ---------------------------------------------------------------------------
 
 function init() {
+  $("#logo-mark").innerHTML = icons.logo;
   $("#learn-button").innerHTML = icons.learn;
   $("#popout-button").innerHTML = icons.popout;
   $("#random-button").innerHTML = `${icons.shuffle}<span>Random Look</span>`;
@@ -450,8 +603,10 @@ function init() {
   $$("#tabs button").forEach((tab) => {
     tab.onclick = () => {
       $$("#tabs button").forEach((t) => t.classList.toggle("selected", t === tab));
-      $$(".page").forEach((page) => page.classList.toggle("selected", page.dataset.page === tab.dataset.page));
-      $("#pages").scrollTop = 0;
+      lastTab = tab.dataset.page;
+      $("#search").value = "";
+      document.body.classList.remove("searching");
+      showPage(lastTab);
     };
   });
 
@@ -459,7 +614,7 @@ function init() {
     for (const id of card.dataset.sliders.split(" ")) card.append(createSliderRow(id));
   });
 
-  bindSelect($("#scene-select"), "scene");
+  buildSceneDeck();
   bindSelect($("#cycle-length"), "cycleLength");
   bindSegmented($("#cycle-mode"), "cycleMode", cycleLabels);
   bindSegmented($("#analyse-bus"), "analyseBus");
@@ -468,6 +623,9 @@ function init() {
   buildMedia();
   buildMeters();
   buildOscAddresses();
+  buildSearch();
+  addSectionCounts();
+  $("#palette-count").textContent = info.palettes.length;
 
   $("#random-button").onclick = () => native.randomise();
   $("#popout-button").onclick = () => native.togglePopOut();

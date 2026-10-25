@@ -7,7 +7,8 @@
 
 namespace
 {
-    const auto background = juce::Colour (0xff1c1c1e);
+    const auto background = juce::Colour (0xff0b0b0d);
+    constexpr int bezel = 10;   // dark frame around the visuals, matching the sidebar's device look
 
     const char* mimeTypeFor (const juce::String& file)
     {
@@ -16,6 +17,7 @@ namespace
         if (file.endsWithIgnoreCase (".js"))   return "text/javascript";
         if (file.endsWithIgnoreCase (".svg"))  return "image/svg+xml";
         if (file.endsWithIgnoreCase (".png"))  return "image/png";
+        if (file.endsWithIgnoreCase (".jpg"))  return "image/jpeg";
         return "application/octet-stream";
     }
 
@@ -259,13 +261,20 @@ std::optional<juce::WebBrowserComponent::Resource> LumenEditor::getResource (con
 void LumenEditor::paint (juce::Graphics& g)
 {
     g.fillAll (background);
+
+    // A recessed window for the visuals: dark rim, then a faint highlight on the lower edge.
+    const auto frame = visualizer->getBounds().toFloat().expanded (1.5f);
+    g.setColour (juce::Colours::black);
+    g.drawRoundedRectangle (frame, 6.0f, 3.0f);
+    g.setColour (juce::Colours::white.withAlpha (0.06f));
+    g.drawRoundedRectangle (frame.expanded (1.5f), 7.0f, 1.0f);
 }
 
 void LumenEditor::resized()
 {
     auto area = getLocalBounds();
     browser->setBounds (area.removeFromRight (sidebarWidth));
-    visualizer->setBounds (area);
+    visualizer->setBounds (area.reduced (bezel));
 }
 
 void LumenEditor::timerCallback()

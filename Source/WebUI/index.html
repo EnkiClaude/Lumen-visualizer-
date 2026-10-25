@@ -10,11 +10,8 @@
 <body>
   <header class="titlebar">
     <div class="brand">
-      <div class="app-icon" aria-hidden="true"></div>
-      <div>
-        <div class="app-name">Lumen</div>
-        <div class="app-subtitle">Audio Visualizer</div>
-      </div>
+      <div class="logo-mark" id="logo-mark" aria-hidden="true"></div>
+      <div class="app-name">Lumen</div>
     </div>
     <div class="toolbar">
       <button id="learn-button" class="tool" title="MIDI Learn"></button>
@@ -22,7 +19,13 @@
     </div>
   </header>
 
-  <nav class="segmented tabs" id="tabs">
+  <label class="search-slot">
+    <span class="search-icon" id="search-icon"></span>
+    <input id="search" type="text" placeholder="search" autocomplete="off" spellcheck="false">
+    <kbd>/</kbd>
+  </label>
+
+  <nav class="pills tabs" id="tabs">
     <button data-page="visuals" class="selected">Visuals</button>
     <button data-page="media">Media</button>
     <button data-page="modulation">Modulation</button>
@@ -36,20 +39,28 @@
   </div>
 
   <main id="pages">
+    <!-- Search results (shown while the search field has text) -->
+    <section class="page" data-page="search">
+      <h2>Results <span class="count" id="search-count"></span></h2>
+      <div class="card" id="search-results"></div>
+      <p class="note" id="search-empty">No controls match. Try "zoom", "trail" or "layer".</p>
+    </section>
+
     <!-- Visuals -->
     <section class="page selected" data-page="visuals">
-      <h2>Look</h2>
-      <div class="card">
-        <div class="row">
-          <span class="row-label">Scene</span>
-          <div class="stepper">
-            <button class="push icon" data-step="scene" data-delta="-1" title="Previous scene"></button>
-            <select id="scene-select"></select>
-            <button class="push icon" data-step="scene" data-delta="1" title="Next scene"></button>
-          </div>
+      <h2><i class="dot-accent blue"></i>Scenes <span class="count" id="scene-count"></span></h2>
+      <div class="deck" id="scene-deck"></div>
+      <div class="deck-caption">
+        <button class="push icon" data-step="scene" data-delta="-1" title="Previous scene"></button>
+        <div>
+          <div class="deck-title" id="scene-name"></div>
+          <div class="deck-index" id="scene-index"></div>
         </div>
-        <div class="separator"></div>
-        <div class="row-label stacked">Palette</div>
+        <button class="push icon" data-step="scene" data-delta="1" title="Next scene"></button>
+      </div>
+
+      <h2><i class="dot-accent amber"></i>Palettes <span class="count" id="palette-count"></span></h2>
+      <div class="card">
         <div class="palettes" id="palettes"></div>
         <button class="push wide" id="random-button"></button>
       </div>

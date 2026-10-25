@@ -69,6 +69,13 @@ juce_add_binary_data(LumenWebUI SOURCES
     Source/WebUI/index.html
     Source/WebUI/style.css
     Source/WebUI/app.js
+    Source/WebUI/scene-0.jpg            # scene previews for the card deck
+    Source/WebUI/scene-1.jpg
+    Source/WebUI/scene-2.jpg
+    Source/WebUI/scene-3.jpg
+    Source/WebUI/scene-4.jpg
+    Source/WebUI/scene-5.jpg
+    Source/WebUI/scene-6.jpg
     ${JUCE_MODULES_DIR}/juce_gui_extra/native/javascript/index.js
     ${JUCE_MODULES_DIR}/juce_gui_extra/native/javascript/check_native_interop.js)
 
