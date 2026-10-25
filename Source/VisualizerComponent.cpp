@@ -496,6 +496,8 @@ namespace
     const char* modelVertexShader = R"(
         attribute vec3 position;
         attribute vec3 normal;
+        attribute vec2 uv;
+        attribute vec4 colour;
         uniform mat4  uProjection;
         uniform mat4  uModelView;
         uniform float uScale;
@@ -506,9 +508,14 @@ namespace
         varying vec3  vNormal;
         varying vec3  vView;
         varying float vHeight;
+        varying vec2  vUV;
+        varying vec4  vColour;
 
         void main()
         {
+            vUV = uv;
+            vColour = colour;
+
             // Wobble: the surface ripples along its normals, harder with the bass.
             float ripple = sin (dot (position, vec3 (7.1, 5.3, 6.7)) + uTime * 4.0)
                          * sin (dot (position, vec3 (-3.7, 8.9, 2.3)) - uTime * 3.1);
@@ -526,11 +533,16 @@ namespace
     const char* modelFragmentShader = R"(
         uniform vec3  uStops[6];
         uniform float uHueOffset;
-        uniform float uStyle;     // 0 shaded, 1 wireframe, 2 points, 3 x-ray
+        uniform float uStyle;     // 0 shaded, 1 wireframe, 2 points, 3 x-ray, 4 original
         uniform float uHigh;
+        uniform sampler2D uTexture;
+        uniform float uHasTexture;
+        uniform vec4  uBaseColour;
         varying vec3  vNormal;
         varying vec3  vView;
         varying float vHeight;
+        varying vec2  vUV;
+        varying vec4  vColour;
 
         vec3 palette (float t)
         {
@@ -552,7 +564,14 @@ namespace
             float specular = pow (max (dot (reflect (-light, n), v), 0.0), 24.0);
 
             vec3 col;
-            if (uStyle > 2.5)        // X-Ray: glowing edges, added together
+            if (uStyle > 3.5)        // Original: the file's own colours and textures, gently lit
+            {
+                vec3 albedo = uBaseColour.rgb * vColour.rgb;
+                if (uHasTexture > 0.5)
+                    albedo *= texture2D (uTexture, vUV).rgb;
+                col = albedo * (0.35 + 0.65 * diffuse) + specular * 0.2 + rim * albedo * 0.25;
+            }
+            else if (uStyle > 2.5)   // X-Ray: glowing edges, added together
                 col = palette (rim * 0.5 + uHueOffset + 0.3) * (rim * 1.4 + 0.03);
             else if (uStyle > 0.5)   // Wireframe / Points: bright lines
                 col = palette (vHeight * 0.3 + uHueOffset) * 1.3;
@@ -577,6 +596,8 @@ namespace
 
         glBindAttribLocation (program->getProgramID(), 0, "position");
         glBindAttribLocation (program->getProgramID(), 1, "normal");
+        glBindAttribLocation (program->getProgramID(), 2, "uv");
+        glBindAttribLocation (program->getProgramID(), 3, "colour");
 
         if (! program->link())
         {
@@ -669,7 +690,11 @@ bool VisualizerComponent::keyPressed (const juce::KeyPress& key)
 //==============================================================================
 bool VisualizerComponent::isInterestedInFileDrag (const juce::StringArray& files)
 {
-    return files.size() == 1 && MediaSource::isSupported (juce::File (files[0]));
+    for (auto& path : files)
+        if (MediaSource::isSupported (juce::File (path)))
+            return true;
+
+    return false;
 }
 
 void VisualizerComponent::fileDragEnter (const juce::StringArray&, int, int)
@@ -717,6 +742,20 @@ void VisualizerComponent::filesDropped (const juce::StringArray& files, int, int
     if (FilePromises::takePendingImport())
     {
         showMessage ("Importing the original...");   // loads when the other app has exported it
+        return;
+    }
+
+    // Several files: they become clips, and the first one plays.
+    if (files.size() > 1)
+    {
+        juce::Array<juce::File> supported;
+        for (auto& path : files)
+            if (MediaSource::isSupported (juce::File (path)))
+                supported.add (juce::File (path));
+
+        processor.addClips (supported);
+        processor.playClip (processor.getClips().indexOf (supported.getFirst()));
+        showMessage ("Added " + juce::String (supported.size()) + " clips");
         return;
     }
 
@@ -836,11 +875,19 @@ void VisualizerComponent::openGLContextClosing()
     mediaFrameId = 0;
     mediaWidth = mediaHeight = 0;
 
+    syphon.stop();
+    releaseOutputTarget();
+    const void* self = this;
+    if (processor.syphonOwner.compare_exchange_strong (self, nullptr))
+        processor.syphonHasClients.store (false);
+
     releaseModelTarget();
     if (modelVao != 0) glDeleteVertexArrays (1, &modelVao);
     if (modelVbo != 0) glDeleteBuffers (1, &modelVbo);
     if (modelIbo != 0) glDeleteBuffers (1, &modelIbo);
     modelVao = modelVbo = modelIbo = 0;
+    releaseModelTextures();
+    modelParts.clear();
     modelIndexCount = 0;
     modelShader.reset();
 
@@ -862,16 +909,55 @@ void VisualizerComponent::uploadModel (const ModelMesh& mesh)
     glBindBuffer (GL_ARRAY_BUFFER, modelVbo);
     glBufferData (GL_ARRAY_BUFFER, (GLsizeiptr) (mesh.vertices.size() * sizeof (float)), mesh.vertices.data(), GL_STATIC_DRAW);
     const auto stride = (GLsizei) (ModelMesh::floatsPerVertex * sizeof (float));
-    glEnableVertexAttribArray (0);
-    glVertexAttribPointer (0, 3, GL_FLOAT, GL_FALSE, stride, nullptr);
-    glEnableVertexAttribArray (1);
-    glVertexAttribPointer (1, 3, GL_FLOAT, GL_FALSE, stride, reinterpret_cast<const void*> (3 * sizeof (float)));
+    auto attribute = [stride] (GLuint location, GLint size, int offsetInFloats)
+    {
+        glEnableVertexAttribArray (location);
+        glVertexAttribPointer (location, size, GL_FLOAT, GL_FALSE, stride,
+                               reinterpret_cast<const void*> ((size_t) offsetInFloats * sizeof (float)));
+    };
+    attribute (0, 3, 0);
+    attribute (1, 3, ModelMesh::normalOffset);
+    attribute (2, 2, ModelMesh::uvOffset);
+    attribute (3, 4, ModelMesh::colourOffset);
 
     glBindBuffer (GL_ELEMENT_ARRAY_BUFFER, modelIbo);
     glBufferData (GL_ELEMENT_ARRAY_BUFFER, (GLsizeiptr) (mesh.indices.size() * sizeof (juce::uint32)), mesh.indices.data(), GL_STATIC_DRAW);
 
     glBindVertexArray (0);
     modelIndexCount = (GLsizei) mesh.indices.size();
+
+    // The file's textures, and its parts (one plain part if it has none)
+    releaseModelTextures();
+    for (auto& texture : mesh.textures)
+    {
+        juce::uint32 id = 0;
+        glGenTextures (1, &id);
+        glBindTexture (GL_TEXTURE_2D, id);
+        glPixelStorei (GL_UNPACK_ALIGNMENT, 4);
+        glTexImage2D (GL_TEXTURE_2D, 0, GL_RGBA8, texture.width, texture.height, 0, GL_BGRA, GL_UNSIGNED_BYTE, texture.pixels.data());
+        glGenerateMipmap (GL_TEXTURE_2D);
+        glTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+        glTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        glTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
+        glTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT);
+        modelTextures.push_back (id);
+    }
+    glBindTexture (GL_TEXTURE_2D, 0);
+
+    modelParts = mesh.parts;
+    if (modelParts.empty())
+    {
+        ModelMesh::Part whole;
+        whole.indexCount = (juce::uint32) mesh.indices.size();
+        modelParts.push_back (whole);
+    }
+}
+
+void VisualizerComponent::releaseModelTextures()
+{
+    if (! modelTextures.empty())
+        glDeleteTextures ((GLsizei) modelTextures.size(), modelTextures.data());
+    modelTextures.clear();
 }
 
 void VisualizerComponent::ensureModelTarget (int width, int height)
@@ -935,7 +1021,7 @@ void VisualizerComponent::renderModel (int width, int height, const std::array<f
     const auto modelView  = juce::Matrix3D<float>::fromTranslation ({ 0.0f, 0.0f, -5.0f })
                           * juce::Matrix3D<float>::rotation ({ tilt, modelAngle, 0.0f });
 
-    if (style == 3)   // X-Ray: additive, no depth
+    if (style == Params::styleXRay)   // additive, no depth
     {
         glEnable (GL_BLEND);
         glBlendFunc (GL_ONE, GL_ONE);
@@ -946,8 +1032,8 @@ void VisualizerComponent::renderModel (int width, int height, const std::array<f
         glDepthFunc (GL_LESS);
     }
 
-    if (style == 1) glPolygonMode (GL_FRONT_AND_BACK, GL_LINE);
-    if (style == 2) glEnable (GL_PROGRAM_POINT_SIZE);
+    if (style == Params::styleWireframe) glPolygonMode (GL_FRONT_AND_BACK, GL_LINE);
+    if (style == Params::stylePoints) glEnable (GL_PROGRAM_POINT_SIZE);
 
     modelShader->use();
     modelShader->setUniformMat4 ("uProjection", projection.mat, 1, GL_FALSE);
@@ -962,9 +1048,22 @@ void VisualizerComponent::renderModel (int width, int height, const std::array<f
     modelShader->setUniform ("uHueOffset", v[hue] + hueDrift);
     glUniform3fv (glGetUniformLocation (modelShader->getProgramID(), "uStops"), Palettes::numStops, paletteStopsFlat().data());
 
+    modelShader->setUniform ("uTexture", 0);
+    glActiveTexture (GL_TEXTURE0);
     glBindVertexArray (modelVao);
-    glDrawElements (style == 2 ? GL_POINTS : GL_TRIANGLES, modelIndexCount, GL_UNSIGNED_INT, nullptr);
+
+    for (auto& part : modelParts)
+    {
+        const auto hasTexture = juce::isPositiveAndBelow (part.texture, (int) modelTextures.size());
+        glBindTexture (GL_TEXTURE_2D, hasTexture ? modelTextures[(size_t) part.texture] : 0);
+        modelShader->setUniform ("uHasTexture", hasTexture ? 1.0f : 0.0f);
+        modelShader->setUniform ("uBaseColour", part.colour[0], part.colour[1], part.colour[2], part.colour[3]);
+        glDrawElements (style == Params::stylePoints ? GL_POINTS : GL_TRIANGLES, (GLsizei) part.indexCount, GL_UNSIGNED_INT,
+                        reinterpret_cast<const void*> ((size_t) part.firstIndex * sizeof (juce::uint32)));
+    }
+
     glBindVertexArray (0);
+    glBindTexture (GL_TEXTURE_2D, 0);
 
     glPolygonMode (GL_FRONT_AND_BACK, GL_FILL);
     glDisable (GL_PROGRAM_POINT_SIZE);
@@ -1232,8 +1331,17 @@ void VisualizerComponent::renderOpenGL()
 
     drawQuad();
 
-    // --- Pass 2: offscreen buffer to the screen
-    glBindFramebuffer (GL_FRAMEBUFFER, (GLuint) screenFramebuffer);
+    // --- Pass 2: offscreen buffer to the screen. While an app is receiving over Syphon, the
+    // final picture goes into a texture first, which is sent and then copied to the screen.
+    const auto ownsSyphon = claimSyphon();
+    const auto sending = ownsSyphon && syphon.update (context.getRawContext(), processor.syphonEnabled.load(), "Lumen");
+    if (ownsSyphon)
+        processor.syphonHasClients.store (sending);
+
+    if (sending)
+        ensureOutputTarget (width, height);
+
+    glBindFramebuffer (GL_FRAMEBUFFER, sending ? outputTarget.framebuffer : (GLuint) screenFramebuffer);
     glViewport (0, 0, width, height);
     glBindTexture (GL_TEXTURE_2D, dest.texture);
 
@@ -1243,6 +1351,51 @@ void VisualizerComponent::renderOpenGL()
     presentShader->setUniform ("uFlash",      v[flash]);
     drawQuad();
 
+    if (sending)
+    {
+        glBindFramebuffer (GL_READ_FRAMEBUFFER, outputTarget.framebuffer);
+        glBindFramebuffer (GL_DRAW_FRAMEBUFFER, (GLuint) screenFramebuffer);
+        glBlitFramebuffer (0, 0, width, height, 0, 0, width, height, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+        glBindFramebuffer (GL_FRAMEBUFFER, (GLuint) screenFramebuffer);
+        syphon.publish (outputTarget.texture, width, height);
+    }
+
     glBindTexture (GL_TEXTURE_2D, 0);
     currentTarget = 1 - currentTarget;
+}
+
+// Only one view per plugin instance sends over Syphon: the first one that renders.
+bool VisualizerComponent::claimSyphon()
+{
+    const void* expected = nullptr;
+    return processor.syphonOwner.load() == this || processor.syphonOwner.compare_exchange_strong (expected, this);
+}
+
+void VisualizerComponent::ensureOutputTarget (int width, int height)
+{
+    if (width == outputWidth && height == outputHeight && outputTarget.framebuffer != 0)
+        return;
+
+    releaseOutputTarget();
+    outputWidth = width;
+    outputHeight = height;
+
+    glGenTextures (1, &outputTarget.texture);
+    glBindTexture (GL_TEXTURE_2D, outputTarget.texture);
+    glTexImage2D (GL_TEXTURE_2D, 0, GL_RGBA8, width, height, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+    glTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    glTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glBindTexture (GL_TEXTURE_2D, 0);
+
+    glGenFramebuffers (1, &outputTarget.framebuffer);
+    glBindFramebuffer (GL_FRAMEBUFFER, outputTarget.framebuffer);
+    glFramebufferTexture2D (GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, outputTarget.texture, 0);
+}
+
+void VisualizerComponent::releaseOutputTarget()
+{
+    if (outputTarget.framebuffer != 0) glDeleteFramebuffers (1, &outputTarget.framebuffer);
+    if (outputTarget.texture != 0)     glDeleteTextures (1, &outputTarget.texture);
+    outputTarget = {};
+    outputWidth = outputHeight = 0;
 }

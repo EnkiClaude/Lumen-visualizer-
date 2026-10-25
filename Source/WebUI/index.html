@@ -28,7 +28,8 @@
   <nav class="pills tabs" id="tabs">
     <button data-page="visuals" class="selected">Visuals</button>
     <button data-page="media">Media</button>
-    <button data-page="modulation">Modulation</button>
+    <button data-page="library">Library</button>
+    <button data-page="modulation" title="Modulation">Mod</button>
     <button data-page="audio">Audio</button>
     <button data-page="control">Control</button>
   </nav>
@@ -119,6 +120,52 @@
       <p class="note">Layers run from top to bottom. Each one can react to the music: pick a cue, and Reaction sets how far it pushes the amount (negative pulls it back). Zoom, Rotation, Warp, Trails and the colour controls on the Visuals tab also apply to the media.</p>
     </section>
 
+    <!-- Library: presets and the clip list -->
+    <section class="page" data-page="library">
+      <h2><i class="dot-accent green"></i>Presets <span class="count" id="preset-count"></span></h2>
+      <div class="card">
+        <div class="deck-caption preset-caption">
+          <button class="push icon" id="preset-prev" title="Previous preset"></button>
+          <div>
+            <div class="deck-title" id="preset-name"></div>
+            <div class="deck-index" id="preset-state"></div>
+          </div>
+          <button class="push icon" id="preset-next" title="Next preset"></button>
+        </div>
+        <div class="save-row">
+          <input id="preset-save-name" type="text" placeholder="Name this look" maxlength="64" spellcheck="false">
+          <button class="push" id="preset-save">Save</button>
+        </div>
+        <div class="save-error" id="preset-error"></div>
+        <div class="list" id="preset-list"></div>
+        <div class="list-footer">
+          <span>Looks only: audio setup and media aren&rsquo;t saved.</span>
+          <button class="push small" id="preset-reveal">Show Folder</button>
+        </div>
+      </div>
+
+      <h2><i class="dot-accent pink"></i>Clips <span class="count" id="clip-count"></span></h2>
+      <div class="card">
+        <div class="list" id="clip-list"></div>
+        <div class="clip-buttons">
+          <button class="push icon" id="clip-prev" title="Previous clip"></button>
+          <button class="push" id="clip-add">Add Files&hellip;</button>
+          <button class="push" id="clip-add-current" title="Add the file showing on the Media tab">Add Current</button>
+          <button class="push" id="clip-clear">Clear</button>
+          <button class="push icon" id="clip-next" title="Next clip"></button>
+        </div>
+        <div class="row">
+          <span class="row-label">Change every</span>
+          <select id="clip-cycle"></select>
+        </div>
+        <div class="row">
+          <span class="row-label">Order</span>
+          <div class="segmented compact" id="clip-order"></div>
+        </div>
+      </div>
+      <p class="note">Drop several files on the visuals to add them as clips. Drag clips in the list to reorder them. MIDI notes from C1 upward play clips 1, 2, 3&hellip; and MIDI Program Change loads presets in list order.</p>
+    </section>
+
     <!-- Modulation -->
     <section class="page" data-page="modulation">
       <p class="note">Each route sends an audio cue to a visual setting. Positive amounts push the setting up as the cue rises; negative amounts push it down.</p>
@@ -163,6 +210,19 @@
           <p class="note inset">Send a float from 0 to 1, or append <code>/raw</code> to send the real value.</p>
           <div class="addresses" id="osc-addresses"></div>
         </details>
+      </div>
+
+      <h2>Syphon</h2>
+      <div class="card" id="syphon-card">
+        <div class="row">
+          <span class="row-label">Send video</span>
+          <button class="switch" id="syphon-switch" role="switch" aria-checked="false"><span></span></button>
+        </div>
+        <div class="row">
+          <span class="row-label">Status</span>
+          <span class="status"><span class="dot" id="syphon-dot"></span><span id="syphon-status"></span></span>
+        </div>
+        <p class="note inset" id="syphon-note">Other apps (Resolume, MadMapper, OBS with the Syphon plugin, VDMX&hellip;) can pick up the visuals as a video source named &ldquo;Lumen&rdquo;. Frames are sent while the visuals are on screen, here or in their own window.</p>
       </div>
     </section>
   </main>

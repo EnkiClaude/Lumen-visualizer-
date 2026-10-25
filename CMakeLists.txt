@@ -50,7 +50,9 @@ target_sources(Lumen PRIVATE
     Source/PluginEditor.cpp
     Source/VisualizerComponent.cpp
     Source/MediaSource.cpp
-    Source/ModelLoader.cpp)
+    Source/ModelLoader.cpp
+    Source/MediaCache.cpp
+    Source/PresetManager.cpp)
 
 # Video and image decoding: AVFoundation/ImageIO on macOS, JUCE's image loader elsewhere.
 # FilePromises_mac.mm receives originals dragged from apps like Photos.
@@ -64,6 +66,73 @@ if(APPLE)
         "-framework ImageIO" "-framework ModelIO")
 else()
     target_sources(Lumen PRIVATE Source/MediaDecoders_stub.cpp)
+endif()
+
+# Syphon video output (macOS): Syphon's source is downloaded and compiled into the plugin.
+# Its Objective-C classes are renamed (Lumen...) so they can't clash with another copy of
+# Syphon in the same app. build-mac.command retries with -DLUMEN_SYPHON=OFF if this fails.
+option(LUMEN_SYPHON "Publish the visuals over Syphon (macOS)" ON)
+
+if(APPLE AND LUMEN_SYPHON)
+    enable_language(OBJC)
+    include(FetchContent)
+    FetchContent_Declare(syphon
+        GIT_REPOSITORY https://github.com/Syphon/Syphon-Framework.git
+        GIT_TAG f4761677a45b8034a3c2069ec0f3d2553da81fba)
+    FetchContent_MakeAvailable(syphon)
+
+    # Syphon's headers include each other as <Syphon/...>.
+    file(MAKE_DIRECTORY "${CMAKE_BINARY_DIR}/syphon-include")
+    file(CREATE_LINK "${syphon_SOURCE_DIR}" "${CMAKE_BINARY_DIR}/syphon-include/Syphon" SYMBOLIC)
+
+    file(GLOB LUMEN_SYPHON_SOURCES "${syphon_SOURCE_DIR}/*.m" "${syphon_SOURCE_DIR}/*.c")
+    add_library(LumenSyphon STATIC ${LUMEN_SYPHON_SOURCES})
+    target_include_directories(LumenSyphon PUBLIC "${CMAKE_BINARY_DIR}/syphon-include" "${syphon_SOURCE_DIR}")
+    target_compile_options(LumenSyphon PRIVATE
+        -w
+        "$<$<COMPILE_LANGUAGE:OBJC>:-fobjc-arc>"
+        -include "${syphon_SOURCE_DIR}/Syphon_Prefix.pch")
+    target_compile_definitions(LumenSyphon PUBLIC
+        SYPHON_CORE_SHARE
+        GL_SILENCE_DEPRECATION
+        SyphonCFMessageReceiver=LumenSyphonCFMessageReceiver
+        SyphonCFMessageSender=LumenSyphonCFMessageSender
+        SyphonClient=LumenSyphonClient
+        SyphonClientBase=LumenSyphonClientBase
+        SyphonClientConnectionManager=LumenSyphonClientConnectionManager
+        SyphonGLShader=LumenSyphonGLShader
+        SyphonGLVertices=LumenSyphonGLVertices
+        SyphonIOSurfaceImageCore=LumenSyphonIOSurfaceImageCore
+        SyphonIOSurfaceImageLegacy=LumenSyphonIOSurfaceImageLegacy
+        SyphonImage=LumenSyphonImage
+        SyphonImageBase=LumenSyphonImageBase
+        SyphonMessageQueue=LumenSyphonMessageQueue
+        SyphonMessageReceiver=LumenSyphonMessageReceiver
+        SyphonMessageSender=LumenSyphonMessageSender
+        SyphonMetalClient=LumenSyphonMetalClient
+        SyphonMetalServer=LumenSyphonMetalServer
+        SyphonOpenGLClient=LumenSyphonOpenGLClient
+        SyphonOpenGLImage=LumenSyphonOpenGLImage
+        SyphonOpenGLServer=LumenSyphonOpenGLServer
+        SyphonServer=LumenSyphonServer
+        SyphonServerBase=LumenSyphonServerBase
+        SyphonServerConnectionManager=LumenSyphonServerConnectionManager
+        SyphonServerDirectory=LumenSyphonServerDirectory
+        SyphonServerGLShader=LumenSyphonServerGLShader
+        SyphonServerGLVertices=LumenSyphonServerGLVertices
+        SyphonServerRendererCoreGL=LumenSyphonServerRendererCoreGL
+        SyphonServerRendererGL=LumenSyphonServerRendererGL
+        SyphonServerRendererLegacyGL=LumenSyphonServerRendererLegacyGL
+        SyphonServerRendererMetal=LumenSyphonServerRendererMetal
+        SyphonFrameReceiving=LumenSyphonFrameReceiving
+        SyphonInfoReceiving=LumenSyphonInfoReceiving)
+    target_link_libraries(LumenSyphon PUBLIC
+        "-framework Cocoa" "-framework OpenGL" "-framework IOSurface" "-framework Metal" "-framework QuartzCore")
+
+    target_sources(Lumen PRIVATE Source/SyphonOutput_mac.mm)
+    set_source_files_properties(Source/SyphonOutput_mac.mm PROPERTIES COMPILE_FLAGS "-fobjc-arc")
+    target_link_libraries(Lumen PRIVATE LumenSyphon)
+    target_compile_definitions(Lumen PRIVATE LUMEN_SYPHON=1)
 endif()
 
 # The web interface (Source/WebUI) plus JUCE's JavaScript bridge, embedded into the plugin.

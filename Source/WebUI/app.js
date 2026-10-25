@@ -11,7 +11,10 @@ const paramInfo = Object.fromEntries(info.params.map((p) => [p.id, p]));
 
 const native = Object.fromEntries(
   ["stepChoice", "randomise", "togglePopOut", "setOscPort", "learnStart",
-   "learnCancel", "learnClear", "learnClearAll", "requestState", "chooseMedia", "clearMedia"]
+   "learnCancel", "learnClear", "learnClearAll", "requestState", "chooseMedia", "clearMedia",
+   "presetLoad", "presetStep", "presetSave", "presetDelete", "presetRefresh", "presetReveal",
+   "clipAdd", "clipAddCurrent", "clipPlay", "clipStep", "clipRemove", "clipMove", "clipClear",
+   "setSyphon"]
     .map((name) => [name, Juce.getNativeFunction(name)]));
 
 // Shorter labels than the host-facing parameter names, where those are long.
@@ -392,8 +395,10 @@ function buildMedia() {
 
   // Files dropped on the web page can't be opened by path, so point people at the visuals.
   const zone = $("#media-drop");
+  const isFileDrag = (event) => [...(event.dataTransfer?.types ?? [])].includes("Files");
   document.addEventListener("dragover", (event) => {
     event.preventDefault();
+    if (!isFileDrag(event)) return;
     zone.classList.add("hover");
     $("#media-detail").textContent = "Drop files onto the visuals on the left";
   });
@@ -428,6 +433,262 @@ function applyMediaStatus(media) {
 }
 
 // ---------------------------------------------------------------------------
+// Library: presets and the clip list
+
+let library = { preset: { name: "", modified: false }, presets: [], clips: [], clipIndex: -1 };
+let draggingClip = -1;
+let armedDelete = "";   // a user preset's delete button asks once before deleting
+
+function listItem(number, name, current) {
+  const item = el("div", "list-item" + (current ? " current" : ""));
+  if (number !== null) item.append(el("span", "item-number", String(number)));
+  return item;
+}
+
+function renderPresets() {
+  const { preset, presets } = library;
+  $("#preset-name").textContent = preset.name || "No preset";
+  const state = $("#preset-state");
+  state.textContent = preset.modified ? "EDITED" : "SAVED";
+  state.classList.toggle("edited", preset.modified);
+  $("#preset-count").textContent = presets.length;
+
+  const list = $("#preset-list");
+  list.replaceChildren(...presets.map((entry, i) => {
+    const item = listItem(i + 1, entry.name, entry.name === preset.name);
+    item.append(el("span", "item-name", ""));
+    $(".item-name", item).textContent = entry.name;
+    item.title = `Load "${entry.name}"`;
+    item.onclick = () => native.presetLoad(entry.name);
+
+    if (entry.factory) {
+      item.append(el("span", "item-tag", "Built-in"));
+    } else {
+      const remove = el("button", "item-remove", armedDelete === entry.name ? "Delete?" : "&times;");
+      remove.classList.toggle("confirm", armedDelete === entry.name);
+      remove.title = "Delete this preset";
+      remove.onclick = (event) => {
+        event.stopPropagation();
+        if (armedDelete === entry.name) {
+          armedDelete = "";
+          native.presetDelete(entry.name);
+        } else {
+          armedDelete = entry.name;
+          renderPresets();
+        }
+      };
+      item.append(remove);
+    }
+    return item;
+  }));
+
+  scrollIntoList(list, list.querySelector(".current"));
+  updateSaveButton();
+}
+
+function updateSaveButton() {
+  const name = $("#preset-save-name").value.trim();
+  const existing = library.presets.find((p) => p.name.toLowerCase() === name.toLowerCase());
+  $("#preset-save").textContent = existing && !existing.factory ? "Replace" : "Save";
+  $("#preset-save").disabled = name.length === 0;
+}
+
+const clipIcons = { Model: () => icons.model, Video: () => icons.video, Image: () => icons.photo };
+
+function renderClips() {
+  const { clips, clipIndex } = library;
+  $("#clip-count").textContent = clips.length || "";
+  $("#clip-clear").disabled = clips.length === 0;
+  $("#clip-prev").disabled = $("#clip-next").disabled = clips.length < 2;
+
+  const list = $("#clip-list");
+  if (clips.length === 0) {
+    list.replaceChildren();
+    if (!$("#clip-empty")) {
+      const hint = el("div", "empty-hint", "No clips yet. Add images, videos or 3D models to switch between them by clicking, on the beat or from MIDI notes.");
+      hint.id = "clip-empty";
+      list.after(hint);
+    }
+    return;
+  }
+  $("#clip-empty")?.remove();
+
+  list.replaceChildren(...clips.map((clip, i) => {
+    const item = listItem(i + 1, clip.name, i === clipIndex);
+    const icon = el("span", "item-icon", (clipIcons[clip.kind] ?? clipIcons.Image)());
+    const name = el("span", "item-name");
+    name.textContent = clip.name;
+    item.append(icon, name);
+    if (clip.missing) item.append(el("span", "item-tag missing", "Missing"));
+
+    const remove = el("button", "item-remove", "&times;");
+    remove.title = "Remove from the list";
+    remove.onclick = (event) => { event.stopPropagation(); native.clipRemove(i); };
+    item.append(remove);
+
+    item.title = `Play clip ${i + 1}${i < 88 ? ` (MIDI note ${noteName(36 + i)})` : ""}`;
+    item.onclick = () => { if (!suppressClick) native.clipPlay(i); };
+
+    item.addEventListener("pointerdown", (event) => startClipDrag(event, item, i));
+    return item;
+  }));
+
+  scrollIntoList(list, list.querySelector(".current"));
+}
+
+// Keeps an item visible inside its own list without scrolling the page.
+function scrollIntoList(list, item) {
+  if (!item) return;
+  if (item.offsetTop < list.scrollTop) list.scrollTop = item.offsetTop;
+  else if (item.offsetTop + item.offsetHeight > list.scrollTop + list.clientHeight)
+    list.scrollTop = item.offsetTop + item.offsetHeight - list.clientHeight;
+}
+
+// Drag to reorder, with pointer events (HTML drag and drop is unreliable inside plugin web views).
+let suppressClick = false;
+
+function startClipDrag(event, item, from) {
+  if (event.button !== 0 || event.target.closest(".item-remove")) return;
+  const list = $("#clip-list");
+  const startY = event.clientY;
+  let to = -1;
+  suppressClick = false;
+
+  const clear = () => $$(".list-item", list).forEach((other) => other.classList.remove("drop-before", "drop-after"));
+
+  const move = (e) => {
+    if (draggingClip < 0) {
+      if (Math.abs(e.clientY - startY) < 5) return;
+      draggingClip = from;
+      item.classList.add("dragging");
+    }
+
+    // Find the gap the pointer is nearest: before item n, or after the last one.
+    const items = $$(".list-item", list);
+    to = items.length;
+    for (let n = 0; n < items.length; ++n) {
+      const box = items[n].getBoundingClientRect();
+      if (e.clientY < box.top + box.height / 2) { to = n; break; }
+    }
+    clear();
+    if (to < items.length) items[to].classList.add("drop-before");
+    else items[items.length - 1].classList.add("drop-after");
+
+    // Scroll the list when dragging near its edges.
+    const box = list.getBoundingClientRect();
+    if (e.clientY < box.top + 16) list.scrollTop -= 8;
+    if (e.clientY > box.bottom - 16) list.scrollTop += 8;
+  };
+
+  const end = () => {
+    document.removeEventListener("pointermove", move);
+    document.removeEventListener("pointerup", end);
+    document.removeEventListener("pointercancel", end);
+    clear();
+    if (draggingClip >= 0) {
+      suppressClick = true;   // the click that follows this pointerup isn't a "play"
+      setTimeout(() => { suppressClick = false; }, 0);
+      const target = to > from ? to - 1 : to;   // the clip leaves its old slot first
+      draggingClip = -1;
+      if (to >= 0 && target !== from) native.clipMove(from, target);
+      else renderClips();
+    }
+  };
+
+  document.addEventListener("pointermove", move);
+  document.addEventListener("pointerup", end);
+  document.addEventListener("pointercancel", end);
+}
+
+function noteName(note) {
+  const names = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
+  return names[note % 12] + (Math.floor(note / 12) - 2);   // MIDI 36 = C1 (Apple/Ableton naming)
+}
+
+function applyLibraryStatus(status) {
+  const before = JSON.stringify(library);
+  library = { preset: status.preset, presets: status.presets, clips: status.clips, clipIndex: status.clipIndex };
+  if (JSON.stringify(library) === before) return;
+
+  if (!library.presets.some((p) => p.name === armedDelete)) armedDelete = "";
+  renderPresets();
+  if (draggingClip < 0) renderClips();
+}
+
+function buildLibrary() {
+  $("#preset-prev").innerHTML = $("#clip-prev").innerHTML = icons.left;
+  $("#preset-next").innerHTML = $("#clip-next").innerHTML = icons.right;
+  $("#preset-prev").onclick = () => native.presetStep(-1);
+  $("#preset-next").onclick = () => native.presetStep(1);
+  $("#preset-reveal").onclick = () => native.presetReveal();
+
+  const input = $("#preset-save-name");
+  const error = $("#preset-error");
+  const save = () => {
+    const name = input.value.trim();
+    if (!name) return;
+    native.presetSave(name).then((result) => {
+      error.textContent = result.ok ? "" : result.error;
+      if (result.ok) input.value = "";
+      updateSaveButton();
+    });
+  };
+  $("#preset-save").onclick = save;
+  input.addEventListener("input", () => { error.textContent = ""; updateSaveButton(); });
+  input.addEventListener("keydown", (event) => {
+    if (event.key === "Enter") save();
+    if (event.key === "Escape") input.blur();
+  });
+
+  $("#clip-add").onclick = () => native.clipAdd();
+  $("#clip-add-current").onclick = () => native.clipAddCurrent();
+  $("#clip-clear").onclick = () => native.clipClear();
+  $("#clip-prev").onclick = () => native.clipStep(-1);
+  $("#clip-next").onclick = () => native.clipStep(1);
+  bindSelect($("#clip-cycle"), "clipCycle");
+  bindSegmented($("#clip-order"), "clipOrder");
+
+  // A click anywhere else disarms a pending preset delete.
+  document.addEventListener("click", (event) => {
+    if (armedDelete && !event.target.closest(".item-remove")) {
+      armedDelete = "";
+      renderPresets();
+    }
+  });
+
+  // Refresh the preset list when the tab opens, in case files were added in Finder.
+  $("#tabs [data-page=library]").addEventListener("click", () => native.presetRefresh());
+
+  renderPresets();
+  renderClips();
+}
+
+function applySyphonStatus(syphon) {
+  const toggle = $("#syphon-switch");
+  toggle.disabled = !syphon.available;
+  toggle.classList.toggle("on", syphon.available && syphon.enabled);
+  toggle.setAttribute("aria-checked", String(syphon.available && syphon.enabled));
+
+  const [dot, text] = !syphon.available ? ["dot", "Not included in this build"]
+                    : !syphon.enabled   ? ["dot", "Off"]
+                    : syphon.clients    ? ["dot ok", "Sending"]
+                                        : ["dot", "Ready, no app receiving yet"];
+  $("#syphon-dot").className = dot;
+  $("#syphon-status").textContent = text;
+  if (!syphon.available)
+    $("#syphon-note").textContent = "Syphon output is macOS only, and the build script leaves it out if it fails to compile. See build-syphon.log in the Lumen folder.";
+}
+
+function buildSyphon() {
+  const toggle = $("#syphon-switch");
+  toggle.onclick = () => {
+    const on = !toggle.classList.contains("on");
+    toggle.classList.toggle("on", on);
+    native.setSyphon(on);
+  };
+}
+
+// ---------------------------------------------------------------------------
 // Meters, status, OSC
 
 function buildMeters() {
@@ -457,6 +718,8 @@ function applyStatus(status) {
   $("#osc-last").textContent = status.lastOsc || "None yet";
   $("#popout-button").classList.toggle("on", status.popOut);
   if (status.media) applyMediaStatus(status.media);
+  if (status.presets) applyLibraryStatus(status);
+  if (status.syphon) applySyphonStatus(status.syphon);
 }
 
 function buildOscAddresses() {
@@ -484,6 +747,7 @@ function groupOf(id) {
   if (/^fx\d/.test(id) || id.startsWith("media") || id.startsWith("model")) return "Media";
   if (["inputGain", "attack", "release", "onsetSensitivity", "fallbackBpm", "analyseBus"].includes(id)) return "Audio";
   if (id.startsWith("cycle") || id === "transition") return "Auto Cycle";
+  if (id.startsWith("clip")) return "Library";
   return "Visuals";
 }
 
@@ -633,6 +897,8 @@ function init() {
   buildPalettes();
   buildRoutes();
   buildMedia();
+  buildLibrary();
+  buildSyphon();
   buildMeters();
   buildOscAddresses();
   buildSearch();

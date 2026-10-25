@@ -13,6 +13,9 @@ namespace
     constexpr size_t maxTriangles = 4'000'000;
 
     struct Vec3 { float x = 0, y = 0, z = 0; };
+    struct Vec2 { float u = 0, v = 0; };
+    using Rgba = std::array<float, 4>;
+    constexpr Rgba white { 1.0f, 1.0f, 1.0f, 1.0f };
 
     Vec3 operator- (Vec3 a, Vec3 b) { return { a.x - b.x, a.y - b.y, a.z - b.z }; }
     Vec3 cross (Vec3 a, Vec3 b)     { return { a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x }; }
@@ -23,15 +26,35 @@ namespace
         return length > 1.0e-12f ? Vec3 { v.x / length, v.y / length, v.z / length } : Vec3 {};
     }
 
-    void addVertex (ModelMesh& mesh, Vec3 p, Vec3 n)
+    void addVertex (ModelMesh& mesh, Vec3 p, Vec3 n, Vec2 uv = {}, const Rgba& colour = white)
     {
-        mesh.vertices.insert (mesh.vertices.end(), { p.x, p.y, p.z, n.x, n.y, n.z });
+        mesh.vertices.insert (mesh.vertices.end(), { p.x, p.y, p.z, n.x, n.y, n.z, uv.u, uv.v,
+                                                     colour[0], colour[1], colour[2], colour[3] });
     }
 
     Vec3 positionOf (const ModelMesh& mesh, juce::uint32 index)
     {
         const auto* v = mesh.vertices.data() + (size_t) index * ModelMesh::floatsPerVertex;
         return { v[0], v[1], v[2] };
+    }
+
+    // Closes the current part (if it has any triangles) and starts a new one.
+    void beginPart (ModelMesh& mesh, int texture, const Rgba& colour)
+    {
+        if (! mesh.parts.empty() && mesh.parts.back().indexCount == 0)
+            mesh.parts.pop_back();
+
+        ModelMesh::Part part;
+        part.firstIndex = (juce::uint32) mesh.indices.size();
+        part.texture = texture;
+        part.colour = colour;
+        mesh.parts.push_back (part);
+    }
+
+    void endPart (ModelMesh& mesh)
+    {
+        if (! mesh.parts.empty())
+            mesh.parts.back().indexCount = (juce::uint32) mesh.indices.size() - mesh.parts.back().firstIndex;
     }
 
     // Vertices that came without normals (left at zero) get smooth normals from their faces.
@@ -43,7 +66,7 @@ namespace
 
         for (size_t i = 0; i < numVertices; ++i)
         {
-            const auto* n = mesh.vertices.data() + i * ModelMesh::floatsPerVertex + 3;
+            const auto* n = mesh.vertices.data() + i * ModelMesh::floatsPerVertex + ModelMesh::normalOffset;
             missing[i] = n[0] == 0.0f && n[1] == 0.0f && n[2] == 0.0f;
             anyMissing = anyMissing || missing[i];
         }
@@ -61,7 +84,7 @@ namespace
                 if (! missing[index])
                     continue;
 
-                auto* n = mesh.vertices.data() + (size_t) index * ModelMesh::floatsPerVertex + 3;
+                auto* n = mesh.vertices.data() + (size_t) index * ModelMesh::floatsPerVertex + ModelMesh::normalOffset;
                 n[0] += faceNormal.x;   // area-weighted, since the cross product's length is the area
                 n[1] += faceNormal.y;
                 n[2] += faceNormal.z;
@@ -70,7 +93,7 @@ namespace
 
         for (size_t i = 0; i < numVertices; ++i)
         {
-            auto* n = mesh.vertices.data() + i * ModelMesh::floatsPerVertex + 3;
+            auto* n = mesh.vertices.data() + i * ModelMesh::floatsPerVertex + ModelMesh::normalOffset;
             const auto unit = normalised ({ n[0], n[1], n[2] });
             n[0] = unit.x; n[1] = unit.y; n[2] = unit.z;
         }
@@ -109,8 +132,26 @@ namespace
         }
     }
 
+    // Decodes PNG/JPEG data into a texture. Returns its index, or -1.
+    int addTexture (ModelMesh& mesh, const void* data, size_t size)
+    {
+        MediaFrame texture;
+        if (data == nullptr || size == 0
+            || ! imageToFrame (juce::ImageFileFormat::loadFrom (data, size), texture, ModelMesh::maxTextureSize))
+            return -1;
+
+        mesh.textures.push_back (std::move (texture));
+        return (int) mesh.textures.size() - 1;
+    }
+
+    int addTexture (ModelMesh& mesh, const juce::File& file)
+    {
+        juce::MemoryBlock data;
+        return file.existsAsFile() && file.loadFileAsData (data) ? addTexture (mesh, data.getData(), data.getSize()) : -1;
+    }
+
     //==============================================================================
-    // Small, fast text helpers for OBJ/STL (models can be tens of megabytes).
+    // Small, fast text helpers for OBJ/MTL/STL (models can be tens of megabytes).
     struct TextReader
     {
         const char* pos;
@@ -131,38 +172,72 @@ namespace
             return true;
         }
 
-        float readFloat()
+        // Reads a number; returns false (leaving `value` alone) if there isn't one.
+        bool readFloat (float& value)
         {
             skipSpaces();
             char* after = nullptr;
-            const auto value = std::strtof (pos, &after);
-            if (after == pos) return 0.0f;
+            const auto parsed = std::strtof (pos, &after);
+            if (after == pos)
+                return false;
             pos = after;
+            value = parsed;
+            return true;
+        }
+
+        float readFloat()
+        {
+            float value = 0.0f;
+            readFloat (value);
             return value;
         }
 
-        // Reads one "v/vt/vn" face corner. Returns false at end of line.
-        bool readCorner (long& vertex, long& normal)
+        // The rest of the line, trimmed (names and file paths can contain spaces).
+        juce::String restOfLine()
         {
             skipSpaces();
-            if (pos >= end || *pos == '\n' || *pos == '#')
-                return false;
+            const auto* start = pos;
+            while (pos < end && *pos != '\n' && *pos != '\0') ++pos;
+            return juce::String::fromUTF8 (start, (int) (pos - start)).trim();
+        }
 
+        // Reads one "v/vt/vn" face corner (missing parts are 0). Returns false at end of line.
+        bool readCorner (long& vertex, long& texture, long& normal)
+        {
+            for (;;)
+            {
+                skipSpaces();
+                if (pos >= end || *pos == '\n' || *pos == '#' || *pos == '\0')
+                    return false;
+
+                char* after = nullptr;
+                vertex = std::strtol (pos, &after, 10);
+                if (after != pos)
+                {
+                    pos = after;
+                    break;
+                }
+
+                while (pos < end && ! std::isspace ((unsigned char) *pos)) ++pos;   // not a number: skip it
+            }
+
+            texture = normal = 0;
             char* after = nullptr;
-            vertex = std::strtol (pos, &after, 10);
-            if (after == pos) { while (pos < end && ! std::isspace ((unsigned char) *pos)) ++pos; return readCorner (vertex, normal); }
-            pos = after;
-            normal = 0;
 
             if (pos < end && *pos == '/')
             {
                 ++pos;
-                if (pos < end && *pos != '/')   // texture index: unused
+                if (pos < end && *pos != '/')
                 {
-                    std::strtol (pos, &after, 10);
+                    texture = std::strtol (pos, &after, 10);
                     pos = after;
                 }
-                if (pos < end && *pos == '/') { ++pos; normal = std::strtol (pos, &after, 10); pos = after; }
+                if (pos < end && *pos == '/')
+                {
+                    ++pos;
+                    normal = std::strtol (pos, &after, 10);
+                    pos = after;
+                }
             }
 
             while (pos < end && ! std::isspace ((unsigned char) *pos)) ++pos;
@@ -170,15 +245,93 @@ namespace
         }
     };
 
-    std::shared_ptr<ModelMesh> loadObj (const juce::MemoryBlock& data, juce::String& error)
+    struct ObjMaterial
     {
-        TextReader reader { static_cast<const char*> (data.getData()), static_cast<const char*> (data.getData()) + data.getSize() };
+        Rgba colour = white;
+        juce::File textureFile;
+    };
+
+    // Reads Kd (colour) and map_Kd (texture) from an MTL file.
+    std::map<juce::String, ObjMaterial> loadMtl (const juce::File& file)
+    {
+        std::map<juce::String, ObjMaterial> materials;
+        juce::MemoryBlock data;
+        if (! file.loadFileAsData (data))
+            return materials;
+
+        data.append ("\n", 2);
+        TextReader reader { static_cast<const char*> (data.getData()), static_cast<const char*> (data.getData()) + data.getSize() - 1 };
+        ObjMaterial* current = nullptr;
+
+        while (! reader.atEnd())
+        {
+            reader.skipSpaces();
+
+            if (reader.startsWord ("newmtl"))
+            {
+                current = &materials[reader.restOfLine()];
+                continue;   // restOfLine stopped at the newline
+            }
+
+            if (current != nullptr && reader.startsWord ("Kd"))
+            {
+                current->colour = { reader.readFloat(), reader.readFloat(), reader.readFloat(), 1.0f };
+            }
+            else if (current != nullptr && reader.startsWord ("map_Kd"))
+            {
+                // Options like "-s 1 1 1" can come first; the file name is whatever follows them.
+                auto rest = reader.restOfLine();
+                auto tokens = juce::StringArray::fromTokens (rest, " \t", "\"");
+                while (tokens.size() > 1 && tokens[0].startsWith ("-"))
+                {
+                    const auto option = tokens[0];
+                    tokens.remove (0);
+                    const auto arguments = option == "-s" || option == "-o" || option == "-t" ? 3
+                                         : option == "-mm" ? 2 : 1;
+                    for (int k = 0; k < arguments && tokens.size() > 1; ++k)
+                        tokens.remove (0);
+                }
+
+                const auto name = tokens.joinIntoString (" ").unquoted().replaceCharacter ('\\', '/');
+                current->textureFile = file.getParentDirectory().getChildFile (name);
+                continue;
+            }
+
+            reader.nextLine();
+        }
+
+        return materials;
+    }
+
+    struct CornerKey
+    {
+        long v, t, n;
+        bool operator== (const CornerKey& other) const { return v == other.v && t == other.t && n == other.n; }
+    };
+
+    struct CornerHash
+    {
+        size_t operator() (const CornerKey& k) const noexcept
+        {
+            return std::hash<long>() (k.v) ^ (std::hash<long>() (k.t) * 31) ^ (std::hash<long>() (k.n) * 1031);
+        }
+    };
+
+    std::shared_ptr<ModelMesh> loadObj (const juce::File& file, const juce::MemoryBlock& data, juce::String& error)
+    {
+        TextReader reader { static_cast<const char*> (data.getData()), static_cast<const char*> (data.getData()) + data.getSize() - 1 };
         std::vector<Vec3> positions, normals;
-        std::unordered_map<juce::uint64, juce::uint32> corners;   // (position, normal) -> vertex
+        std::vector<Vec2> uvs;
+        std::vector<Rgba> vertexColours;   // "v x y z r g b" (a common extension)
+        std::unordered_map<CornerKey, juce::uint32, CornerHash> corners;
+        std::map<juce::String, ObjMaterial> materials;
+        std::map<juce::String, int> textureIndices;   // texture file path -> index
         auto mesh = std::make_shared<ModelMesh>();
         std::vector<juce::uint32> face;
 
         auto resolve = [] (long index, size_t count) -> long { return index < 0 ? (long) count + index : index - 1; };
+
+        beginPart (*mesh, -1, white);
 
         while (! reader.atEnd())
         {
@@ -188,28 +341,76 @@ namespace
             {
                 const auto x = reader.readFloat(), y = reader.readFloat(), z = reader.readFloat();
                 positions.push_back ({ x, y, z });
+
+                Rgba colour = white;
+                if (reader.readFloat (colour[0]) && reader.readFloat (colour[1]) && reader.readFloat (colour[2]))
+                {
+                    vertexColours.resize (positions.size(), white);
+                    vertexColours.back() = colour;
+                    mesh->hasOwnColours = true;
+                }
             }
             else if (reader.startsWord ("vn"))
             {
                 const auto x = reader.readFloat(), y = reader.readFloat(), z = reader.readFloat();
                 normals.push_back (normalised ({ x, y, z }));
             }
+            else if (reader.startsWord ("vt"))
+            {
+                const auto u = reader.readFloat(), v = reader.readFloat();
+                uvs.push_back ({ u, 1.0f - v });   // OBJ's v runs upwards; textures are stored top row first
+            }
+            else if (reader.startsWord ("mtllib"))
+            {
+                for (auto& [name, material] : loadMtl (file.getParentDirectory().getChildFile (reader.restOfLine())))
+                    materials[name] = material;
+                continue;
+            }
+            else if (reader.startsWord ("usemtl"))
+            {
+                endPart (*mesh);
+                const auto it = materials.find (reader.restOfLine());
+                int texture = -1;
+                Rgba colour = white;
+
+                if (it != materials.end())
+                {
+                    colour = it->second.colour;
+                    const auto path = it->second.textureFile.getFullPathName();
+
+                    if (path.isNotEmpty())
+                    {
+                        if (auto known = textureIndices.find (path); known != textureIndices.end())
+                            texture = known->second;
+                        else
+                            texture = textureIndices[path] = addTexture (*mesh, it->second.textureFile);
+                    }
+
+                    mesh->hasOwnColours = mesh->hasOwnColours || texture >= 0 || colour != white;
+                }
+
+                beginPart (*mesh, texture, colour);
+                continue;
+            }
             else if (reader.startsWord ("f"))
             {
                 face.clear();
-                long v = 0, n = 0;
+                long v = 0, t = 0, n = 0;
 
-                while (reader.readCorner (v, n))
+                while (reader.readCorner (v, t, n))
                 {
                     const auto p = resolve (v, positions.size());
-                    const auto q = n != 0 ? resolve (n, normals.size()) : -1;
+                    const auto q = t != 0 ? resolve (t, uvs.size()) : -1;
+                    const auto r = n != 0 ? resolve (n, normals.size()) : -1;
                     if (p < 0 || p >= (long) positions.size())
                         continue;
 
-                    const auto key = ((juce::uint64) (juce::uint32) p << 32) | (juce::uint32) (q + 1);
-                    auto [it, inserted] = corners.try_emplace (key, (juce::uint32) mesh->getNumVertices());
+                    auto [it, inserted] = corners.try_emplace (CornerKey { p, q, r }, (juce::uint32) mesh->getNumVertices());
                     if (inserted)
-                        addVertex (*mesh, positions[(size_t) p], q >= 0 && q < (long) normals.size() ? normals[(size_t) q] : Vec3 {});
+                        addVertex (*mesh, positions[(size_t) p],
+                                   r >= 0 && r < (long) normals.size() ? normals[(size_t) r] : Vec3 {},
+                                   q >= 0 && q < (long) uvs.size() ? uvs[(size_t) q] : Vec2 {},
+                                   (size_t) p < vertexColours.size() ? vertexColours[(size_t) p] : white);
                     face.push_back (it->second);
                 }
 
@@ -225,6 +426,10 @@ namespace
 
             reader.nextLine();
         }
+
+        endPart (*mesh);
+        if (! mesh->parts.empty() && mesh->parts.back().indexCount == 0)
+            mesh->parts.pop_back();
 
         if (mesh->indices.empty())
             error = "No faces found in this OBJ file";
@@ -276,7 +481,7 @@ namespace
             juce::MemoryBlock text (data);
             text.append ("\n", 2);   // terminator, so number parsing stops in bounds
             bytes = static_cast<const char*> (text.getData());
-            TextReader reader { bytes, bytes + text.getSize() };
+            TextReader reader { bytes, bytes + text.getSize() - 1 };
             std::vector<Vec3> corners;
 
             while (! reader.atEnd())
@@ -309,6 +514,35 @@ namespace
         return mesh->indices.empty() ? nullptr : mesh;
     }
 
+    //==============================================================================
+    // glTF images can be inside the .glb, a base64 data URI, or a file next to the .gltf.
+    int addGltfTexture (ModelMesh& mesh, const cgltf_image* image, const juce::File& gltfFile)
+    {
+        if (image == nullptr)
+            return -1;
+
+        if (image->buffer_view != nullptr && image->buffer_view->buffer->data != nullptr)
+        {
+            const auto* view = image->buffer_view;
+            return addTexture (mesh, static_cast<const juce::uint8*> (view->buffer->data) + view->offset, view->size);
+        }
+
+        if (image->uri == nullptr)
+            return -1;
+
+        const juce::String uri (juce::CharPointer_UTF8 (image->uri));
+
+        if (uri.startsWith ("data:"))
+        {
+            juce::MemoryOutputStream decoded;
+            if (! juce::Base64::convertFromBase64 (decoded, uri.fromFirstOccurrenceOf (",", false, false)))
+                return -1;
+            return addTexture (mesh, decoded.getData(), decoded.getDataSize());
+        }
+
+        return addTexture (mesh, gltfFile.getParentDirectory().getChildFile (juce::URL::removeEscapeChars (uri)));
+    }
+
     std::shared_ptr<ModelMesh> loadGltf (const juce::File& file, juce::String& error)
     {
         const auto path = file.getFullPathName().toStdString();
@@ -330,6 +564,7 @@ namespace
         }
 
         auto mesh = std::make_shared<ModelMesh>();
+        std::map<const cgltf_image*, int> textureIndices;
 
         auto addPrimitive = [&] (const cgltf_primitive& primitive, const float* world)
         {
@@ -344,24 +579,61 @@ namespace
 
             const cgltf_accessor* positions = nullptr;
             const cgltf_accessor* normals = nullptr;
+            const cgltf_accessor* uvs = nullptr;
+            const cgltf_accessor* colours = nullptr;
 
             for (cgltf_size a = 0; a < primitive.attributes_count; ++a)
             {
-                if (primitive.attributes[a].type == cgltf_attribute_type_position) positions = primitive.attributes[a].data;
-                if (primitive.attributes[a].type == cgltf_attribute_type_normal)   normals   = primitive.attributes[a].data;
+                const auto& attribute = primitive.attributes[a];
+                if (attribute.type == cgltf_attribute_type_position)                        positions = attribute.data;
+                if (attribute.type == cgltf_attribute_type_normal)                          normals   = attribute.data;
+                if (attribute.type == cgltf_attribute_type_texcoord && attribute.index == 0) uvs      = attribute.data;
+                if (attribute.type == cgltf_attribute_type_color && attribute.index == 0)    colours  = attribute.data;
             }
 
             if (positions == nullptr)
                 return true;
 
+            // Material: base colour factor and texture (metallic-roughness or the older specular-glossiness).
+            Rgba colour = white;
+            int texture = -1;
+            const cgltf_texture* textureRef = nullptr;
+
+            if (const auto* material = primitive.material)
+            {
+                if (material->has_pbr_metallic_roughness)
+                {
+                    std::copy_n (material->pbr_metallic_roughness.base_color_factor, 4, colour.begin());
+                    textureRef = material->pbr_metallic_roughness.base_color_texture.texture;
+                }
+                else if (material->has_pbr_specular_glossiness)
+                {
+                    std::copy_n (material->pbr_specular_glossiness.diffuse_factor, 4, colour.begin());
+                    textureRef = material->pbr_specular_glossiness.diffuse_texture.texture;
+                }
+            }
+
+            if (textureRef != nullptr && textureRef->image != nullptr)
+            {
+                if (auto known = textureIndices.find (textureRef->image); known != textureIndices.end())
+                    texture = known->second;
+                else
+                    texture = textureIndices[textureRef->image] = addGltfTexture (*mesh, textureRef->image, file);
+            }
+
+            mesh->hasOwnColours = mesh->hasOwnColours || texture >= 0 || colours != nullptr || colour != white;
+            beginPart (*mesh, texture, colour);
+
             const auto base = (juce::uint32) mesh->getNumVertices();
 
             for (cgltf_size v = 0; v < positions->count; ++v)
             {
-                float p[3] {}, n[3] {};
+                float p[3] {}, n[3] {}, uv[2] {};
+                Rgba c = white;
                 cgltf_accessor_read_float (positions, v, p, 3);
-                if (normals != nullptr)
-                    cgltf_accessor_read_float (normals, v, n, 3);
+                if (normals != nullptr) cgltf_accessor_read_float (normals, v, n, 3);
+                if (uvs != nullptr)     cgltf_accessor_read_float (uvs, v, uv, 2);
+                if (colours != nullptr) cgltf_accessor_read_float (colours, v, c.data(), cgltf_num_components (colours->type));
 
                 // Node transforms are column-major 4x4.
                 const Vec3 wp { world[0] * p[0] + world[4] * p[1] + world[8]  * p[2] + world[12],
@@ -370,7 +642,7 @@ namespace
                 const Vec3 wn = normalised ({ world[0] * n[0] + world[4] * n[1] + world[8]  * n[2],
                                               world[1] * n[0] + world[5] * n[1] + world[9]  * n[2],
                                               world[2] * n[0] + world[6] * n[1] + world[10] * n[2] });
-                addVertex (*mesh, wp, wn);
+                addVertex (*mesh, wp, wn, { uv[0], uv[1] }, c);   // glTF uv already runs top to bottom
             }
 
             if (primitive.indices != nullptr)
@@ -379,6 +651,8 @@ namespace
             else
                 for (cgltf_size i = 0; i < positions->count; ++i)
                     mesh->indices.push_back (base + (juce::uint32) i);
+
+            endPart (*mesh);
 
             if (mesh->getNumTriangles() > maxTriangles)
             {
@@ -457,7 +731,7 @@ std::shared_ptr<const ModelMesh> ModelLoader::load (const juce::File& file, juce
         else if (extension == "obj")
         {
             data.append ("\n", 2);   // newline plus terminator, so number parsing stops in bounds
-            mesh = loadObj (data, error);
+            mesh = loadObj (file, data, error);
         }
         else
         {

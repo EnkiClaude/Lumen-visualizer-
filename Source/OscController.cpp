@@ -29,20 +29,21 @@ void OscController::oscMessageReceived (const juce::OSCMessage& message)
 {
     auto address = message.getAddressPattern().toString();
 
-    if (address == addressPrefix + "media/clear")
+    for (auto* group : { "media/", "clip/", "preset/" })
     {
-        if (onClearMedia != nullptr) onClearMedia();
-        lastMessage = address;
-        ++messageCount;
-        return;
-    }
+        if (address.startsWith (addressPrefix + group))
+        {
+            if (onCommand != nullptr)
+                onCommand (address.fromFirstOccurrenceOf (addressPrefix, false, false), message);
 
-    if (address == addressPrefix + "media/load" && ! message.isEmpty() && message[0].isString())
-    {
-        if (onLoadMedia != nullptr) onLoadMedia (message[0].getString());
-        lastMessage = address + " " + message[0].getString();
-        ++messageCount;
-        return;
+            lastMessage = address;
+            if (! message.isEmpty())
+                lastMessage << " " << (message[0].isString() ? message[0].getString()
+                                       : message[0].isInt32() ? juce::String (message[0].getInt32())
+                                       : message[0].isFloat32() ? juce::String (message[0].getFloat32()) : juce::String());
+            ++messageCount;
+            return;
+        }
     }
 
     if (! address.startsWith (addressPrefix) || message.isEmpty())

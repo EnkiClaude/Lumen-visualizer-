@@ -1,15 +1,7 @@
 #pragma once
 
-#include <juce_graphics/juce_graphics.h>
+#include "MediaFrame.h"
 #include "ModelLoader.h"
-
-// A decoded picture: tightly packed 8-bit BGRA rows, top row first.
-struct MediaFrame
-{
-    int width = 0, height = 0;
-    int quarterTurns = 0;   // clockwise rotation the file asks for (phone videos)
-    std::vector<juce::uint8> pixels;
-};
 
 // Platform video decoding. macOS uses AVFoundation (MediaDecoders_mac.mm); elsewhere
 // open() returns nullptr and only images are supported.
@@ -53,9 +45,13 @@ public:
     void clear();
     void setPlaybackRate (float rate);
 
-    // Message thread. Models are parsed by ModelLoader, normally on a background thread;
+    // Message thread. Images and models are decoded elsewhere, normally on a background thread;
     // setLoading() shows the file name meanwhile and setLoadError() reports a failure.
     void setModel (std::shared_ptr<const ModelMesh>, const juce::File&);
+    void setImage (std::shared_ptr<const MediaFrame>, const juce::File&);
+
+    // Any thread: decode an image file (used for background loading and preloading).
+    static std::shared_ptr<const MediaFrame> decodeImage (const juce::File&, juce::String& error);
     void setLoading (const juce::String& fileName);
     void setLoadError (const juce::String& error);
     juce::String getLoadingName() const;
@@ -78,7 +74,7 @@ public:
 
         const juce::ScopedLock sl (lock);
         lastFrameId = frameId.load();
-        upload (frame);
+        upload (still != nullptr ? *still : frame);
         return true;
     }
 
@@ -86,7 +82,8 @@ public:
 
 private:
     juce::CriticalSection lock;
-    MediaFrame frame;
+    MediaFrame frame;                          // the current video frame
+    std::shared_ptr<const MediaFrame> still;   // or a still image (shared with the clip cache)
     std::unique_ptr<VideoDecoder> decoder;
     std::shared_ptr<const ModelMesh> model;
     juce::File file;

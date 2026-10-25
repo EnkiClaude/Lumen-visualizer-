@@ -17,6 +17,9 @@ cmake --build build --config Release
 ```
 
 JUCE 8.0.10 is downloaded automatically. If you'd rather use a local copy, clone it into `./JUCE`.
+[Syphon](https://github.com/Syphon/Syphon-Framework) is downloaded and compiled into the plugin too.
+To build without it, add `-DLUMEN_SYPHON=OFF`. The `build-mac.command` script does this
+automatically if Syphon fails to compile, and keeps the errors in `build-syphon.log`.
 The build installs the plugins into `~/Library/Audio/Plug-Ins/{VST3,Components}`.
 The standalone app is in `build/Lumen_artefacts/Release/Standalone/Lumen.app`.
 
@@ -40,6 +43,9 @@ audio thread ──► lock-free FIFO ──► analyser thread ──► cues (
 | Shader renderer | `Source/VisualizerComponent.*` |
 | Image/video loading (AVFoundation and ImageIO on macOS) | `Source/MediaSource.*`, `Source/MediaDecoders_*` |
 | 3D model loading (OBJ/STL, glTF via [cgltf](https://github.com/jkuhlmann/cgltf), USD via ModelIO) | `Source/ModelLoader*`, `Source/ThirdParty/cgltf.h` |
+| Presets (factory and user) | `Source/PresetManager.*` |
+| Decoded-media cache for fast clip switching | `Source/MediaCache.*` |
+| Syphon video output | `Source/SyphonOutput*` |
 | Editor: native visuals + web sidebar, pop-out window | `Source/PluginEditor.*` |
 | Sidebar interface (HTML/CSS/JavaScript) | `Source/WebUI/` |
 
@@ -109,15 +115,48 @@ The project stores the file's location, not the file itself. If you move or rena
 Drag a 3D model onto the visuals, or choose one on the **Media** tab.
 
 - **Formats:** OBJ, STL, glTF and GLB, plus USD/USDZ (Apple's format, e.g. iPhone 3D scans) on macOS.
-- **How it looks:** the model is drawn live in 3D and shaded with the current palette. Materials and textures in the file aren't used.
+- **How it looks:** the model is drawn live in 3D. Pick a **Style**:
+  - *Shaded*, *Wireframe*, *Points* and *X-Ray* colour it with the current palette.
+  - *Original* uses the file's own colours: material colours, base-colour textures and vertex colours from OBJ (with its `.mtl` file and textures next to it), glTF/GLB and USDZ. Models that have their own colours switch to *Original* automatically when they load.
 - **The model becomes the media picture,** so the effect layers, trails, Zoom/Rotation and *Media + Scene* blending all apply to it.
 - **3D Model controls** appear on the Media tab while a model is loaded:
-  - **Style:** Shaded, Wireframe, Points or X-Ray.
+  - **Style:** Shaded, Wireframe, Points, X-Ray or Original.
   - **Spin** (0.5 = still), **Size**, **Tilt** and **Wobble**. Wobble ripples the surface, harder with the bass.
   - These four are also mod-matrix destinations. New instances route the bass to Model Size, so the model pulses with the kick.
 - **Large models** load in the background, up to 4 million triangles. Draco-compressed glTF isn't supported; re-export without compression.
 
 ![A 3D model in X-Ray style with Kaleidoscope and Bloom layers over a scene](docs/model.png)
+
+### Presets
+The **Library** tab saves and recalls *looks*: the scene, palette, every slider, the
+modulation routes and the effect layers. Audio setup (input gain, smoothing, onset
+sensitivity, Free BPM, sidechain) and clip playback aren't part of a look, and neither is
+the media file; the clip list handles media.
+
+- Click a preset to load it, or step through with the arrows. **EDITED** means you've changed something since loading it.
+- Type a name and press **Save**. Saving under an existing name of yours replaces it (the button says *Replace*). The built-in presets can't be overwritten.
+- User presets are `.lumenpreset` files in `~/Library/Application Support/Lumen/Presets`, shared by every Lumen instance and DAW. **Show Folder** opens it in Finder; copy files in or out to share them.
+- **MIDI Program Change** loads presets in list order (program 0 = the first preset).
+
+### Clips
+The clip list is a queue of images, videos and 3D models to switch between during a set.
+
+- **Add Files...** (choose several at once), **Add Current** (the file showing on the Media tab), or drop several files onto the visuals at once.
+- Click a clip to play it, drag clips to reorder them, use the arrows for next/previous.
+- **Change every** switches to the next clip every 1–16 bars, in time with the DAW (or Free BPM). **Order** is *In Order* or *Random*.
+- **MIDI notes** play clips: C1 (note 36) plays clip 1, C#1 clip 2, and so on.
+- Images and models are decoded in advance and kept in memory, so switching between them is instant.
+- The list is saved with the project, as file locations. A clip shows *Missing* if its file has moved.
+
+### Syphon video output
+Lumen can send its visuals to other Mac apps as a [Syphon](https://syphon.info) source named
+**Lumen**: Resolume, MadMapper, VDMX, Millumin, TouchDesigner, or OBS (with the Syphon plugin)
+for streaming. The switch is on the **Control** tab and is on by default; the status shows
+*Sending* when an app is receiving.
+
+Frames are sent while the visuals are on screen, in the plugin window or the pop-out window,
+so keep one of them open (it can be behind other windows). With several Lumen instances,
+the first one sends.
 
 ### Cues
 **Level, Low, Mid, High, Brightness** are smoothed by the Attack/Release settings.
@@ -134,7 +173,7 @@ then follow, say, the kick drum, while Lumen sits on another track.
 2. Click a slider, then move a control on your controller. Its CC number appears next to the slider name.
 3. Right-click a slider while in learn mode to remove its mapping. The Control tab also lists every mapping.
 
-Mappings are saved with the project or preset.
+Mappings are saved with the project.
 In the standalone app, choose your MIDI device under **Options → Audio/MIDI Settings**.
 In a DAW, route MIDI to the plugin. In Ableton, send a MIDI track's output to the Lumen
 device; in Logic, use the MIDI FX sidechain menu on the plugin header.
@@ -147,11 +186,19 @@ Lumen listens on UDP port **9000** by default; you can change this on the **Cont
 /lumen/<paramID>/raw   float           e.g. /lumen/fallbackBpm/raw 128
 ```
 
-The Control tab's *Addresses* list shows every parameter ID. Two more addresses control media:
+The Control tab's *Addresses* list shows every parameter ID. These addresses control media,
+clips and presets:
 
 ```
-/lumen/media/load    string   full path of an image, video or 3D model
+/lumen/media/load     string   full path of an image, video or 3D model
 /lumen/media/clear
+/lumen/clip/add       string   full path; adds it to the clip list
+/lumen/clip/load      int      clip number, starting at 1
+/lumen/clip/next
+/lumen/clip/prev
+/lumen/preset/load    string   preset name, or an int (position in the list, starting at 1)
+/lumen/preset/next
+/lumen/preset/prev
 ```
 
 If you run more than one instance, give each one its own port.
@@ -167,7 +214,6 @@ Double-click that window to go full screen, for example on a projector or second
 
 ## Roadmap ideas
 - User scenes loaded from `.frag` files at runtime
-- Saveable presets (scene + palette + knobs) with a preset browser
-- Send cues out over OSC, and video over Syphon, to Resolume, TouchDesigner or OBS
+- Send cues out over OSC to Resolume or TouchDesigner
 - A Metal renderer (Apple has deprecated OpenGL on macOS; it still works, including on Apple Silicon)
 - MIDI notes as triggers, plus 14-bit CC support

@@ -147,6 +147,32 @@ juce::WebBrowserComponent::Options LumenEditor::createWebOptions()
     add ("learnClearAll", [this] (auto&)   { processor.midiLearn.clearAll(); return juce::var(); });
     add ("chooseMedia",   [this] (auto&)   { chooseMediaFile(); return juce::var(); });
     add ("clearMedia",    [this] (auto&)   { processor.clearMedia(); return juce::var(); });
+
+    // Presets
+    add ("presetLoad",    [this] (auto& a) { processor.presets.load (a[0].toString()); return juce::var(); });
+    add ("presetStep",    [this] (auto& a) { processor.presets.step ((int) a[0]); return juce::var(); });
+    add ("presetDelete",  [this] (auto& a) { processor.presets.remove (a[0].toString()); return juce::var(); });
+    add ("presetRefresh", [this] (auto&)   { processor.presets.rescan(); return juce::var(); });
+    add ("presetReveal",  [this] (auto&)   { processor.presets.getFolder().createDirectory(); processor.presets.getFolder().revealToUser(); return juce::var(); });
+    add ("presetSave",    [this] (auto& a)
+    {
+        juce::String error;
+        auto* result = new juce::DynamicObject();
+        result->setProperty ("ok", processor.presets.save (a[0].toString(), error));
+        result->setProperty ("error", error);
+        return juce::var (result);
+    });
+
+    // Clips
+    add ("clipAdd",        [this] (auto&)   { chooseClips(); return juce::var(); });
+    add ("clipAddCurrent", [this] (auto&)   { if (processor.media.hasMedia()) processor.addClips ({ processor.media.getFile() }); return juce::var(); });
+    add ("clipPlay",       [this] (auto& a) { processor.playClip ((int) a[0]); return juce::var(); });
+    add ("clipStep",       [this] (auto& a) { processor.stepClip ((int) a[0]); return juce::var(); });
+    add ("clipRemove",     [this] (auto& a) { processor.removeClip ((int) a[0]); return juce::var(); });
+    add ("clipMove",       [this] (auto& a) { processor.moveClip ((int) a[0], (int) a[1]); return juce::var(); });
+    add ("clipClear",      [this] (auto&)   { processor.clearClips(); return juce::var(); });
+
+    add ("setSyphon",      [this] (auto& a) { processor.syphonEnabled.store ((bool) a[0]); return juce::var(); });
     add ("requestState",  [this] (auto&)
     {
         pageReady = true;   // the page has loaded and is listening for events
@@ -234,6 +260,44 @@ juce::var LumenEditor::statusState() const
     mediaInfo->setProperty ("height", media.getSize().y);
     mediaInfo->setProperty ("error",  media.getLastError());
     state->setProperty ("media", juce::var (mediaInfo));
+
+    // Presets
+    auto* preset = new juce::DynamicObject();
+    preset->setProperty ("name", processor.presets.getCurrentName());
+    preset->setProperty ("modified", processor.presets.isModified());
+    state->setProperty ("preset", juce::var (preset));
+
+    juce::Array<juce::var> presetList;
+    for (auto& entry : processor.presets.list())
+    {
+        auto* item = new juce::DynamicObject();
+        item->setProperty ("name", entry.name);
+        item->setProperty ("factory", entry.factory);
+        presetList.add (juce::var (item));
+    }
+    state->setProperty ("presets", presetList);
+
+    // Clips
+    juce::Array<juce::var> clipList;
+    for (auto& clip : processor.getClips())
+    {
+        auto* item = new juce::DynamicObject();
+        item->setProperty ("name", clip.getFileName());
+        item->setProperty ("kind", ModelLoader::isModelFile (clip) ? "Model"
+                                 : MediaSource::videoExtensions().contains (clip.getFileExtension().trimCharactersAtStart (".").toLowerCase()) ? "Video" : "Image");
+        item->setProperty ("missing", ! clip.existsAsFile());
+        clipList.add (juce::var (item));
+    }
+    state->setProperty ("clips", clipList);
+    state->setProperty ("clipIndex", processor.getCurrentClip());
+
+    // Syphon
+    auto* syphon = new juce::DynamicObject();
+    syphon->setProperty ("available", SyphonOutput::isAvailable());
+    syphon->setProperty ("enabled", processor.syphonEnabled.load());
+    syphon->setProperty ("clients", processor.syphonHasClients.load());
+    state->setProperty ("syphon", juce::var (syphon));
+
     return juce::var (state);
 }
 
@@ -321,6 +385,25 @@ void LumenEditor::chooseMediaFile()
     {
         if (const auto file = chooser.getResult(); file.existsAsFile())
             processor.loadMedia (file);
+    });
+}
+
+void LumenEditor::chooseClips()
+{
+    juce::StringArray patterns;
+    for (auto& extension : MediaSource::imageExtensions()) patterns.add ("*." + extension);
+    for (auto& extension : MediaSource::videoExtensions()) patterns.add ("*." + extension);
+    for (auto& extension : ModelLoader::extensions())      patterns.add ("*." + extension);
+
+    fileChooser = std::make_unique<juce::FileChooser> ("Add clips: images, videos or 3D models",
+                                                       processor.media.getFile().getParentDirectory(),
+                                                       patterns.joinIntoString (";"));
+
+    fileChooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles
+                                  | juce::FileBrowserComponent::canSelectMultipleItems,
+                              [this] (const juce::FileChooser& chooser)
+    {
+        processor.addClips (chooser.getResults());
     });
 }
 

@@ -3,3 +3,4 @@ JUCE/
 .DS_Store
 *.xcodeproj/
 build.log
+build-syphon.log

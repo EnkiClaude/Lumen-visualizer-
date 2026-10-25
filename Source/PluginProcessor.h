@@ -2,15 +2,18 @@
 
 #include <juce_audio_processors/juce_audio_processors.h>
 #include "AudioAnalyzer.h"
+#include "MediaCache.h"
 #include "MediaSource.h"
 #include "MidiLearn.h"
 #include "OscController.h"
 #include "Parameters.h"
+#include "PresetManager.h"
 
 // Pass-through effect: audio is never changed. It's analysed and the results modulate
 // visual parameters, which the editor's OpenGL view renders.
 class LumenProcessor : public juce::AudioProcessor,
-                       private juce::Timer
+                       private juce::Timer,
+                       private juce::AsyncUpdater
 {
 public:
     LumenProcessor();
@@ -52,11 +55,28 @@ public:
     MidiLearn midiLearn;
     OscController osc;
     MediaSource media;
+    MediaCache cache;
+    PresetManager presets { state };
 
     // Message thread. Loads an image, video or 3D model (models load in the background)
     // and, unless told otherwise, switches Media mode on if it was off.
     bool loadMedia (const juce::File&, bool switchMediaModeOn = true);
     void clearMedia();
+
+    // Clip list (message thread): a queue of images, videos and models to switch between,
+    // by clicking, every N bars, from MIDI notes (C1 = clip 1) or over OSC.
+    const juce::Array<juce::File>& getClips() const noexcept { return clips; }
+    int getCurrentClip() const noexcept                      { return currentClip; }
+    void addClips (const juce::Array<juce::File>&);
+    void removeClip (int index);
+    void moveClip (int from, int to);
+    void clearClips();
+    bool playClip (int index);
+    void stepClip (int delta);
+
+    // Syphon output (macOS): the setting, whether an app is receiving, and which view sends.
+    std::atomic<bool> syphonEnabled { true }, syphonHasClients { false };
+    std::atomic<const void*> syphonOwner { nullptr };
 
     static constexpr int defaultOscPort = 9000;
     void setOscPort (int port);
@@ -69,12 +89,24 @@ public:
 
 private:
     void timerCallback() override;
+    void handleAsyncUpdate() override;
+    void handleOscCommand (const juce::String& command, const juce::OSCMessage&);
+    void showMedia (const MediaCache::Item&, const juce::File&, bool switchMediaModeOn);
+    void preloadClips();
+    juce::int64 barCounter (int bars) const;
     void setChoice (const juce::String& paramID, int index);
     void setNormalised (const juce::String& paramID, float value);
 
     juce::Random random;
     juce::int64 lastCycleIndex = -1;
     int mediaLoadGeneration = 0;   // so only the newest of several overlapping loads wins
+
+    juce::Array<juce::File> clips;
+    int currentClip = -1;
+    juce::int64 lastClipCycleIndex = -1;
+
+    // Set on the audio thread by MIDI notes / Program Change, handled on the message thread.
+    std::atomic<int> pendingClip { -1 }, pendingProgram { -1 };
 
     std::array<std::atomic<float>*, Params::numVisuals> visualValues {};
     std::array<std::atomic<float>*, Params::numModSlots> slotSources {}, slotDestinations {}, slotAmounts {};

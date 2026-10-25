@@ -23,30 +23,7 @@ namespace
     // JUCE's own decoder (PNG, JPEG, GIF), used where there's no native one.
     bool loadImageWithJuce (const juce::File& file, MediaFrame& frame, int maxSize)
     {
-        auto image = juce::ImageFileFormat::loadFrom (file);
-        if (! image.isValid())
-            return false;
-
-        if (const auto largest = juce::jmax (image.getWidth(), image.getHeight()); largest > maxSize)
-        {
-            const auto scale = (double) maxSize / largest;
-            image = image.rescaled (juce::roundToInt (image.getWidth() * scale),
-                                    juce::roundToInt (image.getHeight() * scale),
-                                    juce::Graphics::highResamplingQuality);
-        }
-
-        image = image.convertedToFormat (juce::Image::ARGB);   // B,G,R,A in memory
-        const juce::Image::BitmapData data (image, juce::Image::BitmapData::readOnly);
-
-        frame.width = image.getWidth();
-        frame.height = image.getHeight();
-        frame.quarterTurns = 0;
-        frame.pixels.resize ((size_t) (frame.width * frame.height * 4));
-
-        for (int y = 0; y < frame.height; ++y)
-            std::memcpy (frame.pixels.data() + (size_t) (y * frame.width * 4), data.getLinePointer (y), (size_t) frame.width * 4);
-
-        return true;
+        return imageToFrame (juce::ImageFileFormat::loadFrom (file), frame, maxSize);
     }
 }
 
@@ -74,16 +51,19 @@ bool MediaSource::load (const juce::File& newFile, juce::String& error)
         return true;
     }
 
+    if (error.isEmpty() && imageExtensions().contains (extension))
+    {
+        if (auto image = decodeImage (newFile, error))
+        {
+            setImage (std::move (image), newFile);
+            return true;
+        }
+    }
+
     std::unique_ptr<VideoDecoder> newDecoder;
-    MediaFrame newFrame;
 
     if (error.isEmpty())
-    {
-        if (videoExtensions().contains (extension))
-            newDecoder = VideoDecoder::open (newFile, error);
-        else if (! loadImageNatively (newFile, newFrame, maxImageSize) && ! loadImageWithJuce (newFile, newFrame, maxImageSize))
-            error = "Couldn't read this image";
-    }
+        newDecoder = VideoDecoder::open (newFile, error);
 
     const juce::ScopedLock sl (lock);
     lastError = error;
@@ -93,7 +73,8 @@ bool MediaSource::load (const juce::File& newFile, juce::String& error)
 
     file = newFile;
     decoder = std::move (newDecoder);
-    frame = std::move (newFrame);   // empty for video until the first frame arrives
+    frame = {};   // filled when the first video frame arrives
+    still.reset();
     model.reset();
     loadingName.clear();
     modelLoaded = false;
@@ -112,6 +93,7 @@ void MediaSource::clear()
     const juce::ScopedLock sl (lock);
     decoder.reset();
     frame = {};
+    still.reset();
     model.reset();
     file = juce::File();
     lastError.clear();
@@ -122,11 +104,39 @@ void MediaSource::clear()
     ++frameId;
 }
 
+std::shared_ptr<const MediaFrame> MediaSource::decodeImage (const juce::File& imageFile, juce::String& error)
+{
+    auto image = std::make_shared<MediaFrame>();
+
+    if (loadImageNatively (imageFile, *image, maxImageSize) || loadImageWithJuce (imageFile, *image, maxImageSize))
+        return image;
+
+    error = "Couldn't read this image";
+    return nullptr;
+}
+
+void MediaSource::setImage (std::shared_ptr<const MediaFrame> image, const juce::File& newFile)
+{
+    const juce::ScopedLock sl (lock);
+    decoder.reset();
+    frame = {};
+    still = std::move (image);
+    model.reset();
+    file = newFile;
+    lastError.clear();
+    loadingName.clear();
+    video = false;
+    modelLoaded = false;
+    loaded = still != nullptr;
+    ++frameId;
+}
+
 void MediaSource::setModel (std::shared_ptr<const ModelMesh> newModel, const juce::File& newFile)
 {
     const juce::ScopedLock sl (lock);
     decoder.reset();
     frame = {};
+    still.reset();
     model = std::move (newModel);
     file = newFile;
     lastError.clear();
@@ -194,8 +204,9 @@ juce::String MediaSource::getLastError() const
 juce::Point<int> MediaSource::getSize() const
 {
     const juce::ScopedLock sl (lock);
-    return frame.quarterTurns % 2 == 0 ? juce::Point<int> { frame.width, frame.height }
-                                       : juce::Point<int> { frame.height, frame.width };
+    const auto& shown = still != nullptr ? *still : frame;
+    return shown.quarterTurns % 2 == 0 ? juce::Point<int> { shown.width, shown.height }
+                                       : juce::Point<int> { shown.height, shown.width };
 }
 
 void MediaSource::update()

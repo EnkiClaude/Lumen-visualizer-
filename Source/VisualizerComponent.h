@@ -2,6 +2,7 @@
 
 #include <juce_opengl/juce_opengl.h>
 #include "PluginProcessor.h"
+#include "SyphonOutput.h"
 
 // GLSL renderer driven by the processor's modulated visual parameters.
 //
@@ -49,11 +50,15 @@ private:
     void drawQuad();
     void updateMediaTexture();
     void uploadModel (const ModelMesh&);
+    void releaseModelTextures();
     void ensureModelTarget (int width, int height);
     void releaseModelTarget();
     void renderModel (int width, int height, const std::array<float, Params::numVisuals>& visuals, float dt);
     std::array<float, Palettes::numStops * 3> paletteStopsFlat() const;
     void showMessage (const juce::String&);
+    bool claimSyphon();
+    void ensureOutputTarget (int width, int height);
+    void releaseOutputTarget();
 
     LumenProcessor& processor;
     juce::OpenGLContext context;
@@ -74,9 +79,16 @@ private:
     // 3D model: mesh buffers and a colour + depth target it's drawn into (render thread)
     juce::uint32 modelVao = 0, modelVbo = 0, modelIbo = 0, modelDepth = 0;
     juce::int32 modelIndexCount = 0;
+    std::vector<juce::uint32> modelTextures;
+    std::vector<ModelMesh::Part> modelParts;
     Target modelTarget;
     int modelTargetWidth = 0, modelTargetHeight = 0;
     float modelAngle = 0.0f;
+
+    // Syphon output: the final picture, drawn into a texture while an app is receiving
+    SyphonOutput syphon;
+    Target outputTarget;
+    int outputWidth = 0, outputHeight = 0;
 
     std::atomic<int> logicalWidth { 1 }, logicalHeight { 1 };
 

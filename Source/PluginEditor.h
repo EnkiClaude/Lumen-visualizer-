@@ -26,6 +26,7 @@ private:
     void timerCallback() override;
     void togglePopOut();
     void chooseMediaFile();
+    void chooseClips();
 
     juce::WebBrowserComponent::Options createWebOptions();
     std::optional<juce::WebBrowserComponent::Resource> getResource (const juce::String& url) const;

@@ -1,0 +1,263 @@
+#include "PresetManager.h"
+#include "Parameters.h"
+
+namespace
+{
+    const juce::String fileExtension { ".lumenpreset" };
+
+    // Built-in looks: only the values that differ from the defaults (real values; choices
+    // are indices). Scenes: 0 Kaleido Rings, 1 Tunnel, 2 Plasma, 3 Starburst, 4 Wave Ring,
+    // 5 Scope, 6 Julia. Palettes follow Palettes.h.
+    struct FactoryPreset
+    {
+        const char* name;
+        std::initializer_list<std::pair<const char*, float>> values;
+    };
+
+    const FactoryPreset factoryPresets[]
+    {
+        { "Default", {} },
+        { "Neon Kaleidoscope", { { "scene", 0 }, { "palette", 3 }, { "kaleido", 0.55f }, { "trails", 0.8f },
+                                 { "echoZoom", 0.7f }, { "colourCycle", 0.25f } } },
+        { "Fire Tunnel",       { { "scene", 1 }, { "palette", 1 }, { "kaleido", 0.0f }, { "speed", 0.5f },
+                                 { "trails", 0.7f }, { "warp", 0.35f } } },
+        { "Liquid Plasma",     { { "scene", 2 }, { "palette", 5 }, { "kaleido", 0.0f }, { "warp", 0.5f },
+                                 { "trails", 0.85f }, { "echoTwist", 0.6f } } },
+        { "Strobe Burst",      { { "scene", 3 }, { "palette", 11 }, { "kaleido", 0.4f }, { "mod2Amt", 0.9f },
+                                 { "speed", 0.45f } } },
+        { "Oscilloscope",      { { "scene", 5 }, { "palette", 4 }, { "kaleido", 0.0f }, { "trails", 0.9f },
+                                 { "echoZoom", 0.8f }, { "wave", 0.0f } } },
+        { "Ice Fractal",       { { "scene", 6 }, { "palette", 7 }, { "kaleido", 0.3f }, { "complexity", 0.7f } } },
+        { "Wave Mandala",      { { "scene", 4 }, { "palette", 6 }, { "kaleido", 0.6f }, { "trails", 0.85f },
+                                 { "echoTwist", 0.65f } } },
+        { "VHS Tape",          { { "mediaMode", 1 }, { "fx1Type", 21 }, { "fx1Amt", 0.7f }, { "fx2Type", 20 },
+                                 { "fx2Amt", 0.4f }, { "fx2Src", 0 }, { "fx3Type", 19 }, { "fx3Amt", 0.5f } } },
+        { "Model Glow",        { { "mediaMode", 2 }, { "modelStyle", 3 }, { "scene", 4 }, { "fx1Type", 17 },
+                                 { "fx1Amt", 0.5f }, { "fx2Type", 0 }, { "trails", 0.8f } } },
+    };
+
+    juce::String cleanName (const juce::String& name)
+    {
+        return juce::File::createLegalFileName (name.trim()).substring (0, 64);
+    }
+}
+
+PresetManager::PresetManager (juce::AudioProcessorValueTreeState& s) : state (s)
+{
+    currentName = factoryPresets[0].name;
+    currentValues = capture();
+    rescan();
+}
+
+bool PresetManager::isLookParameter (const juce::String& id)
+{
+    using namespace Params;
+    return id != inputGain && id != attack && id != release && id != sensitivity
+        && id != fallbackBpm && id != analyseBus && id != clipCycle && id != clipOrder;
+}
+
+juce::File PresetManager::getFolder() const
+{
+    return juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory)
+       #if JUCE_MAC
+        .getChildFile ("Application Support")
+       #endif
+        .getChildFile ("Lumen/Presets");
+}
+
+juce::File PresetManager::fileFor (const juce::String& name) const
+{
+    return getFolder().getChildFile (cleanName (name) + fileExtension);
+}
+
+void PresetManager::rescan()
+{
+    entries.clear();
+
+    for (auto& preset : factoryPresets)
+        entries.push_back ({ preset.name, true });
+
+    auto files = getFolder().findChildFiles (juce::File::findFiles, false, "*" + fileExtension);
+    files.sort();
+    for (auto& file : files)
+        entries.push_back ({ file.getFileNameWithoutExtension(), false });
+}
+
+PresetManager::Values PresetManager::capture() const
+{
+    Values values;
+
+    for (auto* param : state.processor.getParameters())
+        if (auto* ranged = dynamic_cast<juce::RangedAudioParameter*> (param))
+            if (isLookParameter (ranged->getParameterID()))
+                values[ranged->getParameterID()] = ranged->convertFrom0to1 (ranged->getValue());
+
+    return values;
+}
+
+void PresetManager::apply (const Values& values)
+{
+    for (auto* param : state.processor.getParameters())
+    {
+        auto* ranged = dynamic_cast<juce::RangedAudioParameter*> (param);
+        if (ranged == nullptr || ! isLookParameter (ranged->getParameterID()))
+            continue;
+
+        // Anything the preset doesn't mention goes back to its default, so a look always
+        // comes out the same whatever was set before.
+        const auto it = values.find (ranged->getParameterID());
+        const auto normalised = it != values.end() ? ranged->convertTo0to1 (it->second) : ranged->getDefaultValue();
+
+        if (std::abs (ranged->getValue() - normalised) > 1.0e-6f)
+        {
+            ranged->beginChangeGesture();
+            ranged->setValueNotifyingHost (normalised);
+            ranged->endChangeGesture();
+        }
+    }
+}
+
+std::optional<PresetManager::Values> PresetManager::valuesFor (const juce::String& name) const
+{
+    for (auto& preset : factoryPresets)
+    {
+        if (name == preset.name)
+        {
+            Values values;
+            for (auto& [id, value] : preset.values)
+                values[id] = value;
+            return values;
+        }
+    }
+
+    const auto xml = juce::XmlDocument::parse (fileFor (name));
+    if (xml == nullptr || ! xml->hasTagName ("LumenPreset"))
+        return std::nullopt;
+
+    Values values;
+    for (auto* param : xml->getChildWithTagNameIterator ("Param"))
+        values[param->getStringAttribute ("id")] = (float) param->getDoubleAttribute ("value");
+    return values;
+}
+
+bool PresetManager::load (const juce::String& name)
+{
+    const auto values = valuesFor (name);
+    if (! values.has_value())
+        return false;
+
+    apply (*values);
+    currentName = name;
+    currentValues = capture();   // includes the defaults filled in by apply()
+    return true;
+}
+
+bool PresetManager::loadIndex (int index)
+{
+    return juce::isPositiveAndBelow (index, (int) entries.size()) && load (entries[(size_t) index].name);
+}
+
+void PresetManager::step (int delta)
+{
+    const auto count = (int) entries.size();
+    auto index = 0;
+
+    for (int i = 0; i < count; ++i)
+        if (entries[(size_t) i].name == currentName)
+            index = i;
+
+    loadIndex (((index + delta) % count + count) % count);
+}
+
+bool PresetManager::save (const juce::String& name, juce::String& error)
+{
+    const auto clean = cleanName (name);
+
+    if (clean.isEmpty())
+    {
+        error = "Give the preset a name";
+        return false;
+    }
+
+    for (auto& preset : factoryPresets)
+    {
+        if (clean.equalsIgnoreCase (preset.name))
+        {
+            error = "That's a built-in preset's name; choose another";
+            return false;
+        }
+    }
+
+    juce::XmlElement xml ("LumenPreset");
+    xml.setAttribute ("name", clean);
+    xml.setAttribute ("version", 1);
+
+    for (auto& [id, value] : capture())
+    {
+        auto* param = xml.createNewChildElement ("Param");
+        param->setAttribute ("id", id);
+        param->setAttribute ("value", value);
+    }
+
+    if (! getFolder().createDirectory() || ! xml.writeTo (fileFor (clean)))
+    {
+        error = "Couldn't write to " + getFolder().getFullPathName();
+        return false;
+    }
+
+    currentName = clean;
+    currentValues = capture();
+    rescan();
+    return true;
+}
+
+bool PresetManager::remove (const juce::String& name)
+{
+    const auto file = fileFor (name);
+    if (! file.existsAsFile() || ! file.deleteFile())
+        return false;
+
+    if (name == currentName)
+        currentValues.clear();   // shows as modified: the look on screen no longer has a file
+
+    rescan();
+    return true;
+}
+
+bool PresetManager::isModified() const
+{
+    const auto now = capture();
+
+    if (now.size() != currentValues.size())
+        return true;
+
+    for (auto& [id, value] : now)
+    {
+        const auto it = currentValues.find (id);
+        if (it == currentValues.end() || std::abs (it->second - value) > 1.0e-3f)
+            return true;
+    }
+
+    return false;
+}
+
+void PresetManager::restoreCurrent (const juce::String& name)
+{
+    // The parameters themselves come back with the project; only re-read the preset's
+    // values so "modified" is right.
+    if (auto values = valuesFor (name))
+    {
+        currentName = name;
+        const auto now = capture();
+        currentValues = now;
+
+        for (auto& [id, value] : now)
+        {
+            const auto it = values->find (id);
+            if (it != values->end())
+                currentValues[id] = it->second;
+            else if (auto* param = state.getParameter (id))
+                currentValues[id] = param->convertFrom0to1 (param->getDefaultValue());
+        }
+    }
+}

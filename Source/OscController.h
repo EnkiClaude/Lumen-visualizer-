@@ -10,8 +10,8 @@
 //
 // Ints are accepted too. Works in the plugin and the standalone app.
 //
-//   /lumen/media/load     <string path>     load an image, video or 3D model
-//   /lumen/media/clear                      remove it
+// Other addresses under /lumen/media/, /lumen/clip/ and /lumen/preset/ are passed to
+// onCommand (see LumenProcessor::handleOscCommand).
 class OscController : private juce::OSCReceiver,
                       private juce::OSCReceiver::Listener<juce::OSCReceiver::MessageLoopCallback>
 {
@@ -29,8 +29,8 @@ public:
 
     static inline const juce::String addressPrefix { "/lumen/" };
 
-    std::function<void (const juce::String&)> onLoadMedia;
-    std::function<void()> onClearMedia;
+    // Called with e.g. "clip/next" for /lumen/clip/next.
+    std::function<void (const juce::String& command, const juce::OSCMessage&)> onCommand;
 
 private:
     void oscMessageReceived (const juce::OSCMessage&) override;

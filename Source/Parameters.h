@@ -59,7 +59,16 @@ namespace Params
     inline const juce::String mediaMode   { "mediaMode" };
     inline const juce::String mediaRotate { "mediaRotate" };
     inline const juce::String modelStyle  { "modelStyle" };
-    inline const juce::StringArray modelStyleNames { "Shaded", "Wireframe", "Points", "X-Ray" };
+
+    // Clip list: switch to the next clip every N bars, in order or at random.
+    inline const juce::String clipCycle { "clipCycle" };
+    inline const juce::String clipOrder { "clipOrder" };
+    inline const juce::StringArray clipCycleNames { "Off", "1 bar", "2 bars", "4 bars", "8 bars", "16 bars" };
+    inline constexpr int clipCycleBars[] { 0, 1, 2, 4, 8, 16 };
+    inline const juce::StringArray clipOrderNames { "In Order", "Random" };
+    inline constexpr int firstClipNote = 36;   // MIDI C1 plays clip 1, C#1 clip 2, ...
+    inline const juce::StringArray modelStyleNames { "Shaded", "Wireframe", "Points", "X-Ray", "Original" };
+    enum ModelStyle { styleShaded, styleWireframe, stylePoints, styleXRay, styleOriginal };
 
     enum MediaMode { mediaOff, mediaOnly, mediaOverScene };
     inline const juce::StringArray mediaModeNames   { "Off", "Media", "Media + Scene" };
@@ -175,6 +184,11 @@ namespace Params
                                                                           juce::NormalisableRange<float> (-1.0f, 1.0f), d.depth, twoDecimals()));
         }
         layout.add (std::move (media));
+
+        auto clips = std::make_unique<juce::AudioProcessorParameterGroup> ("clips", "Clips", "|");
+        clips->addChild (std::make_unique<juce::AudioParameterChoice> (juce::ParameterID { clipCycle, 1 }, "Clip Change", clipCycleNames, 0));
+        clips->addChild (std::make_unique<juce::AudioParameterChoice> (juce::ParameterID { clipOrder, 1 }, "Clip Order", clipOrderNames, 0));
+        layout.add (std::move (clips));
 
         auto analysis = std::make_unique<juce::AudioProcessorParameterGroup> ("analysis", "Analysis", "|");
         analysis->addChild (std::make_unique<juce::AudioParameterFloat> (juce::ParameterID { inputGain, 1 }, "Input Gain",

@@ -36,14 +36,14 @@ LumenProcessor::LumenProcessor()
     }
 
     setOscPort (defaultOscPort);
-    osc.onLoadMedia  = [this] (const juce::String& path) { loadMedia (juce::File (path)); };
-    osc.onClearMedia = [this] { clearMedia(); };
+    osc.onCommand = [this] (const juce::String& command, const juce::OSCMessage& message) { handleOscCommand (command, message); };
     startTimerHz (20);
 }
 
 LumenProcessor::~LumenProcessor()
 {
     stopTimer();
+    cancelPendingUpdate();
 }
 
 bool LumenProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
@@ -77,6 +77,23 @@ void LumenProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiB
     juce::ScopedNoDenormals noDenormals;
 
     midiLearn.processMidi (midi);
+
+    // MIDI notes from C1 play clips; Program Change recalls presets (in list order).
+    for (const auto metadata : midi)
+    {
+        const auto message = metadata.getMessage();
+
+        if (message.isNoteOn() && message.getNoteNumber() >= Params::firstClipNote)
+        {
+            pendingClip.store (message.getNoteNumber() - Params::firstClipNote);
+            triggerAsyncUpdate();
+        }
+        else if (message.isProgramChange())
+        {
+            pendingProgram.store (message.getProgramChangeNumber());
+            triggerAsyncUpdate();
+        }
+    }
 
     // Host transport drives the beat/bar ramps.
     if (auto* playHead = getPlayHead())
@@ -158,47 +175,181 @@ bool LumenProcessor::loadMedia (const juce::File& file, bool switchMediaModeOn)
 {
     const auto generation = ++mediaLoadGeneration;
 
-    auto switchModeOn = [this, switchMediaModeOn]
+    // Videos stream from disk and open quickly: no cache.
+    if (! MediaCache::isCacheable (file))
     {
-        if (switchMediaModeOn && (int) state.getRawParameterValue (Params::mediaMode)->load() == Params::mediaOff)
-            setChoice (Params::mediaMode, Params::mediaOnly);
-    };
+        juce::String error;
+        if (! media.load (file, error))
+            return false;
 
-    if (ModelLoader::isModelFile (file))
-    {
-        // Big models can take a while to parse, so do it off the message thread.
-        media.setLoading (file.getFileName());
-
-        juce::Thread::launch ([weak = juce::WeakReference<LumenProcessor> (this), file, generation, switchModeOn]
-        {
-            juce::String error;
-            auto mesh = ModelLoader::load (file, error);
-
-            juce::MessageManager::callAsync ([weak, file, generation, switchModeOn, mesh, error]
-            {
-                if (weak == nullptr || weak->mediaLoadGeneration != generation)
-                    return;
-
-                if (mesh == nullptr)
-                {
-                    weak->media.setLoadError (file.getFileName() + ": " + error);   // the previous media stays up
-                    return;
-                }
-
-                weak->media.setModel (mesh, file);
-                switchModeOn();
-            });
-        });
-
+        showMedia ({}, file, switchMediaModeOn);
         return true;
     }
 
-    juce::String error;
-    if (! media.load (file, error))
+    // Images and models: instant if cached (e.g. preloaded clips), otherwise decoded off the
+    // message thread, since big ones take a while.
+    if (auto item = cache.find (file))
+    {
+        showMedia (*item, file, switchMediaModeOn);
+        return true;
+    }
+
+    if (! file.existsAsFile())
+    {
+        media.setLoadError (file.getFileName() + ": File not found");
+        return false;
+    }
+
+    media.setLoading (file.getFileName());
+
+    juce::Thread::launch ([weak = juce::WeakReference<LumenProcessor> (this), file, generation, switchMediaModeOn]
+    {
+        juce::String error;
+        auto item = MediaCache::decode (file, error);
+
+        juce::MessageManager::callAsync ([weak, file, generation, switchMediaModeOn, item, error]
+        {
+            if (weak == nullptr)
+                return;
+
+            if (item.has_value())
+                weak->cache.insert (file, *item);
+
+            if (weak->mediaLoadGeneration != generation)
+                return;   // something newer was requested meanwhile
+
+            if (! item.has_value())
+                weak->media.setLoadError (file.getFileName() + ": " + error);   // the previous media stays up
+            else
+                weak->showMedia (*item, file, switchMediaModeOn);
+        });
+    });
+
+    return true;
+}
+
+void LumenProcessor::showMedia (const MediaCache::Item& item, const juce::File& file, bool switchMediaModeOn)
+{
+    if (item.model != nullptr)
+    {
+        media.setModel (item.model, file);
+
+        // A model with its own colours or textures starts in the Original style.
+        if (item.model->hasOwnColours && (int) state.getRawParameterValue (Params::modelStyle)->load() == Params::styleShaded)
+            setChoice (Params::modelStyle, Params::styleOriginal);
+    }
+    else if (item.image != nullptr)
+    {
+        media.setImage (item.image, file);
+    }
+
+    if (switchMediaModeOn && (int) state.getRawParameterValue (Params::mediaMode)->load() == Params::mediaOff)
+        setChoice (Params::mediaMode, Params::mediaOnly);
+}
+
+//==============================================================================
+void LumenProcessor::addClips (const juce::Array<juce::File>& files)
+{
+    for (auto& file : files)
+        if (MediaSource::isSupported (file) && ! clips.contains (file))
+            clips.add (file);
+
+    preloadClips();
+}
+
+void LumenProcessor::removeClip (int index)
+{
+    if (! juce::isPositiveAndBelow (index, clips.size()))
+        return;
+
+    clips.remove (index);
+
+    if (currentClip == index)
+        currentClip = -1;
+    else if (currentClip > index)
+        --currentClip;
+}
+
+void LumenProcessor::moveClip (int from, int to)
+{
+    if (! juce::isPositiveAndBelow (from, clips.size()) || ! juce::isPositiveAndBelow (to, clips.size()) || from == to)
+        return;
+
+    clips.move (from, to);
+
+    if (currentClip == from)
+        currentClip = to;
+    else if (from < currentClip && to >= currentClip)
+        --currentClip;
+    else if (from > currentClip && to <= currentClip)
+        ++currentClip;
+}
+
+void LumenProcessor::clearClips()
+{
+    clips.clear();
+    currentClip = -1;
+}
+
+bool LumenProcessor::playClip (int index)
+{
+    if (! juce::isPositiveAndBelow (index, clips.size()))
         return false;
 
-    switchModeOn();
+    currentClip = index;
+    loadMedia (clips[index]);
+    preloadClips();
     return true;
+}
+
+void LumenProcessor::stepClip (int delta)
+{
+    const auto count = clips.size();
+    if (count == 0)
+        return;
+
+    if ((int) state.getRawParameterValue (Params::clipOrder)->load() == 1 && count > 1)   // random, never the same twice
+        playClip ((juce::jmax (0, currentClip) + 1 + random.nextInt (count - 1)) % count);
+    else
+        playClip (((currentClip + delta) % count + count) % count);
+}
+
+// Decode the clips that are likely to play next, starting after the current one.
+void LumenProcessor::preloadClips()
+{
+    juce::Array<juce::File> order;
+    for (int i = 1; i <= clips.size(); ++i)
+        order.add (clips[(juce::jmax (0, currentClip) + i) % clips.size()]);
+
+    cache.preload (order);
+}
+
+void LumenProcessor::handleAsyncUpdate()
+{
+    if (const auto clip = pendingClip.exchange (-1); clip >= 0)
+        playClip (clip);
+
+    if (const auto program = pendingProgram.exchange (-1); program >= 0)
+        presets.loadIndex (program);
+}
+
+// OSC addresses other than parameters: /lumen/media/..., /lumen/clip/..., /lumen/preset/...
+void LumenProcessor::handleOscCommand (const juce::String& command, const juce::OSCMessage& message)
+{
+    const auto hasString = ! message.isEmpty() && message[0].isString();
+    const auto number = message.isEmpty() ? 0 : message[0].isInt32()   ? message[0].getInt32()
+                                              : message[0].isFloat32() ? juce::roundToInt (message[0].getFloat32()) : 0;
+
+    if      (command == "media/load" && hasString)  loadMedia (juce::File (message[0].getString()));
+    else if (command == "media/clear")              clearMedia();
+    else if (command == "clip/load")                playClip (number - 1);   // clips are numbered from 1
+    else if (command == "clip/next")                stepClip (1);
+    else if (command == "clip/prev")                stepClip (-1);
+    else if (command == "clip/add" && hasString)    addClips ({ juce::File (message[0].getString()) });
+    else if (command == "preset/load" && hasString) presets.load (message[0].getString());
+    else if (command == "preset/load")              presets.loadIndex (number - 1);
+    else if (command == "preset/next")              presets.step (1);
+    else if (command == "preset/prev")              presets.step (-1);
 }
 
 void LumenProcessor::clearMedia()
@@ -262,39 +413,59 @@ void LumenProcessor::randomiseLook()
         setNormalised (Params::visualIds[visual], 0.15f + 0.7f * random.nextFloat());   // stay away from the extremes
 }
 
+// Which N-bar block the music is in; changes exactly on the bar line.
+juce::int64 LumenProcessor::barCounter (int bars) const
+{
+    const auto beatsPerBlock = (double) (analyzer.getBeatsPerBar() * juce::jmax (1, bars));
+    return (juce::int64) std::floor (analyzer.getBeats() / beatsPerBlock);
+}
+
 void LumenProcessor::timerCallback()
 {
     // Video Speed: 0.5 = normal, 0 = about a third, 1 = about three times as fast
     media.setPlaybackRate (std::pow (2.0f, (getModulatedVisuals()[Params::videoSpeed] - 0.5f) * 3.0f));
 
+    // Auto Cycle: a new scene / palette / look every N bars.
     const auto mode = (int) state.getRawParameterValue (Params::cycleMode)->load();
 
     if (mode == Params::cycleOff)
     {
         lastCycleIndex = -1;
-        return;
     }
-
-    const auto lengthIndex = juce::jlimit (0, (int) std::size (Params::cycleLengthBars) - 1,
-                                           (int) state.getRawParameterValue (Params::cycleLength)->load());
-    const auto beatsPerCycle = (double) (analyzer.getBeatsPerBar() * Params::cycleLengthBars[lengthIndex]);
-    const auto index = (juce::int64) std::floor (analyzer.getBeats() / beatsPerCycle);
-
-    if (lastCycleIndex < 0 || index == lastCycleIndex)
+    else
     {
+        const auto lengthIndex = juce::jlimit (0, (int) std::size (Params::cycleLengthBars) - 1,
+                                               (int) state.getRawParameterValue (Params::cycleLength)->load());
+        const auto index = barCounter (Params::cycleLengthBars[lengthIndex]);
+
+        if (lastCycleIndex >= 0 && index != lastCycleIndex)
+        {
+            switch (mode)
+            {
+                case Params::cycleScenes:     randomiseChoice (Params::scene); break;
+                case Params::cyclePalettes:   randomiseChoice (Params::palette); break;
+                case Params::cycleBoth:       randomiseChoice (Params::scene); randomiseChoice (Params::palette); break;
+                case Params::cycleEverything: randomiseLook(); break;
+                default: break;
+            }
+        }
+
         lastCycleIndex = index;
-        return;
     }
 
-    lastCycleIndex = index;
-
-    switch (mode)
+    // Clip Change: the next clip every N bars.
+    const auto clipBars = Params::clipCycleBars[juce::jlimit (0, (int) std::size (Params::clipCycleBars) - 1,
+                                                             (int) state.getRawParameterValue (Params::clipCycle)->load())];
+    if (clipBars == 0 || clips.isEmpty())
     {
-        case Params::cycleScenes:     randomiseChoice (Params::scene); break;
-        case Params::cyclePalettes:   randomiseChoice (Params::palette); break;
-        case Params::cycleBoth:       randomiseChoice (Params::scene); randomiseChoice (Params::palette); break;
-        case Params::cycleEverything: randomiseLook(); break;
-        default: break;
+        lastClipCycleIndex = -1;
+    }
+    else
+    {
+        const auto index = barCounter (clipBars);
+        if (lastClipCycleIndex >= 0 && index != lastClipCycleIndex)
+            stepClip (1);
+        lastClipCycleIndex = index;
     }
 }
 
@@ -306,6 +477,15 @@ void LumenProcessor::getStateInformation (juce::MemoryBlock& destData)
     tree.removeChild (tree.getChildWithName (MidiLearn::treeType), nullptr);
     tree.appendChild (midiLearn.toValueTree(), nullptr);
     tree.setProperty ("mediaPath", media.hasMedia() ? media.getFile().getFullPathName() : juce::String(), nullptr);
+    tree.setProperty ("preset", presets.getCurrentName(), nullptr);
+    tree.setProperty ("syphon", syphonEnabled.load(), nullptr);
+    tree.setProperty ("clipIndex", currentClip, nullptr);
+
+    tree.removeChild (tree.getChildWithName ("Clips"), nullptr);
+    juce::ValueTree clipTree ("Clips");
+    for (auto& clip : clips)
+        clipTree.appendChild (juce::ValueTree ("Clip", { { "path", clip.getFullPathName() } }), nullptr);
+    tree.appendChild (clipTree, nullptr);
 
     if (auto xml = tree.createXml())
         copyXmlToBinary (*xml, destData);
@@ -321,6 +501,8 @@ void LumenProcessor::setStateInformation (const void* data, int sizeInBytes)
     midiLearn.fromValueTree (tree.getChildWithName (MidiLearn::treeType));
     state.replaceState (tree);
 
+    syphonEnabled.store ((bool) tree.getProperty ("syphon", true));
+
     const auto port = (int) tree.getProperty ("oscPort", defaultOscPort);
     if (port != osc.getPort() || ! osc.isConnected())
         setOscPort (port);
@@ -328,10 +510,22 @@ void LumenProcessor::setStateInformation (const void* data, int sizeInBytes)
     // Reload the project's image/video if it's still there. Video playback must start on
     // the message thread, and some hosts restore state from another thread.
     const juce::File mediaFile (tree.getProperty ("mediaPath").toString());
-    auto restoreMedia = [weak = juce::WeakReference<LumenProcessor> (this), mediaFile]
+    const auto presetName = tree.getProperty ("preset").toString();
+    const auto clipIndex = (int) tree.getProperty ("clipIndex", -1);
+
+    juce::Array<juce::File> savedClips;
+    for (const auto& clip : tree.getChildWithName ("Clips"))
+        savedClips.add (juce::File (clip.getProperty ("path").toString()));
+
+    auto restoreMedia = [weak = juce::WeakReference<LumenProcessor> (this), mediaFile, presetName, clipIndex, savedClips]
     {
         if (weak == nullptr)
             return;
+
+        weak->presets.restoreCurrent (presetName);
+        weak->clips = savedClips;   // missing files stay listed, so a moved drive can come back
+        weak->currentClip = juce::isPositiveAndBelow (clipIndex, savedClips.size()) ? clipIndex : -1;
+        weak->preloadClips();
 
         if (mediaFile.existsAsFile())
             weak->loadMedia (mediaFile, false);
