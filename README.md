@@ -73,6 +73,8 @@ relays, so they follow DAW automation, MIDI and OSC live.
 **Adding your own palette:** open `Source/Palettes.h` and add a line with a name and six hex colours. Rebuild, and it appears in the menu.
 
 ### Media mode: pictures and video
+![Media mode with a kaleidoscope layer over the Starburst scene](docs/media.png)
+
 Drag an image or video onto the visuals, or use **Choose File...** on the **Media** tab.
 
 - **Images:** PNG, JPEG, GIF, HEIC, TIFF, WebP. Photos are turned the right way up automatically.
