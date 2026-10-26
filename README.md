@@ -69,6 +69,7 @@ relays, so they follow DAW automation, MIDI and OSC live.
 - **Search** (click the search slot or press `/`) finds any control by name, on any tab, and lets you adjust it right in the results. Press Esc to clear.
 - **Scenes** are a deck of preview cards: click a card, use the arrows, or scroll over the deck to flip through.
 - **Double-click a slider** to reset it to its default.
+- **Click a section heading** (Palettes, Shape, Colour, Echo...) to fold that section away, and again to bring it back. **Option-click** folds or unfolds every section on the tab.
 - To restyle the interface, edit `Source/WebUI/style.css`, or `index.html` and `app.js`, then rebuild. The files are embedded into the plugin, so nothing extra needs installing.
 
 ### Scenes, palettes and trails (MilkDrop-style)
@@ -172,7 +173,9 @@ its own, on the Media tab:
 | **Position X / Y** | Moves the picture around the screen. |
 | **Warp, Trails** | The media's own wobble and smear, separate from the scene's. |
 | **Brightness, Saturation** | The middle leaves the picture as it is. |
-| **Tile past the edges** | Off: when zoomed out or moved, the scene shows around the picture (black in *Media* mode). On: the picture repeats. |
+| **Scaling** | *Fill* covers the whole screen, cropping the picture's edges as needed (the default). *Fit* shows all of the picture. *Stretch* distorts it to the screen's shape. |
+| **Around the picture** | What shows where the picture doesn't reach (with Fit, or when zoomed out or moved): the *Scene* (black in *Media* mode), *Mirror*ed or *Repeat*ed copies, or a *Blurred Copy*: the same picture enlarged, softened and dimmed behind it, the way TV shows vertical phone video. |
+| **Auto-crop black bars** | On by default. Trims black bars baked into the file, such as a vertical phone video saved inside a landscape frame, so the real picture fills the screen. Lumen finds them from the video itself, and never crops further into a picture just because a scene goes dark. |
 
 All of these can be routed from LFOs and audio cues on the Routes tab, like any setting.
 

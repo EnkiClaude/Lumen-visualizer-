@@ -81,6 +81,7 @@ bool MediaSource::load (const juce::File& newFile, juce::String& error)
     video = decoder != nullptr;
     loaded = true;
     ++frameId;
+    ++loadCount;
 
     if (decoder != nullptr)
         decoder->setRate (lastRate);
@@ -102,6 +103,7 @@ void MediaSource::clear()
     video = false;
     modelLoaded = false;
     ++frameId;
+    ++loadCount;
 }
 
 std::shared_ptr<const MediaFrame> MediaSource::decodeImage (const juce::File& imageFile, juce::String& error)
@@ -129,6 +131,7 @@ void MediaSource::setImage (std::shared_ptr<const MediaFrame> image, const juce:
     modelLoaded = false;
     loaded = still != nullptr;
     ++frameId;
+    ++loadCount;
 }
 
 void MediaSource::setModel (std::shared_ptr<const ModelMesh> newModel, const juce::File& newFile)
@@ -145,6 +148,7 @@ void MediaSource::setModel (std::shared_ptr<const ModelMesh> newModel, const juc
     modelLoaded = model != nullptr;
     loaded = model != nullptr;
     ++frameId;   // renderers re-upload the mesh when this changes
+    ++loadCount;
 }
 
 void MediaSource::setLoading (const juce::String& fileName)

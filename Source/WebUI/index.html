@@ -131,11 +131,19 @@
         </div>
         <div id="media-channel-sliders"></div>
         <div class="row">
-          <span class="row-label">Tile past the edges</span>
-          <button class="switch" data-show="mediaTile" role="switch" title="Repeat the picture when it's zoomed out or moved, instead of showing the scene around it"><span></span></button>
+          <span class="row-label">Scaling</span>
+          <div class="segmented compact" id="media-fit"></div>
+        </div>
+        <div class="row">
+          <span class="row-label">Around the picture</span>
+          <select id="media-edges"></select>
+        </div>
+        <div class="row">
+          <span class="row-label">Auto-crop black bars</span>
+          <button class="switch" data-show="mediaAutoCrop" role="switch" title="Trim black bars baked into the file, e.g. a vertical phone video saved in a landscape frame"><span></span></button>
         </div>
       </div>
-      <p class="note">The media has its own channel: the scene's Zoom, Rotation, Warp, Trails and colour controls on the Visuals tab don't touch it, and these don't touch the scene. Zoom out or move the picture and the scene shows around it (or switch on Tile). All of these can be routed from LFOs and audio cues.</p>
+      <p class="note">The media has its own channel: the scene's Zoom, Rotation, Warp, Trails and colour controls on the Visuals tab don't touch it, and these don't touch the scene. <strong>Fill</strong> covers the screen (cropping the edges), <strong>Fit</strong> shows all of the picture, <strong>Stretch</strong> distorts it to fit. Where the picture doesn't reach (Fit, or zoomed out or moved), show the scene, mirrored or repeated copies, or a blurred copy, as TV does with vertical video.</p>
 
       <div id="model-section" hidden>
         <h2><i class="dot-accent pink"></i>3D Model</h2>

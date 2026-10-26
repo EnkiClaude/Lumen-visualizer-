@@ -70,6 +70,7 @@ private:
     void releaseOutputTarget();
     void captureFrame (int width, int height);
     void drawOverlays (int width, int height, float dt);
+    void updateBarDetection (const MediaFrame&, juce::uint32 loadCount);
     void releaseReadback();
 
     LumenProcessor& processor;
@@ -102,6 +103,13 @@ private:
     juce::uint32 mediaTexture = 0;
     juce::uint64 mediaFrameId = 0;
     int mediaWidth = 0, mediaHeight = 0, mediaFileTurns = 0;
+
+    // Black bars baked into the media: the picture's area, in 0..1 of the frame (render thread)
+    juce::Rectangle<float> mediaContent { 0.0f, 0.0f, 1.0f, 1.0f };
+    juce::Rectangle<int> contentPixels;
+    juce::Point<int> barsFrameSize;
+    juce::uint32 barsLoadCount = 0;
+    int framesUntilBarCheck = 0;
 
     // 3D model: mesh buffers and a colour + depth target it's drawn into (render thread)
     juce::uint32 modelVao = 0, modelVbo = 0, modelIbo = 0, modelDepth = 0;

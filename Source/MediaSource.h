@@ -64,6 +64,9 @@ public:
     juce::String getLastError() const;
     juce::Point<int> getSize() const;
 
+    // Changes whenever a different file (or nothing) is shown, but not on each video frame.
+    juce::uint32 getLoadCount() const noexcept { return loadCount.load(); }
+
     // Render threads
     void update();
     template <typename Fn>
@@ -89,6 +92,7 @@ private:
     juce::File file;
     juce::String lastError, loadingName;
     std::atomic<juce::uint64> frameId { 0 };
+    std::atomic<juce::uint32> loadCount { 0 };
     std::atomic<bool> loaded { false }, video { false }, modelLoaded { false };
     float lastRate = 1.0f;
 

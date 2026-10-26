@@ -413,6 +413,8 @@ function buildLayers() {
 function buildMedia() {
   bindSegmented($("#media-mode"), "mediaMode");
   bindSelect($("#media-blend"), "mediaBlend");
+  bindSegmented($("#media-fit"), "mediaFit");
+  bindSelect($("#media-edges"), "mediaEdges");
 
   // Settings centred on "as is" (the middle) show as bipolar sliders.
   const centred = new Set(["mediaZoom", "mediaSpin", "mediaX", "mediaY", "mediaBrightness", "mediaSaturation"]);
@@ -1269,6 +1271,68 @@ function addSectionCounts() {
 }
 
 // ---------------------------------------------------------------------------
+// Collapsible sections: click a heading to fold its section away; Option/Alt-click folds or
+// unfolds every section on the tab. Remembered between sessions (where the web view allows).
+
+const collapsedKey = "lumen.collapsedSections";
+let collapsedSections = new Set();
+try { collapsedSections = new Set(JSON.parse(localStorage.getItem(collapsedKey) ?? "[]")); } catch { /* not available */ }
+
+function saveCollapsed() {
+  try { localStorage.setItem(collapsedKey, JSON.stringify([...collapsedSections])); } catch { /* not available */ }
+}
+
+const sectionHeadings = [];   // { heading, body, key, page }
+
+function setCollapsed(entry, collapsed) {
+  entry.heading.classList.toggle("collapsed", collapsed);
+  entry.body.classList.toggle("collapsed", collapsed);
+  entry.heading.setAttribute("aria-expanded", String(!collapsed));
+  collapsed ? collapsedSections.add(entry.key) : collapsedSections.delete(entry.key);
+}
+
+// Wraps everything after each heading (up to the next one) in a section body.
+function makeCollapsible(container, page) {
+  let body = null;
+
+  for (const child of [...container.children]) {
+    if (child.tagName === "H2") {
+      const title = [...child.childNodes].filter((n) => n.nodeType === Node.TEXT_NODE).map((n) => n.textContent).join("").trim();
+      body = el("div", "section-body");
+      child.after(body);
+      child.classList.add("collapsible");
+      child.setAttribute("role", "button");
+      child.title = "Click to fold this section away (Option-click: all sections on this tab)";
+      child.append(el("span", "chevron", icons.right));
+
+      const entry = { heading: child, body, key: `${page}:${title}`, page };
+      sectionHeadings.push(entry);
+      setCollapsed(entry, collapsedSections.has(entry.key));
+
+      child.addEventListener("click", (event) => {
+        const collapse = !child.classList.contains("collapsed");
+        const targets = event.altKey ? sectionHeadings.filter((e) => e.page === page) : [entry];
+        targets.forEach((e) => setCollapsed(e, collapse));
+        saveCollapsed();
+      });
+    } else if (child.querySelector(":scope > h2")) {
+      // A group that's shown or hidden as a whole (e.g. the 3D model or particle controls)
+      // has its own sections.
+      body = null;
+      makeCollapsible(child, page);
+    } else if (body !== null) {
+      body.append(child);
+    }
+  }
+}
+
+function buildCollapsibleSections() {
+  for (const page of $$(".page")) {
+    if (page.dataset.page !== "search") makeCollapsible(page, page.dataset.page);
+  }
+}
+
+// ---------------------------------------------------------------------------
 // Keyboard: the same shortcuts as the visuals window
 
 document.addEventListener("keydown", (event) => {
@@ -1339,6 +1403,7 @@ function init() {
   buildOscAddresses();
   buildSearch();
   addSectionCounts();
+  buildCollapsibleSections();
   $("#palette-count").textContent = info.palettes.length;
 
   $("#random-button").onclick = () => native.randomise();

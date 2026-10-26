@@ -583,19 +583,41 @@ namespace
             return c;
         }
 
-        // Screen position -> texture coordinate: fill the screen, apply rotation, top row first.
-        vec2 mediaUV (vec2 c)
+        uniform float uMediaFit;     // 0 Fill (cover, cropping), 1 Fit (all of it), 2 Stretch
+        uniform float uMediaEdges;   // Params::MediaEdges: what's around the picture
+        uniform vec4  uMediaCrop;    // the picture inside any black bars: left, top, right, bottom (0..1)
+        float gMediaWrap = 0.0;      // 0 none, 1 mirror, 2 repeat (set by mediaColour)
+
+        // Screen position -> position on the picture: -0.5..0.5 where the picture is.
+        vec2 mediaLocal (vec2 c, float fit)
         {
             vec2 extent = uResolution / min (uResolution.x, uResolution.y);
-            float height = max (extent.x / uMediaAspect, extent.y);
-            vec2 d = vec2 (c.x / (height * uMediaAspect), c.y / height);
+            vec2 size = extent;   // Stretch
+            if (fit < 1.5)
+            {
+                float height = fit < 0.5 ? max (extent.x / uMediaAspect, extent.y)
+                                         : min (extent.x / uMediaAspect, extent.y);
+                size = vec2 (height * uMediaAspect, height);
+            }
+            return c / size;
+        }
+
+        // Position on the picture -> texture coordinate: wrap past the edges, turn it the right
+        // way up, skip any black bars, top row first.
+        vec2 pictureUV (vec2 d)
+        {
+            if (gMediaWrap > 1.5)      d = fract (d + 0.5) - 0.5;
+            else if (gMediaWrap > 0.5) d = 0.5 - abs (mod (d + 0.5, 2.0) - 1.0);
+            else                       d = clamp (d, -0.5, 0.5);
 
             for (int i = 0; i < 3; ++i)
                 if (float (i) < uMediaTurns - 0.5)
                     d = vec2 (-d.y, d.x);
 
-            return vec2 (d.x + 0.5, 0.5 - d.y);
+            return mix (uMediaCrop.xy, uMediaCrop.zw, vec2 (d.x + 0.5, 0.5 - d.y));
         }
+
+        vec2 mediaUV (vec2 c)  { return pictureUV (mediaLocal (c, uMediaFit)); }
 
         vec3 sampleMedia (vec2 c, float split)
         {
@@ -611,20 +633,23 @@ namespace
             return col;
         }
 
-        uniform float uMediaTile;     // 1: repeat the picture past its edges (else transparent)
         float gMediaAlpha = 1.0;      // set by mediaColour: 0 outside the picture
 
         vec3 mediaColour (vec2 c)
         {
             c = shapeEffects (c);
 
-            // Outside the picture is see-through (the scene shows), unless it's tiled.
-            bool tiled = uMediaTile > 0.5;
+            // Past the picture's edges: mirrored or repeated copies, or see-through (the scene,
+            // or the blurred copy, shows there).
+            bool tileEffect = false;
             for (int i = 0; i < 6; ++i)
-                if (isType (uFxType[i], 6.0) && uFxAmount[i] > 0.001) tiled = true;   // the Tile effect
-            vec2 inside = mediaUV (c);
-            float border = min (min (inside.x, 1.0 - inside.x), min (inside.y, 1.0 - inside.y));
-            gMediaAlpha = tiled ? 1.0 : smoothstep (-0.0015, 0.0015, border);
+                if (isType (uFxType[i], 6.0) && uFxAmount[i] > 0.001) tileEffect = true;
+            gMediaWrap = abs (uMediaEdges - 2.0) < 0.5 ? 2.0
+                       : (abs (uMediaEdges - 1.0) < 0.5 || tileEffect) ? 1.0 : 0.0;
+
+            vec2 d = mediaLocal (c, uMediaFit);
+            float border = 0.5 - max (abs (d.x), abs (d.y));
+            gMediaAlpha = gMediaWrap > 0.5 ? 1.0 : smoothstep (-0.0015, 0.0015, border);
 
             // Lens effects need extra texture reads, so they're summed up front.
             float split = 0.0, edge = 0.0, zoomBlur = 0.0, bloom = 0.0;
@@ -771,6 +796,22 @@ namespace
 
             vec3 col = mediaColour (c);
             float alpha = gMediaAlpha;
+
+            // Blurred Copy: behind the picture, the same picture filling the screen, softened
+            // and dimmed, the way TV shows vertical phone video.
+            if (uMediaEdges > 2.5 && alpha < 0.999)
+            {
+                vec2 behind = mediaLocal (c, 0.0) * 0.9;
+                vec3 blur = vec3 (0.0);
+                for (int k = 0; k < 16; ++k)
+                {
+                    float angle = float (k) * 2.39996;   // golden-angle spiral
+                    float radius = 0.07 * sqrt ((float (k) + 0.5) / 16.0);
+                    blur += texture2D (uMedia, pictureUV (behind + radius * vec2 (cos (angle), sin (angle)))).rgb;
+                }
+                col = mix (blur / 16.0 * 0.55, col, alpha);
+                alpha = 1.0;
+            }
 
             float lum = dot (col, vec3 (0.299, 0.587, 0.114));
             col = max (mix (vec3 (lum), col, uMediaSaturation * 2.0), 0.0);
@@ -1706,6 +1747,8 @@ void VisualizerComponent::updateMediaTexture()
         mediaHeight = frame.height;
         mediaFileTurns = frame.quarterTurns;
         glBindTexture (GL_TEXTURE_2D, 0);
+
+        updateBarDetection (frame, media.getLoadCount());
     });
 }
 
@@ -1980,9 +2023,14 @@ void VisualizerComponent::renderOpenGL()
     const auto showMedia = hasFrame && mediaMode != mediaOff && mediaShader != nullptr && compositeShader != nullptr;
     const auto showScene = ! showMedia || mediaMode == mediaOverScene;
 
-    // The model's buffer is exactly the view's size; pictures keep their own proportions.
+    // The model's buffer is exactly the view's size; pictures keep their own proportions,
+    // less any black bars baked into the file (when Auto-Crop is on).
     const auto pictureWidth  = showModel ? (float) width  : (float) mediaWidth;
     const auto pictureHeight = showModel ? (float) height : (float) mediaHeight;
+    const auto autoCrop = processor.state.getRawParameterValue (Params::mediaAutoCrop)->load() > 0.5f;
+    const auto crop = (showModel || ! autoCrop) ? juce::Rectangle<float> (0.0f, 0.0f, 1.0f, 1.0f) : mediaContent;
+    const auto croppedWidth  = pictureWidth  * crop.getWidth();
+    const auto croppedHeight = juce::jmax (1.0f, pictureHeight * crop.getHeight());
 
     const auto layers = processor.getEffectLayers();
     std::array<GLfloat, Params::numEffectLayers> layerTypes, layerAmounts;
@@ -2061,8 +2109,10 @@ void VisualizerComponent::renderOpenGL()
         mediaShader->setUniform ("uPrev",            0);
         mediaShader->setUniform ("uMedia",           1);
         mediaShader->setUniform ("uMediaTurns",      (GLfloat) turns);
-        mediaShader->setUniform ("uMediaAspect",     turns % 2 == 0 ? pictureWidth / pictureHeight : pictureHeight / pictureWidth);
-        mediaShader->setUniform ("uMediaTile",       processor.state.getRawParameterValue (Params::mediaTile)->load());
+        mediaShader->setUniform ("uMediaAspect",     turns % 2 == 0 ? croppedWidth / croppedHeight : croppedHeight / croppedWidth);
+        mediaShader->setUniform ("uMediaFit",        processor.state.getRawParameterValue (Params::mediaFit)->load());
+        mediaShader->setUniform ("uMediaEdges",      processor.state.getRawParameterValue (Params::mediaEdges)->load());
+        mediaShader->setUniform ("uMediaCrop",       crop.getX(), crop.getY(), crop.getRight(), crop.getBottom());
         mediaShader->setUniform ("uMediaZoom",       v[mediaZoom]);
         mediaShader->setUniform ("uMediaAngle",      mediaAngle);
         mediaShader->setUniform ("uMediaOffset",     v[mediaX] - 0.5f, v[mediaY] - 0.5f);
@@ -2213,6 +2263,76 @@ void VisualizerComponent::captureFrame (int width, int height)
     }
 
     glBindBuffer (GL_PIXEL_PACK_BUFFER, 0);
+}
+
+//==============================================================================
+namespace
+{
+    // The picture inside any black bars baked into a frame (a vertical phone video in a
+    // landscape frame, say), in pixels. Empty for a frame that's dark all over.
+    juce::Rectangle<int> findContent (const MediaFrame& frame)
+    {
+        const auto w = frame.width, h = frame.height;
+        const auto* pixels = frame.pixels.data();
+        constexpr int samples = 40;
+
+        auto bright = [=] (int x, int y)
+        {
+            const auto* p = pixels + ((size_t) y * (size_t) w + (size_t) x) * 4;   // B, G, R, A
+            return p[0] * 11 + p[1] * 59 + p[2] * 30 > 2800;   // brighter than about 28 of 255
+        };
+        auto column = [&] (int x) { for (int i = 0; i < samples; ++i) if (bright (x, (2 * i + 1) * h / (2 * samples))) return true; return false; };
+        auto row    = [&] (int y) { for (int i = 0; i < samples; ++i) if (bright ((2 * i + 1) * w / (2 * samples), y)) return true; return false; };
+
+        int left = 0, right = w - 1, top = 0, bottom = h - 1;
+        while (left < w / 2 && ! column (left))     ++left;
+        if (left >= w / 2)
+            return {};
+        while (right > w / 2 && ! column (right))   --right;
+        while (top < h / 2 && ! row (top))          ++top;
+        while (bottom > h / 2 && ! row (bottom))    --bottom;
+
+        return { left, top, right - left + 1, bottom - top + 1 };
+    }
+}
+
+// Black bars are found on a sample of frames. The picture area only ever grows while the same
+// file plays, so a dark scene can't make it crop into the picture itself.
+void VisualizerComponent::updateBarDetection (const MediaFrame& frame, juce::uint32 loadCount)
+{
+    if (loadCount != barsLoadCount || frame.width != barsFrameSize.x || frame.height != barsFrameSize.y)
+    {
+        barsLoadCount = loadCount;
+        barsFrameSize = { frame.width, frame.height };
+        contentPixels = {};
+        mediaContent = { 0.0f, 0.0f, 1.0f, 1.0f };
+        framesUntilBarCheck = 0;
+    }
+
+    if (--framesUntilBarCheck > 0)
+        return;
+
+    framesUntilBarCheck = 8;   // every eighth frame is plenty: the bars don't move
+    const auto found = findContent (frame);
+    if (found.isEmpty())
+        return;
+
+    contentPixels = contentPixels.isEmpty() ? found : contentPixels.getUnion (found);
+
+    // Only crop real bars (at least 2% of the frame), and leave a pixel's margin so the
+    // bars' edge doesn't bleed in.
+    const auto w = (float) frame.width, h = (float) frame.height;
+    auto area = contentPixels.toFloat();
+    if (area.getX() < w * 0.02f)                    area.setLeft (0.0f);
+    if (w - area.getRight() < w * 0.02f)            area.setRight (w);
+    if (area.getY() < h * 0.02f)                    area.setTop (0.0f);
+    if (h - area.getBottom() < h * 0.02f)           area.setBottom (h);
+    if (area.getWidth() < w * 0.2f || area.getHeight() < h * 0.2f)
+        return;   // too small to be a picture: probably a dark frame with a small bright spot
+
+    area = area.reduced (area.getX() > 0.0f || area.getRight() < w ? 1.0f : 0.0f,
+                         area.getY() > 0.0f || area.getBottom() < h ? 1.0f : 0.0f);
+    mediaContent = { area.getX() / w, area.getY() / h, area.getWidth() / w, area.getHeight() / h };
 }
 
 //==============================================================================

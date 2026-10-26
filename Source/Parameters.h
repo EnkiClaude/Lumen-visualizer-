@@ -142,8 +142,16 @@ namespace Params
 
     // The media has its own channel: its own zoom, spin, position, warp, trails and colour
     // (the Media* visual settings above), and is then blended over the scene.
-    inline const juce::String mediaBlend { "mediaBlend" }, mediaTile { "mediaTile" };
+    inline const juce::String mediaBlend { "mediaBlend" };
+    inline const juce::String mediaTile { "mediaTile" };   // no longer used (replaced by mediaEdges); kept so old projects load
     inline const juce::StringArray mediaBlendNames { "Screen", "Add", "Normal", "Multiply", "Difference", "Lighten" };
+
+    // How the picture fits the screen, what fills the space around it, and whether black bars
+    // baked into the file (vertical video in a landscape frame) are trimmed off.
+    inline const juce::String mediaFit { "mediaFit" }, mediaEdges { "mediaEdges" }, mediaAutoCrop { "mediaAutoCrop" };
+    inline const juce::StringArray mediaFitNames { "Fill", "Fit", "Stretch" };
+    inline const juce::StringArray mediaEdgeNames { "Scene", "Mirror", "Repeat", "Blurred Copy" };
+    enum MediaEdges { edgesScene, edgesMirror, edgesRepeat, edgesBlurred };
     inline const juce::StringArray mediaModeNames   { "Off", "Media", "Media + Scene" };
     inline const juce::StringArray mediaRotateNames { "None", "90 CW", "180", "90 CCW" };
 
@@ -268,6 +276,9 @@ namespace Params
         media->addChild (std::make_unique<juce::AudioParameterChoice> (juce::ParameterID { mediaMode, 1 }, "Media Mode", mediaModeNames, 0));
         media->addChild (std::make_unique<juce::AudioParameterChoice> (juce::ParameterID { mediaBlend, 1 }, "Media Blend", mediaBlendNames, 0));
         media->addChild (std::make_unique<juce::AudioParameterBool> (juce::ParameterID { mediaTile, 1 }, "Media Tile", false));
+        media->addChild (std::make_unique<juce::AudioParameterChoice> (juce::ParameterID { mediaFit, 1 }, "Media Scaling", mediaFitNames, 0));
+        media->addChild (std::make_unique<juce::AudioParameterChoice> (juce::ParameterID { mediaEdges, 1 }, "Media Edges", mediaEdgeNames, 0));
+        media->addChild (std::make_unique<juce::AudioParameterBool> (juce::ParameterID { mediaAutoCrop, 1 }, "Media Auto-Crop Bars", true));
         media->addChild (std::make_unique<juce::AudioParameterChoice> (juce::ParameterID { mediaRotate, 1 }, "Media Rotate", mediaRotateNames, 0));
         media->addChild (std::make_unique<juce::AudioParameterChoice> (juce::ParameterID { modelStyle, 1 }, "Model Style", modelStyleNames, 0));
 
