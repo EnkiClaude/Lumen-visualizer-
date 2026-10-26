@@ -15,7 +15,7 @@ const native = Object.fromEntries(
    "presetLoad", "presetStep", "presetSave", "presetDelete", "presetRefresh", "presetReveal",
    "clipAdd", "clipAddCurrent", "clipPlay", "clipStep", "clipRemove", "clipMove", "clipClear",
    "setSyphon", "cueSetEnabled", "cueSetTarget", "recordToggle", "recordSettings", "recordReveal", "setRenderScale",
-   "previewToggle", "logoChoose", "logoClear", "overlaySetText", "routeAdd"]
+   "previewToggle", "logoChoose", "logoClear", "overlaySetText", "routeAdd", "mediaRecenter"]
     .map((name) => [name, Juce.getNativeFunction(name)]));
 
 // Shorter labels than the host-facing parameter names, where those are long.
@@ -415,6 +415,7 @@ function buildMedia() {
   bindSelect($("#media-blend"), "mediaBlend");
   bindSegmented($("#media-fit"), "mediaFit");
   bindSelect($("#media-edges"), "mediaEdges");
+  $("#media-recenter").onclick = () => native.mediaRecenter();
 
   // Settings centred on "as is" (the middle) show as bipolar sliders.
   const centred = new Set(["mediaZoom", "mediaSpin", "mediaX", "mediaY", "mediaBrightness", "mediaSaturation"]);

@@ -169,7 +169,8 @@ its own, on the Media tab:
 | **Blend over scene** | How the media sits on the scene in *Media + Scene* mode: Screen (the default; dark parts let the scene through), Add, Normal (covers it), Multiply, Difference or Lighten. |
 | **Opacity** | How strongly it's blended. |
 | **Zoom** | The middle fills the screen; left zooms out (to a quarter), right zooms in (to four times). |
-| **Spin** | The middle is still; right turns clockwise, left anticlockwise, faster further out. |
+| **Spin** | The middle is still (with a little leeway, so it can't creep); right turns clockwise, left anticlockwise, faster further out. Bringing it back to the middle stops the picture where it is. |
+| **Recenter Picture** | Puts the picture back upright, centred and unzoomed (resets Zoom, Spin, Position and Warp). Also `/lumen/media/recenter` over OSC. |
 | **Position X / Y** | Moves the picture around the screen. |
 | **Warp, Trails** | The media's own wobble and smear, separate from the scene's. |
 | **Brightness, Saturation** | The middle leaves the picture as it is. |

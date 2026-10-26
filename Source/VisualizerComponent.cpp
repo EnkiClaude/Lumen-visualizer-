@@ -1929,8 +1929,17 @@ void VisualizerComponent::renderOpenGL()
     auto& analyzer = processor.analyzer;
 
     time     += dt * (0.1f + v[speed] * 2.5f);
-    angle    += dt * (v[rotation] - 0.5f) * 4.0f;   // 0.5 = still, below = counter-clockwise
-    mediaAngle += dt * (v[mediaSpin] - 0.5f) * 4.0f;   // the media's own spin
+    // Spin speeds: 0.5 = still, below = anticlockwise. Close to the middle counts as still,
+    // so a slider left a hair off centre doesn't slowly turn the picture.
+    auto spinSpeed = [] (float control) { return std::abs (control - 0.5f) < 0.02f ? 0.0f : (control - 0.5f) * 4.0f; };
+    angle      += dt * spinSpeed (v[rotation]);
+    mediaAngle += dt * spinSpeed (v[mediaSpin]);   // the media's own spin
+
+    if (const auto recenter = processor.mediaRecenterCount.load(); recenter != shownRecenterCount)
+    {
+        shownRecenterCount = recenter;
+        mediaAngle = 0.0f;   // Recenter: upright again
+    }
     hueDrift += dt * v[colourCycle] * v[colourCycle] * 0.5f;
     hueDrift -= std::floor (hueDrift);
     updateTransitions (dt);

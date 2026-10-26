@@ -122,6 +122,11 @@ public:
     void randomiseChoice (const juce::String& paramID);
     void randomiseLook();   // MilkDrop-style "random preset": scene, palette and shape controls
 
+    // Message thread: puts the media back upright, centred and unzoomed (its angle from Spin
+    // lives in each view; they reset when this count changes).
+    void recenterMedia();
+    std::atomic<int> mediaRecenterCount { 0 };
+
 private:
     void timerCallback() override;
     void handleAsyncUpdate() override;

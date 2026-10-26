@@ -146,6 +146,7 @@ private:
     // Render-thread state
     double lastFrameTime = 0.0;
     float time = 0.0f, angle = 0.0f, hueDrift = 0.0f, mediaAngle = 0.0f;
+    int shownRecenterCount = 0;
     int sceneFrom = -1, sceneTo = -1, paletteTo = -1;
     float sceneMix = 1.0f, paletteMix = 1.0f;
     std::array<juce::Vector3D<float>, 6> paletteFromStops, paletteShown;

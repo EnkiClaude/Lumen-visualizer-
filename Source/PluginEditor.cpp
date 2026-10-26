@@ -149,6 +149,7 @@ juce::WebBrowserComponent::Options LumenEditor::createWebOptions()
     add ("learnClearAll", [this] (auto&)   { processor.midiLearn.clearAll(); return juce::var(); });
     add ("chooseMedia",   [this] (auto&)   { chooseMediaFile(); return juce::var(); });
     add ("clearMedia",    [this] (auto&)   { processor.clearMedia(); return juce::var(); });
+    add ("mediaRecenter", [this] (auto&)   { processor.recenterMedia(); return juce::var(); });
 
     // Presets
     add ("presetLoad",    [this] (auto& a) { processor.presets.load (a[0].toString()); return juce::var(); });

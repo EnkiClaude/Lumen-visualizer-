@@ -392,6 +392,7 @@ void LumenProcessor::handleOscCommand (const juce::String& command, const juce::
 
     if      (command == "media/load" && hasString)  loadMedia (juce::File (message[0].getString()));
     else if (command == "media/clear")              clearMedia();
+    else if (command == "media/recenter")           recenterMedia();
     else if (command == "clip/load")                playClip (number - 1);   // clips are numbered from 1
     else if (command == "clip/next")                stepClip (1);
     else if (command == "clip/prev")                stepClip (-1);
@@ -414,6 +415,15 @@ void LumenProcessor::handleOscCommand (const juce::String& command, const juce::
     else if (command == "record/start")             recorder.start();
     else if (command == "record/stop")              recorder.stop();
     else if (command == "record/toggle")            recorder.isRecording() ? recorder.stop() : (void) recorder.start();
+}
+
+void LumenProcessor::recenterMedia()
+{
+    using namespace Params;
+    for (auto visual : { mediaZoom, mediaSpin, mediaX, mediaY, mediaWarp })
+        setNormalised (visualIds[visual], visualDefaults[visual]);
+
+    ++mediaRecenterCount;
 }
 
 void LumenProcessor::clearMedia()
