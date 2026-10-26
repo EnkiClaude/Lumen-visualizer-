@@ -20,12 +20,16 @@ class VisualizerComponent : public juce::Component,
                             private juce::Timer
 {
 public:
-    explicit VisualizerComponent (LumenProcessor&);
+    // A stage view (the pop-out window) shows only the visuals: no names, messages, hints
+    // or recording badge, and the mouse pointer hides when it stops moving. It also takes
+    // over Syphon and recording from the editor's view while it's open.
+    VisualizerComponent (LumenProcessor&, bool stageView = false);
     ~VisualizerComponent() override;
 
     void paint (juce::Graphics&) override;
     void resized() override;
     void mouseDown (const juce::MouseEvent&) override;
+    void mouseMove (const juce::MouseEvent&) override;
     void mouseDoubleClick (const juce::MouseEvent&) override;
     bool keyPressed (const juce::KeyPress&) override;
 
@@ -37,9 +41,7 @@ public:
 
     std::function<void()> onDoubleClick;
     std::function<void()> onToggleFullScreen;
-
-    // Pop-out windows take over Syphon and recording from the editor's view while open.
-    void setPreferredOutput (bool shouldBePreferred) { preferredOutput = shouldBePreferred; }
+    std::function<void()> onExitFullScreen;   // Esc
 
 private:
     void newOpenGLContextCreated() override;
@@ -95,7 +97,13 @@ private:
     SyphonOutput syphon;
     Target outputTarget;
     int outputWidth = 0, outputHeight = 0;
-    bool preferredOutput = false;
+    const bool stageView;
+    double lastMouseMove = 0.0;
+    bool cursorHidden = false;
+
+    // Frame rate readout (render thread)
+    int framesCounted = 0;
+    double fpsWindowStart = 0.0;
 
     // Recording reads frames back through a ring of pixel buffers, so the GPU never has
     // to stop and wait: each frame is collected two frames after it was asked for.

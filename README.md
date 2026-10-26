@@ -89,8 +89,8 @@ around the direction of travel, for a kaleidoscope with real depth (try it on Fr
 Set Kaleido to 0 for the plain 3D view. The built-in presets Orb Flight, Liquid Chrome,
 Outrun, Gyroid Dive, Menger Kaleido and Bass City show each one off.
 
-3D scenes are much heavier on the graphics chip than the flat ones. If the frame rate drops
-on an older Mac, make the window smaller or lower Complexity.
+3D scenes are much heavier on the graphics chip than the flat ones. If the frame rate drops,
+lower the [render resolution](#stage-window-and-render-resolution) or Complexity.
 
 **Keyboard shortcuts:** these work in the sidebar, the visuals and the pop-out window; in a DAW, the host may keep some keys for itself.
 
@@ -265,9 +265,22 @@ Open the app. Under **Options → Audio/MIDI Settings**, pick the built-in micro
 the input. macOS will ask for microphone permission the first time. The app never plays
 the mic back to the speakers, so it can't feed back.
 
-### Visuals
-Double-click the visuals, or click the pop-out button (top right of the sidebar), to open them in their own window.
-Double-click that window to go full screen, for example on a projector or second display.
+### Stage window and render resolution
+Double-click the visuals, click the pop-out button (top right of the sidebar), or use
+**Open Stage Window** on the **Output** tab to open the **stage window**: the visuals and
+nothing else, for a projector, LED wall or second screen.
+
+- No scene names, messages, drop hints or recording badge are ever drawn on it, and the mouse pointer hides after two seconds without moving.
+- Drag it to the other screen, then double-click it or press **F** for full screen. **Esc** leaves full screen.
+- The keyboard shortcuts (next scene, palette, random) work in it.
+- While it's open, Syphon and recordings come from the stage window.
+
+**Render resolution** (Output tab → Display) sets how many pixels Lumen draws, compared
+with the window's own: 25%, 50%, 75%, 100%, 150% or 200%. The picture is then scaled to fit
+the window. Lower it if the visuals stutter (the 3D scenes are the heaviest, especially full
+screen on a big display); raise it above 100% for smoother edges on a fast Mac. The readout
+below it shows the size being drawn and the frame rate. A recording at 720p, 1080p or 4K
+always renders at exactly that size; Syphon sends the size being drawn.
 
 ## Roadmap ideas
 - User scenes loaded from `.frag` files at runtime

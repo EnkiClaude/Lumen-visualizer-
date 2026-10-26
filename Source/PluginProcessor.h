@@ -86,6 +86,17 @@ public:
     std::atomic<const void*> outputOwner { nullptr };
     std::atomic<bool> outputOwnerIsPreferred { false };
 
+    // Render resolution, relative to the window's pixels: lower is faster, higher is sharper.
+    static inline const juce::StringArray renderScaleNames { "25%", "50%", "75%", "100%", "150%", "200%" };
+    static constexpr float renderScales[] { 0.25f, 0.5f, 0.75f, 1.0f, 1.5f, 2.0f };
+    static constexpr int defaultRenderScale = 3;
+    std::atomic<int> renderScaleIndex { defaultRenderScale };
+    float getRenderScale() const noexcept { return renderScales[juce::jlimit (0, renderScaleNames.size() - 1, renderScaleIndex.load())]; }
+
+    // What the sending/recording view last rendered, for the sidebar's readout.
+    std::atomic<int> renderWidth { 0 }, renderHeight { 0 };
+    std::atomic<float> renderFps { 0.0f };
+
     static constexpr int defaultOscPort = 9000;
     void setOscPort (int port);
 

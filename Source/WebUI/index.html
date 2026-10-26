@@ -16,7 +16,7 @@
     <div class="toolbar">
       <button id="record-button" class="tool" title="Record the visuals to a movie"></button>
       <button id="learn-button" class="tool" title="MIDI Learn"></button>
-      <button id="popout-button" class="tool" title="Open the visuals in their own window"></button>
+      <button id="popout-button" class="tool" title="Open the stage window: the visuals only, for a projector or second screen"></button>
     </div>
   </header>
 
@@ -217,6 +217,20 @@
 
     <!-- Output: recording, Syphon and OSC cues -->
     <section class="page" data-page="output">
+      <h2><i class="dot-accent amber"></i>Display</h2>
+      <div class="card">
+        <div class="row">
+          <span class="row-label">Render resolution</span>
+          <select id="render-scale"></select>
+        </div>
+        <div class="row">
+          <span class="row-label">Rendering</span>
+          <span class="status"><span id="render-status"></span></span>
+        </div>
+        <button class="push wide" id="stage-button"></button>
+      </div>
+      <p class="note">Lower the resolution if the visuals stutter (the 3D scenes are the heaviest); raise it above 100% for extra-sharp edges on a fast Mac. The stage window shows only the visuals, for a projector or second screen: drag it there, then double-click it or press F for full screen, and Esc to leave. The pointer hides when it stops moving.</p>
+
       <h2><i class="dot-accent red"></i>Record</h2>
       <div class="card" id="record-card">
         <button class="record-big" id="record-big"><span class="rec-dot"></span><span id="record-label">Record</span></button>

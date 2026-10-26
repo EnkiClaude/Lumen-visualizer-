@@ -951,7 +951,8 @@ namespace
 }
 
 //==============================================================================
-VisualizerComponent::VisualizerComponent (LumenProcessor& p) : processor (p)
+VisualizerComponent::VisualizerComponent (LumenProcessor& p, bool isStageView)
+    : processor (p), stageView (isStageView)
 {
     setOpaque (false);   // paint() only draws an overlay; OpenGL fills the background
     setWantsKeyboardFocus (true);
@@ -959,8 +960,10 @@ VisualizerComponent::VisualizerComponent (LumenProcessor& p) : processor (p)
     context.setOpenGLVersionRequired (juce::OpenGLContext::openGL3_2);
     context.setRenderer (this);
     context.setContinuousRepainting (true);
-    context.setComponentPaintingEnabled (true);   // for the name overlay drawn in paint()
+    context.setComponentPaintingEnabled (! stageView);   // overlays from paint(); never on stage
     context.attachTo (*this);
+
+    lastMouseMove = juce::Time::getMillisecondCounterHiRes();
 
     startTimerHz (15);
 }
@@ -977,9 +980,21 @@ void VisualizerComponent::resized()
     logicalHeight.store (getHeight());
 }
 
-void VisualizerComponent::mouseDown (const juce::MouseEvent&)
+void VisualizerComponent::mouseDown (const juce::MouseEvent& e)
 {
     grabKeyboardFocus();
+    mouseMove (e);
+}
+
+void VisualizerComponent::mouseMove (const juce::MouseEvent&)
+{
+    lastMouseMove = juce::Time::getMillisecondCounterHiRes();
+
+    if (cursorHidden)
+    {
+        cursorHidden = false;
+        setMouseCursor (juce::MouseCursor::NormalCursor);
+    }
 }
 
 void VisualizerComponent::mouseDoubleClick (const juce::MouseEvent&)
@@ -1001,6 +1016,7 @@ bool VisualizerComponent::keyPressed (const juce::KeyPress& key)
     else if (code == juce::KeyPress::downKey)                                  processor.stepChoice (Params::palette, -1);
     else if (ch == 'r')                                                        processor.randomiseLook();
     else if (ch == 'f' && onToggleFullScreen != nullptr)                       onToggleFullScreen();
+    else if (code == juce::KeyPress::escapeKey && onExitFullScreen != nullptr) onExitFullScreen();
     else return false;
 
     return true;
@@ -1096,6 +1112,17 @@ void VisualizerComponent::showMessage (const juce::String& text)
 //==============================================================================
 void VisualizerComponent::timerCallback()
 {
+    // On stage, the pointer disappears once it's been still for two seconds.
+    if (stageView)
+    {
+        if (! cursorHidden && juce::Time::getMillisecondCounterHiRes() - lastMouseMove > 2000.0)
+        {
+            cursorHidden = true;
+            setMouseCursor (juce::MouseCursor::NoCursor);
+        }
+        return;   // nothing else is drawn over a stage view
+    }
+
     const auto scene   = (int) processor.state.getRawParameterValue (Params::scene)->load();
     const auto palette = (int) processor.state.getRawParameterValue (Params::palette)->load();
 
@@ -1599,14 +1626,33 @@ void VisualizerComponent::renderOpenGL()
     if (! ownsOutput)
         syphon.stop();
 
-    const auto recordSize = ownsOutput ? processor.recorder.getFrameSize ({ viewWidth, viewHeight })
+    // Render Resolution: draw at a fraction (or multiple) of the window's pixels, then scale
+    // to fit. A fixed-size recording overrides it.
+    const auto renderScale  = processor.getRenderScale();
+    const auto scaledWidth  = juce::jlimit (16, 8192, juce::roundToInt (viewWidth  * renderScale));
+    const auto scaledHeight = juce::jlimit (16, 8192, juce::roundToInt (viewHeight * renderScale));
+
+    const auto recordSize = ownsOutput ? processor.recorder.getFrameSize ({ scaledWidth, scaledHeight })
                                        : std::optional<juce::Point<int>>();
     const auto recording = recordSize.has_value();
     if (! recording)
         releaseReadback();
 
-    const auto width  = recording ? recordSize->x : viewWidth;
-    const auto height = recording ? recordSize->y : viewHeight;
+    const auto width  = recording ? recordSize->x : scaledWidth;
+    const auto height = recording ? recordSize->y : scaledHeight;
+
+    if (ownsOutput)
+    {
+        ++framesCounted;
+        if (now - fpsWindowStart >= 500.0)
+        {
+            processor.renderFps.store ((float) (framesCounted * 1000.0 / (now - fpsWindowStart)));
+            processor.renderWidth.store (width);
+            processor.renderHeight.store (height);
+            framesCounted = 0;
+            fpsWindowStart = now;
+        }
+    }
 
     GLint screenFramebuffer = 0;
     glGetIntegerv (GL_FRAMEBUFFER_BINDING, &screenFramebuffer);
@@ -1696,7 +1742,7 @@ void VisualizerComponent::renderOpenGL()
     if (ownsOutput)
         processor.syphonHasClients.store (sending);
 
-    const auto offscreen = sending || recording;
+    const auto offscreen = sending || recording || width != viewWidth || height != viewHeight;
     if (offscreen)
         ensureOutputTarget (width, height);
 
@@ -1754,11 +1800,11 @@ bool VisualizerComponent::claimOutput()
     if (owner == self)
         return true;
 
-    if (owner == nullptr || (preferredOutput && ! processor.outputOwnerIsPreferred.load()))
+    if (owner == nullptr || (stageView && ! processor.outputOwnerIsPreferred.load()))
     {
         if (processor.outputOwner.compare_exchange_strong (owner, self))
         {
-            processor.outputOwnerIsPreferred.store (preferredOutput);
+            processor.outputOwnerIsPreferred.store (stageView);
             return true;
         }
     }

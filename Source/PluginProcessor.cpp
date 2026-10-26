@@ -488,6 +488,7 @@ void LumenProcessor::getStateInformation (juce::MemoryBlock& destData)
     tree.setProperty ("syphon", syphonEnabled.load(), nullptr);
     tree.setProperty ("clipIndex", currentClip, nullptr);
 
+    tree.setProperty ("renderScale", renderScaleIndex.load(), nullptr);
     tree.setProperty ("cueOut", cues.isEnabled(), nullptr);
     tree.setProperty ("cueHost", cues.getHost(), nullptr);
     tree.setProperty ("cuePort", cues.getPort(), nullptr);
@@ -518,6 +519,7 @@ void LumenProcessor::setStateInformation (const void* data, int sizeInBytes)
     state.replaceState (tree);
 
     syphonEnabled.store ((bool) tree.getProperty ("syphon", true));
+    renderScaleIndex.store (juce::jlimit (0, renderScaleNames.size() - 1, (int) tree.getProperty ("renderScale", defaultRenderScale)));
 
     cues.setTarget (tree.getProperty ("cueHost", "127.0.0.1").toString(), (int) tree.getProperty ("cuePort", CueSender::defaultPort));
     cues.setEnabled ((bool) tree.getProperty ("cueOut", false));

@@ -14,7 +14,7 @@ const native = Object.fromEntries(
    "learnCancel", "learnClear", "learnClearAll", "requestState", "chooseMedia", "clearMedia",
    "presetLoad", "presetStep", "presetSave", "presetDelete", "presetRefresh", "presetReveal",
    "clipAdd", "clipAddCurrent", "clipPlay", "clipStep", "clipRemove", "clipMove", "clipClear",
-   "setSyphon", "cueSetEnabled", "cueSetTarget", "recordToggle", "recordSettings", "recordReveal"]
+   "setSyphon", "cueSetEnabled", "cueSetTarget", "recordToggle", "recordSettings", "recordReveal", "setRenderScale"]
     .map((name) => [name, Juce.getNativeFunction(name)]));
 
 // Shorter labels than the host-facing parameter names, where those are long.
@@ -759,6 +759,22 @@ function applyRecordStatus(record) {
   $("#record-folder").textContent = record.folder;
 }
 
+function buildDisplay() {
+  const select = $("#render-scale");
+  select.replaceChildren(...info.renderScales.map((name, i) => new Option(name, i)));
+  select.addEventListener("change", () => native.setRenderScale(Number(select.value)).then(applyStatus));
+  $("#stage-button").onclick = () => native.togglePopOut();
+}
+
+function applyRenderStatus(render, popOut) {
+  const select = $("#render-scale");
+  if (document.activeElement !== select) select.value = String(render.scale);
+  $("#render-status").textContent = render.width > 0
+    ? `${render.width} \u00d7 ${render.height}, ${render.fps} fps${popOut ? " (stage window)" : ""}`
+    : "Visuals not on screen";
+  $("#stage-button").innerHTML = `${icons.popout}<span>${popOut ? "Close Stage Window" : "Open Stage Window"}</span>`;
+}
+
 function buildCues() {
   const toggle = $("#cue-switch");
   toggle.onclick = () => {
@@ -834,6 +850,7 @@ function applyStatus(status) {
   if (status.syphon) applySyphonStatus(status.syphon);
   if (status.record) applyRecordStatus(status.record);
   if (status.cues) applyCueStatus(status.cues);
+  if (status.render) applyRenderStatus(status.render, status.popOut);
 }
 
 function buildOscAddresses() {
@@ -1014,6 +1031,7 @@ function init() {
   buildLibrary();
   buildSyphon();
   buildRecording();
+  buildDisplay();
   buildCues();
   buildMeters();
   buildOscAddresses();

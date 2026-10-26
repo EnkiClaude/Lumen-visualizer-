@@ -37,9 +37,10 @@ public:
     {
         setUsingNativeTitleBar (true);
 
-        auto* view = new VisualizerComponent (p);
-        view->setPreferredOutput (true);
+        // A clean stage view: just the visuals, for a projector or second screen.
+        auto* view = new VisualizerComponent (p, true);
         view->onDoubleClick = view->onToggleFullScreen = [this] { setFullScreen (! isFullScreen()); };
+        view->onExitFullScreen = [this] { if (isFullScreen()) setFullScreen (false); };
         setContentOwned (view, false);
 
         setResizable (true, false);
@@ -174,6 +175,11 @@ juce::WebBrowserComponent::Options LumenEditor::createWebOptions()
     add ("clipClear",      [this] (auto&)   { processor.clearClips(); return juce::var(); });
 
     add ("setSyphon",      [this] (auto& a) { processor.syphonEnabled.store ((bool) a[0]); return juce::var(); });
+    add ("setRenderScale", [this] (auto& a)
+    {
+        processor.renderScaleIndex.store (juce::jlimit (0, LumenProcessor::renderScaleNames.size() - 1, (int) a[0]));
+        return statusState();
+    });
 
     // OSC cue output
     add ("cueSetEnabled",  [this] (auto& a) { processor.cues.setEnabled ((bool) a[0]); return statusState(); });
@@ -262,6 +268,10 @@ juce::var LumenEditor::describeForPage() const
     for (auto& name : VideoRecorder::codecNames) recordCodecs.add (name);
     for (auto* name : CueSender::cueNames)       cueNames.add (juce::String (name));
     result->setProperty ("recordSizes", recordSizes);
+
+    juce::Array<juce::var> renderScales;
+    for (auto& name : LumenProcessor::renderScaleNames) renderScales.add (name);
+    result->setProperty ("renderScales", renderScales);
     result->setProperty ("recordCodecs", recordCodecs);
     result->setProperty ("cueNames", cueNames);
     result->setProperty ("version", JucePlugin_VersionString);
@@ -339,6 +349,14 @@ juce::var LumenEditor::statusState() const
     syphon->setProperty ("enabled", processor.syphonEnabled.load());
     syphon->setProperty ("clients", processor.syphonHasClients.load());
     state->setProperty ("syphon", juce::var (syphon));
+
+    // Rendering
+    auto* render = new juce::DynamicObject();
+    render->setProperty ("scale",  processor.renderScaleIndex.load());
+    render->setProperty ("width",  processor.renderWidth.load());
+    render->setProperty ("height", processor.renderHeight.load());
+    render->setProperty ("fps",    juce::roundToInt (processor.renderFps.load()));
+    state->setProperty ("render", juce::var (render));
 
     // OSC cue output
     auto* cues = new juce::DynamicObject();
