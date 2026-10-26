@@ -9,22 +9,38 @@ namespace Params
 {
     //==============================================================================
     // Visual parameters: the base values that modulation is added on top of.
+    // New settings go on the end (see destination numbering below).
     enum Visual { zoom, rotation, warp, kaleido, hue, saturation, brightness, flash, speed, complexity,
                   trails, echoZoom, echoTwist, colourCycle, wave, videoSpeed,
-                  modelSpin, modelSize, modelTilt, modelWobble, numVisuals };
+                  modelSpin, modelSize, modelTilt, modelWobble,
+                  particleGravity, particleFlow, particleViscosity, particleSize, particlePush,
+                  numVisuals };
 
     inline const juce::StringArray visualIds   { "zoom", "rotation", "warp", "kaleido", "hue",
                                                  "saturation", "brightness", "flash", "speed", "complexity",
                                                  "trails", "echoZoom", "echoTwist", "colourCycle", "wave", "videoSpeed",
-                                                 "modelSpin", "modelSize", "modelTilt", "modelWobble" };
+                                                 "modelSpin", "modelSize", "modelTilt", "modelWobble",
+                                                 "particleGravity", "particleFlow", "particleViscosity", "particleSize", "particlePush" };
     inline const juce::StringArray visualNames { "Zoom", "Rotation", "Warp", "Kaleido", "Hue",
                                                  "Saturation", "Brightness", "Flash", "Speed", "Complexity",
                                                  "Trails", "Echo Zoom", "Echo Twist", "Colour Cycle", "Wave", "Video Speed",
-                                                 "Model Spin", "Model Size", "Model Tilt", "Model Wobble" };
+                                                 "Model Spin", "Model Size", "Model Tilt", "Model Wobble",
+                                                 "Particle Gravity", "Particle Flow", "Particle Viscosity", "Particle Size", "Particle Push" };
     inline constexpr float visualDefaults[numVisuals] { 0.5f, 0.5f, 0.2f, 0.3f, 0.0f,
                                                         0.7f, 0.6f, 0.0f, 0.3f, 0.5f,
                                                         0.6f, 0.6f, 0.5f, 0.15f, 0.3f, 0.5f,
-                                                        0.62f, 0.5f, 0.6f, 0.2f };
+                                                        0.62f, 0.5f, 0.6f, 0.2f,
+                                                        0.7f, 0.4f, 0.45f, 0.35f, 0.5f };
+
+    // The visual settings that existed before effect layers became route destinations. Routes
+    // number their destinations: None, these, the six layer amounts, then later settings,
+    // so projects saved earlier keep pointing at the same things.
+    inline constexpr int numClassicVisuals = particleGravity;
+
+    // Particles: how many are simulated (the Particle Fluid scene).
+    inline const juce::String particleCount { "particleCount" };
+    inline const juce::StringArray particleCountNames { "16K", "65K", "262K", "1M" };
+    inline constexpr int particleTextureSizes[] { 128, 256, 512, 1024 };   // particles = size squared
 
     //==============================================================================
     // Scenes (the base pattern) and palettes (the colour scheme), MilkDrop-style.
@@ -35,7 +51,7 @@ namespace Params
     inline const juce::StringArray sceneNames { "Kaleido Rings", "Tunnel", "Plasma", "Starburst",
                                                 "Wave Ring", "Scope", "Julia",
                                                 "Orb Field", "Metaballs", "Synth Terrain", "Gyroid Cave",
-                                                "Fractal Sponge", "Equalizer City" };
+                                                "Fractal Sponge", "Equalizer City", "Particle Fluid" };
 
     // Auto-cycle: change scene and/or palette every N bars, with a crossfade.
     inline const juce::String cycleMode   { "cycleMode" };
@@ -163,14 +179,30 @@ namespace Params
     inline juce::String slotDestination (int slot) { return "mod" + juce::String (slot + 1) + "Dst"; }
     inline juce::String slotAmount (int slot)      { return "mod" + juce::String (slot + 1) + "Amt"; }
 
-    // Destinations: "None", the visual settings, then each effect layer's amount.
+    // Destinations: "None", the classic visual settings, each effect layer's amount, then the
+    // visual settings added since (so saved routes keep their targets).
     inline juce::StringArray destinationNames()
     {
         juce::StringArray names { "None" };
-        names.addArray (visualNames);
+        for (int v = 0; v < numClassicVisuals; ++v)
+            names.add (visualNames[v]);
         for (int l = 0; l < numEffectLayers; ++l)
             names.add ("Layer " + juce::String (l + 1) + " Amount");
+        for (int v = numClassicVisuals; v < numVisuals; ++v)
+            names.add (visualNames[v]);
         return names;
+    }
+
+    inline int destinationForVisual (int visual) { return visual < numClassicVisuals ? visual + 1 : visual + 1 + numEffectLayers; }
+    inline int destinationForLayer (int layer)   { return numClassicVisuals + 1 + layer; }
+
+    // The visual setting a destination index refers to, or -1 (None, or a layer).
+    inline int visualForDestination (int destination)
+    {
+        if (destination >= 1 && destination <= numClassicVisuals)
+            return destination - 1;
+        const auto later = destination - 1 - numEffectLayers;
+        return later >= numClassicVisuals && later < numVisuals ? later : -1;
     }
 
     // A starting patch so the plugin reacts out of the box.
@@ -210,6 +242,7 @@ namespace Params
 
         group->addChild (std::make_unique<juce::AudioParameterChoice> (juce::ParameterID { scene, 1 }, "Scene", sceneNames, 0));
         group->addChild (std::make_unique<juce::AudioParameterChoice> (juce::ParameterID { palette, 1 }, "Palette", Palettes::names(), 0));
+        group->addChild (std::make_unique<juce::AudioParameterChoice> (juce::ParameterID { particleCount, 1 }, "Particle Count", particleCountNames, 1));
         layout.add (std::move (group));
 
         auto cycle = std::make_unique<juce::AudioProcessorParameterGroup> ("cycle", "Auto Cycle", "|");

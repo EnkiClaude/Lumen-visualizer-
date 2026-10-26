@@ -2,6 +2,7 @@
 
 #include <juce_opengl/juce_opengl.h>
 #include "PluginProcessor.h"
+#include "ParticleSystem.h"
 #include "SyphonOutput.h"
 
 // GLSL renderer driven by the processor's modulated visual parameters.
@@ -72,6 +73,8 @@ private:
     juce::OpenGLContext context;
 
     std::unique_ptr<juce::OpenGLShaderProgram> sceneShader, presentShader, modelShader, overlayShader;
+
+    ParticleSystem particles;   // the Particle Fluid scene (render thread)
 
     // Logo and text overlays (render thread)
     juce::uint32 logoTexture = 0, textTexture = 0, logoTextureId = 0, textTextureId = 0;

@@ -46,6 +46,7 @@ MIDI CC (learned), OSC (UDP), DAW automation ───────────�
 | Image/video loading (AVFoundation and ImageIO on macOS) | `Source/MediaSource.*`, `Source/MediaDecoders_*` |
 | 3D model loading (OBJ/STL, glTF via [cgltf](https://github.com/jkuhlmann/cgltf), USD via ModelIO) | `Source/ModelLoader*`, `Source/ThirdParty/cgltf.h` |
 | Modulators: LFOs, step sequencer, envelope, macros | `Source/Modulators.*` |
+| Particle Fluid simulation (GPU) | `Source/ParticleSystem.*` |
 | Presets (factory and user) | `Source/PresetManager.*` |
 | Decoded-media cache for fast clip switching | `Source/MediaCache.*` |
 | Syphon video output | `Source/SyphonOutput*` |
@@ -66,7 +67,7 @@ relays, so they follow DAW automation, MIDI and OSC live.
 - To restyle the interface, edit `Source/WebUI/style.css`, or `index.html` and `app.js`, then rebuild. The files are embedded into the plugin, so nothing extra needs installing.
 
 ### Scenes, palettes and trails (MilkDrop-style)
-- **Scene**: the base pattern. Seven are flat, MilkDrop-style patterns: Kaleido Rings, Tunnel, Plasma, Starburst, Wave Ring, Scope (oscilloscope) and Julia (fractal). Six are real 3D worlds, lit and fogged, that the camera flies through (see below).
+- **Scene**: the base pattern. Seven are flat, MilkDrop-style patterns: Kaleido Rings, Tunnel, Plasma, Starburst, Wave Ring, Scope (oscilloscope) and Julia (fractal). Six are real 3D worlds, lit and fogged, that the camera flies through, and Particle Fluid is a live particle simulation (see below).
 - **Palette**: the colour scheme. Spectrum, Fire, Ocean, Neon, Toxic, Vapor, Sunset, Ice, Lava, Gold, Forest, Acid or Mono. Pick one from the swatches on the Visuals tab.
 - **Trails / Echo Zoom / Echo Twist**: each frame keeps a faded copy of the last one, slightly zoomed and rotated. This is the classic MilkDrop smear. Turn Trails to 0 to switch it off.
 - **Colour Cycle** slowly rotates through the palette; **Wave** draws the live waveform as a ring over any scene.
@@ -84,6 +85,23 @@ reflections and distance fog, all coloured by the current palette.
 | Gyroid Cave | Diving down a winding tunnel through an organic lattice, lit by a headlight | Bass thickens the walls and brightens the glowing veins |
 | Fractal Sponge | Racing down an endless Menger-sponge corridor | Bass pulses the light |
 | Equalizer City | Down a street between buildings with lit windows | Buildings rise with the bass (by the street), mids, then highs (further out); highs light more windows |
+
+**Particle Fluid.** A particle simulation running on the graphics chip: 16 thousand to a
+million particles that pull on each other, push apart where they crowd, and drift together
+like a liquid. Its controls appear on the Visuals tab while it's the scene:
+
+| Control | What it does |
+|---|---|
+| **Gravity** | How strongly the particles attract each other. Right of centre they gather into swirling blobs; left of centre they repel and spread into webs. |
+| **Flow** | A swirling current that stirs them. Complexity sets how fine its swirls are. |
+| **Viscosity** | How much each particle moves with its neighbours: high is thick and syrupy, low is loose sand. |
+| **Size** | The glow of each particle. |
+| **Audio Push** | How hard the music throws them: the bass breathes them outward, hits kick them, highs make them shimmer. |
+| **Particles** | 16K, 65K, 262K or 1M. More looks richer but needs a faster Mac; lower it (or the render resolution) if it stutters. |
+
+All five sliders can be routed from LFOs and audio cues: an LFO on Gravity makes the swarm
+gather and burst in time with the music. Speed sets the pace; Kaleido, Zoom, Rotation and
+Trails work as on any scene. Presets: Liquid Swarm, Particle Web, Particle Mandala.
 
 The usual controls work in 3D: **Zoom** is the field of view, **Rotation** rolls the camera,
 **Speed** is how fast you travel, **Complexity** adds detail (more blobs, hills, finer

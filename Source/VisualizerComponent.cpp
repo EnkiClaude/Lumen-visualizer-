@@ -46,6 +46,7 @@ namespace
         uniform float uMediaHue;
         uniform float uFxType[6];
         uniform float uFxAmount[6];
+        uniform sampler2D uParticles;   // the Particle Fluid scene's image (ParticleSystem)
 
         const float PI  = 3.14159265;
         const float TAU = 6.28318531;
@@ -467,8 +468,23 @@ namespace
             return col;
         }
 
+        // Particle Fluid: the simulation's image, seen through the zoom, rotation, warp and
+        // kaleidoscope like any flat scene. At the default zoom the screen is two units high.
+        vec3 particleScene (vec2 p)
+        {
+            vec2 q = p / 1.7 * 2.0;
+            vec2 st = vec2 (q.x / (uResolution.x / uResolution.y), q.y) * 0.5 + 0.5;
+            if (st.x < 0.0 || st.y < 0.0 || st.x > 1.0 || st.y > 1.0)
+                return vec3 (0.0);
+            vec3 c = texture2D (uParticles, st).rgb;
+            return 1.0 - exp (-c * 1.6);   // soft highlights where many overlap
+        }
+
         vec3 shade (float id, vec2 p, vec2 p3)
         {
+            if (id > 12.5)
+                return particleScene (p);
+
             if (id > 6.5)
                 return scene3D (id, p3);
 
@@ -1342,6 +1358,7 @@ void VisualizerComponent::openGLContextClosing()
     }
     logoTextureId = textTextureId = 0;
     overlayShader.reset();
+    particles.release();
 
     sceneShader.reset();
     presentShader.reset();
@@ -1766,6 +1783,33 @@ void VisualizerComponent::renderOpenGL()
     if (showModel)
         renderModel (width, height, v, dt);
 
+    // --- Pass 0b: the Particle Fluid scene runs its simulation and draws its own image
+    constexpr int particleSceneIndex = 13;
+    juce::uint32 particleTexture = 0;
+    const auto paletteStops = paletteStopsFlat();
+
+    if (sceneTo == particleSceneIndex || (sceneMix < 0.999f && sceneFrom == particleSceneIndex))
+    {
+        ParticleSystem::Settings ps;
+        const auto countIndex = juce::jlimit (0, (int) std::size (Params::particleTextureSizes) - 1,
+                                              (int) processor.state.getRawParameterValue (Params::particleCount)->load());
+        ps.textureSize  = Params::particleTextureSizes[countIndex];
+        ps.gravity      = (v[particleGravity] - 0.5f) * 2.0f;
+        ps.flow         = v[particleFlow];
+        ps.viscosity    = v[particleViscosity];
+        ps.size         = v[particleSize];
+        ps.push         = v[particlePush];
+        ps.speed        = 0.4f + v[speed] * 2.0f;
+        ps.complexity   = v[complexity];
+        ps.low          = analyzer.getSource (srcLow);
+        ps.mid          = analyzer.getSource (srcMid);
+        ps.high         = analyzer.getSource (srcHigh);
+        ps.onset        = analyzer.getSource (srcOnset);
+        ps.hueOffset    = v[hue] + hueDrift;
+        ps.paletteStops = paletteStops.data();
+        particleTexture = particles.render (context, ps, width, height, dt);
+    }
+
     // --- Pass 1: scene + echo into the offscreen buffer
     glBindFramebuffer (GL_FRAMEBUFFER, dest.framebuffer);
     glViewport (0, 0, width, height);
@@ -1810,6 +1854,10 @@ void VisualizerComponent::renderOpenGL()
     glBindTexture (GL_TEXTURE_2D, ! hasFrame ? 0 : (showModel ? modelTarget.texture : mediaTexture));
     glActiveTexture (GL_TEXTURE0);
 
+    glActiveTexture (GL_TEXTURE2);
+    glBindTexture (GL_TEXTURE_2D, particleTexture);
+    glActiveTexture (GL_TEXTURE0);
+    sceneShader->setUniform ("uParticles",   2);
     sceneShader->setUniform ("uMedia",       1);
     sceneShader->setUniform ("uMediaMode",   (GLfloat) (hasFrame ? mediaMode : 0));
     sceneShader->setUniform ("uMediaTurns",  (GLfloat) turns);

@@ -8,7 +8,7 @@ namespace
     // Built-in looks: only the values that differ from the defaults (real values; choices
     // are indices). Scenes: 0 Kaleido Rings, 1 Tunnel, 2 Plasma, 3 Starburst, 4 Wave Ring,
     // 5 Scope, 6 Julia, then 3D: 7 Orb Field, 8 Metaballs, 9 Synth Terrain, 10 Gyroid Cave,
-    // 11 Fractal Sponge, 12 Equalizer City. Palettes follow Palettes.h. New presets go on
+    // 11 Fractal Sponge, 12 Equalizer City, 13 Particle Fluid. Palettes follow Palettes.h. New presets go on
     // the end, so MIDI Program Change numbers stay the same.
     struct FactoryPreset
     {
@@ -46,6 +46,12 @@ namespace
         { "Menger Kaleido",    { { "scene", 11 }, { "palette", 3 }, { "kaleido", 0.45f }, { "trails", 0.5f }, { "wave", 0.0f } } },
         { "Bass City",         { { "scene", 12 }, { "palette", 3 }, { "kaleido", 0.0f }, { "trails", 0.3f },
                                  { "speed", 0.4f }, { "wave", 0.0f } } },
+        { "Liquid Swarm",      { { "scene", 13 }, { "palette", 3 }, { "kaleido", 0.0f }, { "trails", 0.45f }, { "wave", 0.0f },
+                                 { "particleGravity", 0.75f }, { "particleViscosity", 0.6f } } },
+        { "Particle Web",      { { "scene", 13 }, { "palette", 7 }, { "kaleido", 0.0f }, { "trails", 0.3f }, { "wave", 0.0f },
+                                 { "particleGravity", 0.15f }, { "particleFlow", 0.6f }, { "particleSize", 0.25f } } },
+        { "Particle Mandala",  { { "scene", 13 }, { "palette", 5 }, { "kaleido", 0.5f }, { "trails", 0.6f }, { "wave", 0.0f },
+                                 { "particleGravity", 0.62f }, { "particleFlow", 0.7f }, { "particleSize", 0.5f } } },
     };
 
     juce::String cleanName (const juce::String& name)

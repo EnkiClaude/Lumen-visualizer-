@@ -33,6 +33,11 @@ const labels = {
   textSize: "Size",
   textOpacity: "Opacity",
   stepsGlide: "Glide",
+  particleGravity: "Gravity",
+  particleFlow: "Flow",
+  particleViscosity: "Viscosity",
+  particleSize: "Size",
+  particlePush: "Audio Push",
   envAttack: "Attack",
   envDecay: "Decay",
 };
@@ -1072,6 +1077,14 @@ function buildSteps() {
   bindSelect($("#steps-rate"), "stepsRate");
 }
 
+function buildParticles() {
+  $("#particle-gravity").append(createSliderRow("particleGravity", { bipolar: true }));
+  bindSelect($("#particle-count"), "particleCount");
+  bindChoice("scene", (index, choices) => {
+    $("#particle-section").hidden = choices[index] !== "Particle Fluid";
+  });
+}
+
 function buildModulators() {
   buildLfos();
   buildSteps();
@@ -1155,7 +1168,7 @@ function groupOf(id) {
 
 const searchIndex = info.params.map((p) => {
   // Numbered controls (layers, routes) need their full name to make sense out of context.
-  const label = /^(fx|mod|lfo)\d|^model|^steps|^env/.test(p.id) ? p.name : nameOf(p.id);
+  const label = /^(fx|mod|lfo)\d|^model|^steps|^env|^particle/.test(p.id) ? p.name : nameOf(p.id);
   return { id: p.id, label, group: groupOf(p.id), text: `${label} ${p.name} ${groupOf(p.id)}`.toLowerCase() };
 });
 const resultRows = new Map();   // built on first match, then reused
@@ -1299,6 +1312,7 @@ function init() {
   buildPalettes();
   buildRoutes();
   buildModulators();
+  buildParticles();
   buildMedia();
   buildLibrary();
   buildSyphon();

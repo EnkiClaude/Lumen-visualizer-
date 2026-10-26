@@ -163,9 +163,9 @@ std::array<float, Params::numVisuals> LumenProcessor::getModulatedVisuals() cons
     for (size_t s = 0; s < (size_t) Params::numModSlots; ++s)
     {
         const auto source      = (int) slotSources[s]->load();
-        const auto destination = (int) slotDestinations[s]->load() - 1;   // 0 is "None"
+        const auto destination = Params::visualForDestination ((int) slotDestinations[s]->load());
 
-        if (source == Params::srcNone || ! juce::isPositiveAndBelow (destination, Params::numVisuals))
+        if (source == Params::srcNone || destination < 0)
             continue;
 
         values[(size_t) destination] += contribution (*this, source, slotAmounts[s]->load());
@@ -189,7 +189,7 @@ std::array<LumenProcessor::EffectLayer, Params::numEffectLayers> LumenProcessor:
         for (size_t s = 0; s < (size_t) Params::numModSlots; ++s)
         {
             const auto source = (int) slotSources[s]->load();
-            if (source != Params::srcNone && (int) slotDestinations[s]->load() == Params::numVisuals + 1 + (int) l)
+            if (source != Params::srcNone && (int) slotDestinations[s]->load() == Params::destinationForLayer ((int) l))
                 amount += contribution (*this, source, slotAmounts[s]->load());
         }
 
