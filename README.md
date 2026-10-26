@@ -172,6 +172,19 @@ The clip list is a queue of images, videos and 3D models to switch between durin
 - Images and models are decoded in advance and kept in memory, so switching between them is instant.
 - The list is saved with the project, as file locations. A clip shows *Missing* if its file has moved.
 
+### Logo and text overlays
+For events and brands, the **Overlays** section on the **Output** tab puts a logo and a line
+or two of text over the visuals. They're drawn into the picture itself, so they appear in the
+stage window, Syphon and recordings, and only when you switch them on.
+
+- **Logo:** *Choose...* a PNG (with a transparent background), SVG, JPEG, HEIC or TIFF. Choose its **Position** (any corner, edge or the centre), **Size**, **Opacity** and **Bass Pulse** (the logo swells with the kick).
+- **Text:** type up to six lines, then pick a **Font** (any installed on your Mac), **Colour**, **Bold** and **Shadow** (keeps it readable over bright visuals), plus **Position**, **Size** and **Opacity**. Text on the left of the screen is left-aligned, on the right right-aligned.
+- If the logo and text share a position, they stack neatly; if they'd overlap, the text moves clear of the logo.
+- Each fades in and out over 0.4 seconds when switched.
+- **Switching them during a show:** press **L** (logo) or **T** (text) on the visuals, MIDI-learn the switches and sliders like any other control, automate them in your DAW, or use OSC: `/lumen/logoShow 1`, `/lumen/textShow 0`, `/lumen/textSize 0.4`, and so on.
+- Change the content over OSC too: `/lumen/overlay/text "Next: DJ Name"` (write `\n` for a new line) and `/lumen/overlay/logo "/path/to/logo.png"`.
+- The overlay settings are saved with the project, not in presets, so changing looks never moves or hides a sponsor's logo.
+
 ### Recording
 Click the red **record button** at the top of the sidebar, or **Record** on the **Output** tab,
 to record the visuals to a movie. Click again to stop. Recordings go to `~/Movies/Lumen`;
@@ -274,6 +287,11 @@ nothing else, for a projector, LED wall or second screen.
 - Drag it to the other screen, then double-click it or press **F** for full screen. **Esc** leaves full screen.
 - The keyboard shortcuts (next scene, palette, random) work in it.
 - While it's open, Syphon and recordings come from the stage window.
+
+**Pause the preview** with the eye button at the top of the sidebar. The main window then
+stops drawing its own copy of the visuals, which frees the graphics chip for the stage
+window. Click the paused area, or the eye again, to bring it back. Syphon and recording
+come from the stage window while the preview is paused, so keep it open.
 
 **Render resolution** (Output tab → Display) sets how many pixels Lumen draws, compared
 with the window's own: 25%, 50%, 75%, 100%, 150% or 200%. The picture is then scaled to fit

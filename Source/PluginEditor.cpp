@@ -175,6 +175,23 @@ juce::WebBrowserComponent::Options LumenEditor::createWebOptions()
     add ("clipClear",      [this] (auto&)   { processor.clearClips(); return juce::var(); });
 
     add ("setSyphon",      [this] (auto& a) { processor.syphonEnabled.store ((bool) a[0]); return juce::var(); });
+    add ("previewToggle",  [this] (auto&)   { processor.previewPaused.store (! processor.previewPaused.load()); return statusState(); });
+
+    // Overlays
+    add ("logoChoose",     [this] (auto&)   { chooseLogo(); return juce::var(); });
+    add ("logoClear",      [this] (auto&)   { processor.overlays.clearLogo(); logoError.clear(); return statusState(); });
+    add ("overlaySetText", [this] (auto& a)
+    {
+        auto style = processor.overlays.getTextStyle();
+        style.text   = a[0].toString();
+        style.font   = a[1].toString();
+        style.bold   = (bool) a[2];
+        style.shadow = (bool) a[3];
+        style.colour = juce::Colour::fromString ("ff" + a[4].toString().trimCharactersAtStart ("#"));
+        processor.setOverlayText (style);
+        return statusState();
+    });
+
     add ("setRenderScale", [this] (auto& a)
     {
         processor.renderScaleIndex.store (juce::jlimit (0, LumenProcessor::renderScaleNames.size() - 1, (int) a[0]));
@@ -269,6 +286,10 @@ juce::var LumenEditor::describeForPage() const
     for (auto* name : CueSender::cueNames)       cueNames.add (juce::String (name));
     result->setProperty ("recordSizes", recordSizes);
 
+    juce::Array<juce::var> fonts;
+    for (auto& name : juce::Font::findAllTypefaceNames()) fonts.add (name);
+    result->setProperty ("fonts", fonts);
+
     juce::Array<juce::var> renderScales;
     for (auto& name : LumenProcessor::renderScaleNames) renderScales.add (name);
     result->setProperty ("renderScales", renderScales);
@@ -349,6 +370,23 @@ juce::var LumenEditor::statusState() const
     syphon->setProperty ("enabled", processor.syphonEnabled.load());
     syphon->setProperty ("clients", processor.syphonHasClients.load());
     state->setProperty ("syphon", juce::var (syphon));
+
+    state->setProperty ("previewPaused", processor.previewPaused.load());
+
+    // Overlays
+    const auto& textStyle = processor.overlays.getTextStyle();
+    const auto logoSize = processor.overlays.getLogoSize();
+    auto* overlay = new juce::DynamicObject();
+    overlay->setProperty ("logo",       processor.overlays.getLogoFile().getFileName());
+    overlay->setProperty ("logoWidth",  logoSize.x);
+    overlay->setProperty ("logoHeight", logoSize.y);
+    overlay->setProperty ("logoError",  logoError);
+    overlay->setProperty ("text",       textStyle.text);
+    overlay->setProperty ("font",       textStyle.font.isNotEmpty() ? textStyle.font : Overlays::defaultFont());
+    overlay->setProperty ("bold",       textStyle.bold);
+    overlay->setProperty ("shadow",     textStyle.shadow);
+    overlay->setProperty ("colour",     "#" + textStyle.colour.toDisplayString (false).toLowerCase());
+    state->setProperty ("overlay", juce::var (overlay));
 
     // Rendering
     auto* render = new juce::DynamicObject();
@@ -493,6 +531,36 @@ void LumenEditor::chooseClips()
                               [this] (const juce::FileChooser& chooser)
     {
         processor.addClips (chooser.getResults());
+    });
+}
+
+void LumenEditor::chooseLogo()
+{
+    juce::StringArray patterns;
+    for (auto& extension : Overlays::logoExtensions()) patterns.add ("*." + extension);
+
+    fileChooser = std::make_unique<juce::FileChooser> ("Choose a logo (PNG with transparency or SVG work best)",
+                                                       processor.overlays.getLogoFile().getParentDirectory(),
+                                                       patterns.joinIntoString (";"));
+
+    fileChooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
+                              [this] (const juce::FileChooser& chooser)
+    {
+        const auto file = chooser.getResult();
+        if (! file.existsAsFile())
+            return;
+
+        logoError.clear();
+        if (! processor.overlays.loadLogo (file, logoError))
+            return;
+
+        // Choosing a logo is a clear sign it should show.
+        if (auto* show = processor.state.getParameter (Params::logoShow); show != nullptr && show->getValue() < 0.5f)
+        {
+            show->beginChangeGesture();
+            show->setValueNotifyingHost (1.0f);
+            show->endChangeGesture();
+        }
     });
 }
 

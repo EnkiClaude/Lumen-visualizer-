@@ -14,7 +14,8 @@ const native = Object.fromEntries(
    "learnCancel", "learnClear", "learnClearAll", "requestState", "chooseMedia", "clearMedia",
    "presetLoad", "presetStep", "presetSave", "presetDelete", "presetRefresh", "presetReveal",
    "clipAdd", "clipAddCurrent", "clipPlay", "clipStep", "clipRemove", "clipMove", "clipClear",
-   "setSyphon", "cueSetEnabled", "cueSetTarget", "recordToggle", "recordSettings", "recordReveal", "setRenderScale"]
+   "setSyphon", "cueSetEnabled", "cueSetTarget", "recordToggle", "recordSettings", "recordReveal", "setRenderScale",
+   "previewToggle", "logoChoose", "logoClear", "overlaySetText"]
     .map((name) => [name, Juce.getNativeFunction(name)]));
 
 // Shorter labels than the host-facing parameter names, where those are long.
@@ -26,6 +27,11 @@ const labels = {
   modelSize: "Size",
   modelTilt: "Tilt",
   modelWobble: "Wobble",
+  logoSize: "Size",
+  logoOpacity: "Opacity",
+  logoPulse: "Bass Pulse",
+  textSize: "Size",
+  textOpacity: "Opacity",
 };
 const cycleLabels = ["Off", "Scenes", "Palettes", "Both", "All"];
 const nameOf = (id) => labels[id]
@@ -42,6 +48,8 @@ const icons = {
   photo: `<svg viewBox="0 0 30 30" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><rect x="3" y="5" width="24" height="20" rx="3"/><circle cx="10.5" cy="11.5" r="2.2"/><path d="M3.5 21.5 11 15l5 4.5 4-3.5 6.5 5.5"/></svg>`,
   model: `<svg viewBox="0 0 30 30" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M15 3.5 25.5 9.5v11L15 26.5 4.5 20.5v-11z"/><path d="M4.5 9.5 15 15.5l10.5-6M15 15.5v11"/></svg>`,
   video: `<svg viewBox="0 0 30 30" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><rect x="3" y="6" width="18" height="18" rx="3"/><path d="M21 12.5 27 9v12l-6-3.5z"/></svg>`,
+  eye: `<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M1.8 10S4.8 4.5 10 4.5 18.2 10 18.2 10 15.2 15.5 10 15.5 1.8 10 1.8 10z"/><circle cx="10" cy="10" r="2.6"/></svg>`,
+  eyeOff: `<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M1.8 10S4.8 4.5 10 4.5c1.6 0 3 .5 4.2 1.3M18.2 10s-3 5.5-8.2 5.5c-1.6 0-3-.5-4.2-1.3M3 17 17 3"/></svg>`,
   record: `<svg viewBox="0 0 20 20"><circle cx="10" cy="10" r="5.5" fill="currentColor"/></svg>`,
   right: `<svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 2l4 4-4 4"/></svg>`,
 };
@@ -775,6 +783,78 @@ function applyRenderStatus(render, popOut) {
   $("#stage-button").innerHTML = `${icons.popout}<span>${popOut ? "Close Stage Window" : "Open Stage Window"}</span>`;
 }
 
+// Overlays: logo and text drawn into the output
+
+function bindShowSwitch(button, id) {
+  const state = Juce.getSliderState(id);
+  const render = () => {
+    const on = state.getNormalisedValue() > 0.5;
+    button.classList.toggle("on", on);
+    button.setAttribute("aria-checked", String(on));
+  };
+  state.valueChangedEvent.addListener(render);
+  render();
+  button.onclick = () => {
+    state.sliderDragStarted();
+    state.setNormalisedValue(button.classList.contains("on") ? 0 : 1);
+    state.sliderDragEnded();
+    render();
+  };
+}
+
+let textTimer = 0;
+
+function sendOverlayText() {
+  clearTimeout(textTimer);
+  textTimer = setTimeout(() => {
+    textTimer = 0;
+    native.overlaySetText($("#overlay-text").value, $("#overlay-font").value,
+                          $("#overlay-bold").classList.contains("on"), $("#overlay-shadow").classList.contains("on"),
+                          $("#overlay-colour").value).then(applyStatus);
+  }, 250);   // re-drawn at most a few times a second while typing
+}
+
+function buildOverlays() {
+  $$("[data-show]").forEach((button) => bindShowSwitch(button, button.dataset.show));
+  bindSelect($("#logo-position"), "logoPosition");
+  bindSelect($("#text-position"), "textPosition");
+  $("#logo-choose").onclick = () => native.logoChoose();
+  $("#logo-clear").onclick = () => native.logoClear().then(applyStatus);
+
+  const font = $("#overlay-font");
+  font.replaceChildren(...info.fonts.map((name) => new Option(name, name)));
+  for (const toggle of [$("#overlay-bold"), $("#overlay-shadow")]) {
+    toggle.onclick = () => { toggle.classList.toggle("on"); sendOverlayText(); };
+  }
+  $("#overlay-text").addEventListener("input", sendOverlayText);
+  font.addEventListener("change", sendOverlayText);
+  $("#overlay-colour").addEventListener("input", sendOverlayText);
+
+  $("#preview-button").onclick = () => native.previewToggle().then(applyStatus);
+}
+
+function applyOverlayStatus(overlay, previewPaused) {
+  $("#logo-name").textContent = overlay.logoError || (overlay.logo ? `${overlay.logo}, ${overlay.logoWidth} \u00d7 ${overlay.logoHeight}` : "No logo");
+  $("#logo-name").classList.toggle("error", !!overlay.logoError);
+  $("#logo-clear").disabled = !overlay.logo;
+
+  const editing = document.activeElement;
+  if (editing !== $("#overlay-text") && !textTimer) $("#overlay-text").value = overlay.text;
+  const font = $("#overlay-font");
+  if (editing !== font) {
+    if (![...font.options].some((o) => o.value === overlay.font)) font.append(new Option(overlay.font, overlay.font));
+    font.value = overlay.font;
+  }
+  if (editing !== $("#overlay-colour")) $("#overlay-colour").value = overlay.colour;
+  $("#overlay-bold").classList.toggle("on", overlay.bold);
+  $("#overlay-shadow").classList.toggle("on", overlay.shadow);
+
+  const preview = $("#preview-button");
+  preview.innerHTML = previewPaused ? icons.eyeOff : icons.eye;
+  preview.classList.toggle("on", previewPaused);
+  preview.title = previewPaused ? "Resume the preview" : "Pause the preview here (the stage window keeps running)";
+}
+
 function buildCues() {
   const toggle = $("#cue-switch");
   toggle.onclick = () => {
@@ -851,6 +931,7 @@ function applyStatus(status) {
   if (status.record) applyRecordStatus(status.record);
   if (status.cues) applyCueStatus(status.cues);
   if (status.render) applyRenderStatus(status.render, status.popOut);
+  if (status.overlay) applyOverlayStatus(status.overlay, status.previewPaused);
 }
 
 function buildOscAddresses() {
@@ -973,7 +1054,7 @@ function addSectionCounts() {
 // Keyboard: the same shortcuts as the visuals window
 
 document.addEventListener("keydown", (event) => {
-  if (event.target.closest("input, select") || event.metaKey || event.ctrlKey) return;
+  if (event.target.closest("input, select, textarea") || event.metaKey || event.ctrlKey) return;
 
   const actions = {
     " ": () => native.stepChoice("scene", 1),
@@ -1032,6 +1113,7 @@ function init() {
   buildSyphon();
   buildRecording();
   buildDisplay();
+  buildOverlays();
   buildCues();
   buildMeters();
   buildOscAddresses();

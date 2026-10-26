@@ -354,6 +354,17 @@ void LumenProcessor::handleOscCommand (const juce::String& command, const juce::
     else if (command == "preset/load")              presets.loadIndex (number - 1);
     else if (command == "preset/next")              presets.step (1);
     else if (command == "preset/prev")              presets.step (-1);
+    else if (command == "overlay/text" && hasString)
+    {
+        auto style = overlays.getTextStyle();
+        style.text = message[0].getString().replace ("\\n", "\n");   // "\n" in the string starts a new line
+        setOverlayText (style);
+    }
+    else if (command == "overlay/logo" && hasString)
+    {
+        juce::String error;
+        overlays.loadLogo (juce::File (message[0].getString()), error);
+    }
     else if (command == "record/start")             recorder.start();
     else if (command == "record/stop")              recorder.stop();
     else if (command == "record/toggle")            recorder.isRecording() ? recorder.stop() : (void) recorder.start();
@@ -427,8 +438,20 @@ juce::int64 LumenProcessor::barCounter (int bars) const
     return (juce::int64) std::floor (analyzer.getBeats() / beatsPerBlock);
 }
 
+void LumenProcessor::setOverlayText (Overlays::TextStyle style)
+{
+    // Left-aligned on the left of the screen, right-aligned on the right, centred between.
+    const auto column = (int) state.getRawParameterValue (Params::textPosition)->load() % 3;
+    style.align = column - 1;
+    overlays.setText (style);
+}
+
 void LumenProcessor::timerCallback()
 {
+    if (const auto& style = overlays.getTextStyle();
+        style.align != (int) state.getRawParameterValue (Params::textPosition)->load() % 3 - 1)
+        setOverlayText (style);
+
     // Video Speed: 0.5 = normal, 0 = about a third, 1 = about three times as fast
     media.setPlaybackRate (std::pow (2.0f, (getModulatedVisuals()[Params::videoSpeed] - 0.5f) * 3.0f));
 
@@ -489,6 +512,15 @@ void LumenProcessor::getStateInformation (juce::MemoryBlock& destData)
     tree.setProperty ("clipIndex", currentClip, nullptr);
 
     tree.setProperty ("renderScale", renderScaleIndex.load(), nullptr);
+    tree.setProperty ("previewPaused", previewPaused.load(), nullptr);
+
+    const auto& textStyle = overlays.getTextStyle();
+    tree.setProperty ("logoPath", overlays.getLogoFile().getFullPathName(), nullptr);
+    tree.setProperty ("overlayText", textStyle.text, nullptr);
+    tree.setProperty ("overlayFont", textStyle.font, nullptr);
+    tree.setProperty ("overlayBold", textStyle.bold, nullptr);
+    tree.setProperty ("overlayShadow", textStyle.shadow, nullptr);
+    tree.setProperty ("overlayColour", textStyle.colour.toDisplayString (false), nullptr);
     tree.setProperty ("cueOut", cues.isEnabled(), nullptr);
     tree.setProperty ("cueHost", cues.getHost(), nullptr);
     tree.setProperty ("cuePort", cues.getPort(), nullptr);
@@ -520,6 +552,15 @@ void LumenProcessor::setStateInformation (const void* data, int sizeInBytes)
 
     syphonEnabled.store ((bool) tree.getProperty ("syphon", true));
     renderScaleIndex.store (juce::jlimit (0, renderScaleNames.size() - 1, (int) tree.getProperty ("renderScale", defaultRenderScale)));
+    previewPaused.store ((bool) tree.getProperty ("previewPaused", false));
+
+    Overlays::TextStyle textStyle;
+    textStyle.text   = tree.getProperty ("overlayText").toString();
+    textStyle.font   = tree.getProperty ("overlayFont").toString();
+    textStyle.bold   = (bool) tree.getProperty ("overlayBold", true);
+    textStyle.shadow = (bool) tree.getProperty ("overlayShadow", true);
+    textStyle.colour = juce::Colour::fromString ("ff" + tree.getProperty ("overlayColour", "ffffff").toString());
+    const juce::File logoFile (tree.getProperty ("logoPath").toString());
 
     cues.setTarget (tree.getProperty ("cueHost", "127.0.0.1").toString(), (int) tree.getProperty ("cuePort", CueSender::defaultPort));
     cues.setEnabled ((bool) tree.getProperty ("cueOut", false));
@@ -544,10 +585,18 @@ void LumenProcessor::setStateInformation (const void* data, int sizeInBytes)
     for (const auto& clip : tree.getChildWithName ("Clips"))
         savedClips.add (juce::File (clip.getProperty ("path").toString()));
 
-    auto restoreMedia = [weak = juce::WeakReference<LumenProcessor> (this), mediaFile, presetName, clipIndex, savedClips]
+    auto restoreMedia = [weak = juce::WeakReference<LumenProcessor> (this), mediaFile, presetName, clipIndex, savedClips,
+                         textStyle, logoFile]
     {
         if (weak == nullptr)
             return;
+
+        weak->setOverlayText (textStyle);
+        juce::String logoError;
+        if (logoFile.existsAsFile())
+            weak->overlays.loadLogo (logoFile, logoError);
+        else
+            weak->overlays.clearLogo();
 
         weak->presets.restoreCurrent (presetName);
         weak->clips = savedClips;   // missing files stay listed, so a moved drive can come back

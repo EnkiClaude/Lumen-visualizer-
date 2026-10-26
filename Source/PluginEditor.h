@@ -27,6 +27,7 @@ private:
     void togglePopOut();
     void chooseMediaFile();
     void chooseClips();
+    void chooseLogo();
 
     juce::WebBrowserComponent::Options createWebOptions();
     std::optional<juce::WebBrowserComponent::Resource> getResource (const juce::String& url) const;
@@ -49,7 +50,7 @@ private:
     std::unique_ptr<juce::FileChooser> fileChooser;
     bool pageReady = false;
     int lastLearnChange = -1;
-    juce::String lastStatus;
+    juce::String lastStatus, logoError;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (LumenEditor)
 };

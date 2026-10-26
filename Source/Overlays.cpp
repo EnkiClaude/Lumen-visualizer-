@@ -1,0 +1,159 @@
+#include "Overlays.h"
+#include "MediaSource.h"
+
+namespace
+{
+    constexpr int maxLogoSize = 2048;
+    constexpr float fontHeight = 140.0f;   // text is drawn this big, then scaled on screen
+    constexpr int maxLines = 6;
+}
+
+juce::StringArray Overlays::logoExtensions()
+{
+    auto extensions = MediaSource::imageExtensions();
+    extensions.add ("svg");
+    return extensions;
+}
+
+juce::String Overlays::defaultFont()
+{
+   #if JUCE_MAC
+    return "Helvetica Neue";
+   #else
+    return juce::Font::getDefaultSansSerifFontName();
+   #endif
+}
+
+Overlays::Snapshot Overlays::get() const
+{
+    const juce::SpinLock::ScopedLockType sl (lock);
+    return current;
+}
+
+juce::Point<int> Overlays::getLogoSize() const
+{
+    const auto snapshot = get();
+    return snapshot.logo != nullptr ? juce::Point<int> { snapshot.logo->frame.width, snapshot.logo->frame.height }
+                                    : juce::Point<int>();
+}
+
+bool Overlays::loadLogo (const juce::File& file, juce::String& error)
+{
+    auto picture = std::make_shared<Picture>();
+
+    if (file.hasFileExtension ("svg"))
+    {
+        // Vector logos are drawn at full quality, up to the largest texture size.
+        auto drawable = juce::Drawable::createFromSVGFile (file);
+        const auto bounds = drawable != nullptr ? drawable->getDrawableBounds() : juce::Rectangle<float>();
+
+        if (bounds.isEmpty())
+        {
+            error = "Couldn't read " + file.getFileName();
+            return false;
+        }
+
+        const auto scale = (float) maxLogoSize / juce::jmax (bounds.getWidth(), bounds.getHeight());
+        juce::Image image (juce::Image::ARGB, juce::jmax (1, juce::roundToInt (bounds.getWidth() * scale)),
+                           juce::jmax (1, juce::roundToInt (bounds.getHeight() * scale)), true);
+        {
+            juce::Graphics g (image);
+            drawable->drawWithin (g, image.getBounds().toFloat(), juce::RectanglePlacement::centred, 1.0f);
+        }
+
+        if (! imageToFrame (image, picture->frame, maxLogoSize))
+        {
+            error = "Couldn't draw " + file.getFileName();
+            return false;
+        }
+    }
+    else
+    {
+        // Same decoders as media pictures: premultiplied BGRA, transparency kept.
+        auto frame = MediaSource::decodeImage (file, error);
+        if (frame == nullptr)
+            return false;
+
+        picture->frame = *frame;
+    }
+
+    logoFile = file;
+    const juce::SpinLock::ScopedLockType sl (lock);
+    current.logo = std::move (picture);
+    current.logoId = nextId++;
+    return true;
+}
+
+void Overlays::clearLogo()
+{
+    logoFile = juce::File();
+    const juce::SpinLock::ScopedLockType sl (lock);
+    current.logo.reset();
+    current.logoId = nextId++;
+}
+
+void Overlays::setText (const TextStyle& newStyle)
+{
+    if (newStyle == style && (current.text != nullptr || style.text.trim().isEmpty()))
+        return;
+
+    style = newStyle;
+    renderText();
+}
+
+void Overlays::renderText()
+{
+    juce::StringArray lines;
+    lines.addLines (style.text);
+    while (! lines.isEmpty() && lines[lines.size() - 1].trim().isEmpty())
+        lines.remove (lines.size() - 1);
+    lines.removeRange (maxLines, lines.size());
+
+    std::shared_ptr<Picture> picture;
+
+    if (! lines.isEmpty())
+    {
+        const juce::Font font (juce::FontOptions (style.font.isNotEmpty() ? style.font : defaultFont(), fontHeight,
+                                                  style.bold ? juce::Font::bold : juce::Font::plain));
+        const auto lineHeight = fontHeight * 1.2f;
+        const auto pad = 48.0f;   // room for the shadow
+
+        float widest = 1.0f;
+        for (auto& line : lines)
+            widest = juce::jmax (widest, juce::GlyphArrangement::getStringWidth (font, line));
+        widest = juce::jmin (widest, 7800.0f);
+
+        const auto justification = style.align < 0 ? juce::Justification::left
+                                 : style.align > 0 ? juce::Justification::right : juce::Justification::horizontallyCentred;
+
+        juce::Path path;
+        for (int i = 0; i < lines.size(); ++i)
+        {
+            juce::GlyphArrangement glyphs;
+            glyphs.addJustifiedText (font, lines[i], pad, pad + font.getAscent() + (float) i * lineHeight, widest, justification);
+            glyphs.createPath (path);
+        }
+
+        juce::Image image (juce::Image::ARGB, juce::roundToInt (widest + pad * 2.0f),
+                           juce::roundToInt ((float) lines.size() * lineHeight + pad * 2.0f), true);
+        {
+            juce::Graphics g (image);
+            g.setImageResamplingQuality (juce::Graphics::highResamplingQuality);
+
+            if (style.shadow)   // keeps light text readable over bright visuals
+                juce::DropShadow (juce::Colours::black.withAlpha (0.8f), 28, { 0, 6 }).drawForPath (g, path);
+
+            g.setColour (style.colour);
+            g.fillPath (path);
+        }
+
+        picture = std::make_shared<Picture>();
+        picture->lineHeight = lineHeight;
+        if (! imageToFrame (image, picture->frame, 8192))
+            picture.reset();
+    }
+
+    const juce::SpinLock::ScopedLockType sl (lock);
+    current.text = std::move (picture);
+    current.textId = nextId++;
+}

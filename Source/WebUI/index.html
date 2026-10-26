@@ -14,6 +14,7 @@
       <div class="app-name">Lumen</div>
     </div>
     <div class="toolbar">
+      <button id="preview-button" class="tool" title="Pause the preview here (the stage window keeps running)"></button>
       <button id="record-button" class="tool" title="Record the visuals to a movie"></button>
       <button id="learn-button" class="tool" title="MIDI Learn"></button>
       <button id="popout-button" class="tool" title="Open the stage window: the visuals only, for a projector or second screen"></button>
@@ -230,6 +231,54 @@
         <button class="push wide" id="stage-button"></button>
       </div>
       <p class="note">Lower the resolution if the visuals stutter (the 3D scenes are the heaviest); raise it above 100% for extra-sharp edges on a fast Mac. The stage window shows only the visuals, for a projector or second screen: drag it there, then double-click it or press F for full screen, and Esc to leave. The pointer hides when it stops moving.</p>
+
+      <h2><i class="dot-accent pink"></i>Overlays</h2>
+      <div class="card" id="overlay-card">
+        <div class="overlay-head">
+          <span class="overlay-title">Logo</span>
+          <button class="switch" data-show="logoShow" role="switch" title="Show the logo (L)"><span></span></button>
+        </div>
+        <div class="logo-row">
+          <span class="logo-name" id="logo-name">No logo</span>
+          <button class="push small" id="logo-choose">Choose&hellip;</button>
+          <button class="push small" id="logo-clear">Remove</button>
+        </div>
+        <div class="row">
+          <span class="row-label">Position</span>
+          <select id="logo-position"></select>
+        </div>
+        <div data-sliders="logoSize logoOpacity logoPulse"></div>
+
+        <div class="separator"></div>
+
+        <div class="overlay-head">
+          <span class="overlay-title">Text</span>
+          <button class="switch" data-show="textShow" role="switch" title="Show the text (T)"><span></span></button>
+        </div>
+        <textarea id="overlay-text" rows="2" placeholder="Artist, event or sponsor name" spellcheck="false"></textarea>
+        <div class="row">
+          <span class="row-label">Font</span>
+          <select id="overlay-font"></select>
+        </div>
+        <div class="row">
+          <span class="row-label">Colour</span>
+          <input type="color" id="overlay-colour" value="#ffffff">
+        </div>
+        <div class="row">
+          <span class="row-label">Bold</span>
+          <button class="switch" id="overlay-bold" role="switch"><span></span></button>
+        </div>
+        <div class="row">
+          <span class="row-label">Shadow</span>
+          <button class="switch" id="overlay-shadow" role="switch"><span></span></button>
+        </div>
+        <div class="row">
+          <span class="row-label">Position</span>
+          <select id="text-position"></select>
+        </div>
+        <div data-sliders="textSize textOpacity"></div>
+      </div>
+      <p class="note">Overlays are drawn into the picture itself, so they show in the stage window, Syphon and recordings, but only while switched on (they fade in and out). Press L or T on the visuals to toggle them, MIDI-learn the switches, or send <code>/lumen/logoShow 1</code> over OSC. A PNG with a transparent background, or an SVG, works best for logos.</p>
 
       <h2><i class="dot-accent red"></i>Record</h2>
       <div class="card" id="record-card">

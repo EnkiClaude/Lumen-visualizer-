@@ -65,7 +65,8 @@ bool PresetManager::isLookParameter (const juce::String& id)
 {
     using namespace Params;
     return id != inputGain && id != attack && id != release && id != sensitivity
-        && id != fallbackBpm && id != analyseBus && id != clipCycle && id != clipOrder;
+        && id != fallbackBpm && id != analyseBus && id != clipCycle && id != clipOrder
+        && ! id.startsWith ("logo") && ! id.startsWith ("text");   // overlays belong to the event
 }
 
 juce::File PresetManager::getFolder() const

@@ -65,12 +65,17 @@ private:
     void ensureOutputTarget (int width, int height);
     void releaseOutputTarget();
     void captureFrame (int width, int height);
+    void drawOverlays (int width, int height, float dt);
     void releaseReadback();
 
     LumenProcessor& processor;
     juce::OpenGLContext context;
 
-    std::unique_ptr<juce::OpenGLShaderProgram> sceneShader, presentShader, modelShader;
+    std::unique_ptr<juce::OpenGLShaderProgram> sceneShader, presentShader, modelShader, overlayShader;
+
+    // Logo and text overlays (render thread)
+    juce::uint32 logoTexture = 0, textTexture = 0, logoTextureId = 0, textTextureId = 0;
+    float logoFade = 0.0f, textFade = 0.0f;
     juce::uint32 vao = 0, vbo = 0;
 
     // Ping-pong offscreen buffers for the feedback trails
@@ -128,6 +133,7 @@ private:
     double overlayStart = 0.0;
     bool draggingFile = false, showingDropHint = false;
     int shownRecordSeconds = -1;
+    bool showingPaused = false, shownStageOpen = false;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (VisualizerComponent)
 };

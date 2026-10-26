@@ -805,6 +805,29 @@ namespace
         }
     )";
 
+    // Logo and text overlays: a textured rectangle, premultiplied alpha.
+    const char* overlayVertexShader = R"(
+        attribute vec2 position;
+        uniform vec4 uRect;     // left, bottom, right, top in clip space
+        varying vec2 vUv;
+        void main()
+        {
+            vec2 t = position * 0.5 + 0.5;
+            vUv = vec2 (t.x, 1.0 - t.y);   // pictures are stored top row first
+            gl_Position = vec4 (mix (uRect.xy, uRect.zw, t), 0.0, 1.0);
+        }
+    )";
+
+    const char* overlayFragmentShader = R"(
+        uniform sampler2D uImage;
+        uniform float uOpacity;
+        varying vec2 vUv;
+        void main()
+        {
+            gl_FragColor = texture2D (uImage, vUv) * uOpacity;
+        }
+    )";
+
     juce::Vector3D<float> toVector (juce::Colour c)
     {
         return { c.getFloatRed(), c.getFloatGreen(), c.getFloatBlue() };
@@ -927,11 +950,12 @@ namespace
         return program;
     }
 
-    std::unique_ptr<juce::OpenGLShaderProgram> buildProgram (juce::OpenGLContext& context, const char* fragment)
+    std::unique_ptr<juce::OpenGLShaderProgram> buildProgram (juce::OpenGLContext& context, const char* fragment,
+                                                             const char* vertex = vertexShader)
     {
         auto program = std::make_unique<juce::OpenGLShaderProgram> (context);
 
-        if (! program->addVertexShader (juce::OpenGLHelpers::translateVertexShaderToV3 (vertexShader))
+        if (! program->addVertexShader (juce::OpenGLHelpers::translateVertexShaderToV3 (vertex))
             || ! program->addFragmentShader (juce::OpenGLHelpers::translateFragmentShaderToV3 (fragment)))
         {
             DBG ("Shader error: " << program->getLastError());
@@ -984,6 +1008,9 @@ void VisualizerComponent::mouseDown (const juce::MouseEvent& e)
 {
     grabKeyboardFocus();
     mouseMove (e);
+
+    if (showingPaused)   // click the paused preview to bring it back
+        processor.previewPaused.store (false);
 }
 
 void VisualizerComponent::mouseMove (const juce::MouseEvent&)
@@ -1017,6 +1044,15 @@ bool VisualizerComponent::keyPressed (const juce::KeyPress& key)
     else if (ch == 'r')                                                        processor.randomiseLook();
     else if (ch == 'f' && onToggleFullScreen != nullptr)                       onToggleFullScreen();
     else if (code == juce::KeyPress::escapeKey && onExitFullScreen != nullptr) onExitFullScreen();
+    else if (ch == 'l' || ch == 't')   // show / hide the logo or the text overlay
+    {
+        if (auto* param = processor.state.getParameter (ch == 'l' ? Params::logoShow : Params::textShow))
+        {
+            param->beginChangeGesture();
+            param->setValueNotifyingHost (param->getValue() > 0.5f ? 0.0f : 1.0f);
+            param->endChangeGesture();
+        }
+    }
     else return false;
 
     return true;
@@ -1123,6 +1159,25 @@ void VisualizerComponent::timerCallback()
         return;   // nothing else is drawn over a stage view
     }
 
+    // Paused preview: stop redrawing continuously, show a note instead.
+    if (const auto paused = processor.previewPaused.load(); paused != showingPaused)
+    {
+        showingPaused = paused;
+        context.setContinuousRepainting (! paused);
+        context.triggerRepaint();
+        repaint();
+    }
+
+    if (showingPaused)
+    {
+        if (const auto stageOpen = processor.outputOwnerIsPreferred.load(); stageOpen != shownStageOpen)
+        {
+            shownStageOpen = stageOpen;
+            repaint();
+        }
+        return;
+    }
+
     const auto scene   = (int) processor.state.getRawParameterValue (Params::scene)->load();
     const auto palette = (int) processor.state.getRawParameterValue (Params::palette)->load();
 
@@ -1156,6 +1211,23 @@ void VisualizerComponent::timerCallback()
 
 void VisualizerComponent::paint (juce::Graphics& g)
 {
+    if (showingPaused)
+    {
+        auto area = getLocalBounds().toFloat().withSizeKeepingCentre (360.0f, 96.0f);
+        g.setColour (juce::Colours::white.withAlpha (0.06f));
+        g.fillRoundedRectangle (area, 14.0f);
+        g.setColour (juce::Colours::white.withAlpha (0.9f));
+        g.setFont (juce::FontOptions (18.0f, juce::Font::bold));
+        g.drawText ("Preview paused", area.removeFromTop (52.0f).withTrimmedTop (14.0f), juce::Justification::centred);
+        g.setColour (juce::Colours::white.withAlpha (0.55f));
+        g.setFont (juce::FontOptions (13.0f));
+        const auto stageOpen = processor.outputOwnerIsPreferred.load();
+        g.drawText (stageOpen ? "The stage window keeps running. Click to resume."
+                              : "Syphon and recording need the stage window. Click to resume.",
+                    area.withTrimmedBottom (10.0f), juce::Justification::centred);
+        return;
+    }
+
     // The OpenGL renderer fills the background; this only draws hints and messages on top.
     if (draggingFile || showingDropHint)
     {
@@ -1213,6 +1285,7 @@ void VisualizerComponent::newOpenGLContextCreated()
     sceneShader   = buildProgram (context, sceneFragmentShader);
     presentShader = buildProgram (context, presentFragmentShader);
     modelShader   = buildModelProgram (context);
+    overlayShader = buildProgram (context, overlayFragmentShader, overlayVertexShader);
 
     const GLfloat quad[] { -1.0f, -1.0f,  1.0f, -1.0f,  -1.0f, 1.0f,  1.0f, 1.0f };
 
@@ -1260,6 +1333,15 @@ void VisualizerComponent::openGLContextClosing()
     modelParts.clear();
     modelIndexCount = 0;
     modelShader.reset();
+
+    for (auto* texture : { &logoTexture, &textTexture })
+    {
+        if (*texture != 0)
+            glDeleteTextures (1, texture);
+        *texture = 0;
+    }
+    logoTextureId = textTextureId = 0;
+    overlayShader.reset();
 
     sceneShader.reset();
     presentShader.reset();
@@ -1595,6 +1677,24 @@ void VisualizerComponent::updateTransitions (float dt)
 
 void VisualizerComponent::renderOpenGL()
 {
+    // A paused preview draws nothing and hands Syphon and recording to the stage window.
+    if (! stageView && processor.previewPaused.load())
+    {
+        syphon.stop();
+        releaseReadback();
+        const void* self = this;
+        if (processor.outputOwner.compare_exchange_strong (self, nullptr))
+        {
+            processor.outputOwnerIsPreferred.store (false);
+            processor.syphonHasClients.store (false);
+            processor.renderWidth.store (0);
+        }
+
+        juce::OpenGLHelpers::clear (juce::Colour (0xff0b0b0d));
+        lastFrameTime = juce::Time::getMillisecondCounterHiRes();
+        return;
+    }
+
     if (sceneShader == nullptr || presentShader == nullptr)
     {
         juce::OpenGLHelpers::clear (juce::Colours::black);
@@ -1756,6 +1856,8 @@ void VisualizerComponent::renderOpenGL()
     presentShader->setUniform ("uFlash",      v[flash]);
     drawQuad();
 
+    drawOverlays (width, height, dt);
+
     if (offscreen)
     {
         if (recording)
@@ -1852,6 +1954,136 @@ void VisualizerComponent::captureFrame (int width, int height)
     }
 
     glBindBuffer (GL_PIXEL_PACK_BUFFER, 0);
+}
+
+//==============================================================================
+// Logo and text, over the final picture. Their show switches fade them in and out.
+void VisualizerComponent::drawOverlays (int width, int height, float dt)
+{
+    if (overlayShader == nullptr)
+        return;
+
+    const auto snapshot = processor.overlays.get();
+    auto param = [this] (const juce::String& id) { return processor.state.getRawParameterValue (id)->load(); };
+
+    const auto fadeStep = dt / 0.4f;
+    logoFade = juce::jlimit (0.0f, 1.0f, logoFade + (param (Params::logoShow) > 0.5f && snapshot.logo != nullptr ? fadeStep : -fadeStep));
+    textFade = juce::jlimit (0.0f, 1.0f, textFade + (param (Params::textShow) > 0.5f && snapshot.text != nullptr ? fadeStep : -fadeStep));
+
+    if (logoFade <= 0.0f && textFade <= 0.0f)
+        return;
+
+    auto upload = [] (juce::uint32& texture, juce::uint32& textureId, juce::uint32 id, const Overlays::Picture* picture)
+    {
+        if (textureId == id)
+            return;
+
+        textureId = id;
+        if (picture == nullptr)
+            return;
+
+        if (texture == 0)
+            glGenTextures (1, &texture);
+
+        glBindTexture (GL_TEXTURE_2D, texture);
+        glPixelStorei (GL_UNPACK_ALIGNMENT, 4);
+        glTexImage2D (GL_TEXTURE_2D, 0, GL_RGBA8, picture->frame.width, picture->frame.height, 0,
+                      GL_BGRA, GL_UNSIGNED_BYTE, picture->frame.pixels.data());
+        glGenerateMipmap (GL_TEXTURE_2D);   // smooth when shown small
+        glTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+        glTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        glTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    };
+
+    upload (logoTexture, logoTextureId, snapshot.logoId, snapshot.logo.get());
+    upload (textTexture, textTextureId, snapshot.textId, snapshot.text.get());
+
+    // Sizes in pixels: the logo by its height, the text by its line height.
+    const auto W = (float) width, H = (float) height;
+    const auto margin = H * 0.05f;
+    juce::Point<float> logoSize, textSize;
+
+    if (snapshot.logo != nullptr)
+    {
+        const auto& f = snapshot.logo->frame;
+        auto h = H * (0.05f + param (Params::logoSize) * 0.55f);
+        auto w = h * (float) f.width / (float) juce::jmax (1, f.height);
+        if (w > W - margin * 2.0f) { h *= (W - margin * 2.0f) / w; w = W - margin * 2.0f; }
+        logoSize = { w, h };
+    }
+
+    if (snapshot.text != nullptr)
+    {
+        const auto& f = snapshot.text->frame;
+        const auto scale = H * (0.02f + param (Params::textSize) * 0.18f) / juce::jmax (1.0f, snapshot.text->lineHeight);
+        textSize = { (float) f.width * scale, (float) f.height * scale };
+        if (textSize.x > W) textSize *= W / textSize.x;
+    }
+
+    // Place each in its corner/edge; if both share a position, stack them (logo first,
+    // or above the text at the bottom).
+    const auto logoPos = (int) param (Params::logoPosition), textPos = (int) param (Params::textPosition);
+    auto place = [&] (int pos, juce::Point<float> size, float shift)
+    {
+        const auto col = pos % 3, row = pos / 3;
+        const auto x = col == 0 ? margin : col == 1 ? (W - size.x) * 0.5f : W - margin - size.x;
+        const auto y = row == 0 ? margin : row == 1 ? (H - size.y) * 0.5f : H - margin - size.y;
+        return juce::Rectangle<float> (x, y + shift, size.x, size.y);
+    };
+
+    auto logoRect = place (logoPos, logoSize, 0.0f);
+    auto textRect = place (textPos, textSize, 0.0f);
+
+    if (logoPos == textPos && logoFade > 0.0f && textFade > 0.0f)
+    {
+        const auto gap = H * 0.01f;
+        const auto row = logoPos / 3;
+        const auto total = logoSize.y + gap + textSize.y;
+
+        if (row == 0)      { textRect = place (textPos, textSize, logoSize.y + gap); }
+        else if (row == 2) { logoRect = place (logoPos, logoSize, -(textSize.y + gap)); }
+        else
+        {
+            logoRect = place (logoPos, logoSize, (logoSize.y - total) * 0.5f);
+            textRect = place (textPos, textSize, (H - total) * 0.5f + logoSize.y + gap - (H - textSize.y) * 0.5f);
+        }
+    }
+
+    else if (logoFade > 0.0f && textFade > 0.0f && textRect.intersects (logoRect))
+    {
+        // Different positions that still collide (wide text, narrow window): move the text
+        // clear of the logo, above it at the bottom of the screen, below it elsewhere.
+        const auto gap = H * 0.01f;
+        textRect.setY (textPos / 3 == 2 ? logoRect.getY() - gap - textRect.getHeight() : logoRect.getBottom() + gap);
+    }
+
+    // The logo can pulse with the bass.
+    const auto pulse = 1.0f + param (Params::logoPulse) * 0.3f * processor.analyzer.getSource (Params::srcLow);
+    logoRect = logoRect.withSizeKeepingCentre (logoRect.getWidth() * pulse, logoRect.getHeight() * pulse);
+
+    glEnable (GL_BLEND);
+    glBlendFunc (GL_ONE, GL_ONE_MINUS_SRC_ALPHA);   // premultiplied alpha
+    glActiveTexture (GL_TEXTURE0);
+    overlayShader->use();
+    overlayShader->setUniform ("uImage", 0);
+
+    auto draw = [&] (juce::uint32 texture, juce::Rectangle<float> r, float opacity)
+    {
+        if (texture == 0 || opacity <= 0.0f || r.isEmpty())
+            return;
+
+        glBindTexture (GL_TEXTURE_2D, texture);
+        overlayShader->setUniform ("uRect", r.getX() / W * 2.0f - 1.0f, 1.0f - r.getBottom() / H * 2.0f,
+                                            r.getRight() / W * 2.0f - 1.0f, 1.0f - r.getY() / H * 2.0f);
+        overlayShader->setUniform ("uOpacity", opacity);
+        drawQuad();
+    };
+
+    if (snapshot.logo != nullptr) draw (logoTexture, logoRect, logoFade * param (Params::logoOpacity));
+    if (snapshot.text != nullptr) draw (textTexture, textRect, textFade * param (Params::textOpacity));
+
+    glDisable (GL_BLEND);
 }
 
 void VisualizerComponent::releaseReadback()

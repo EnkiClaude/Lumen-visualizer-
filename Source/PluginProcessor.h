@@ -7,6 +7,7 @@
 #include "MediaSource.h"
 #include "MidiLearn.h"
 #include "OscController.h"
+#include "Overlays.h"
 #include "Parameters.h"
 #include "PresetManager.h"
 #include "VideoRecorder.h"
@@ -61,6 +62,13 @@ public:
     PresetManager presets { state };
     CueSender cues { analyzer };
     VideoRecorder recorder;
+    Overlays overlays;
+
+    // Message thread: overlay text and its style (the text follows its position's column).
+    void setOverlayText (Overlays::TextStyle);
+
+    // Stops the main window's own copy of the visuals drawing (the stage window keeps going).
+    std::atomic<bool> previewPaused { false };
 
     // Message thread. Loads an image, video or 3D model (models load in the background)
     // and, unless told otherwise, switches Media mode on if it was off.

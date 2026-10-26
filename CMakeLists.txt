@@ -54,7 +54,8 @@ target_sources(Lumen PRIVATE
     Source/MediaCache.cpp
     Source/PresetManager.cpp
     Source/CueSender.cpp
-    Source/VideoRecorder.cpp)
+    Source/VideoRecorder.cpp
+    Source/Overlays.cpp)
 
 # Video and image decoding: AVFoundation/ImageIO on macOS, JUCE's image loader elsewhere.
 # FilePromises_mac.mm receives originals dragged from apps like Photos.

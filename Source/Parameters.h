@@ -69,7 +69,17 @@ namespace Params
     inline const juce::StringArray clipCycleNames { "Off", "1 bar", "2 bars", "4 bars", "8 bars", "16 bars" };
     inline constexpr int clipCycleBars[] { 0, 1, 2, 4, 8, 16 };
     inline const juce::StringArray clipOrderNames { "In Order", "Random" };
-    inline constexpr int firstClipNote = 36;   // MIDI C1 plays clip 1, C#1 clip 2, ...
+    inline constexpr int firstClipNote = 36;
+
+    // Overlays: a logo and a line or two of text drawn over the final picture, so they reach
+    // the stage window, Syphon and recordings. Shown only when switched on, with a fade.
+    // They belong to the event rather than the look, so presets leave them alone.
+    inline const juce::String logoShow { "logoShow" }, logoPosition { "logoPosition" }, logoSize { "logoSize" },
+                              logoOpacity { "logoOpacity" }, logoPulse { "logoPulse" },
+                              textShow { "textShow" }, textPosition { "textPosition" }, textSize { "textSize" },
+                              textOpacity { "textOpacity" };
+    inline const juce::StringArray overlayPositionNames { "Top Left", "Top", "Top Right", "Left", "Centre", "Right",
+                                                          "Bottom Left", "Bottom", "Bottom Right" };   // MIDI C1 plays clip 1, C#1 clip 2, ...
     inline const juce::StringArray modelStyleNames { "Shaded", "Wireframe", "Points", "X-Ray", "Original" };
     enum ModelStyle { styleShaded, styleWireframe, stylePoints, styleXRay, styleOriginal };
 
@@ -192,6 +202,23 @@ namespace Params
         clips->addChild (std::make_unique<juce::AudioParameterChoice> (juce::ParameterID { clipCycle, 1 }, "Clip Change", clipCycleNames, 0));
         clips->addChild (std::make_unique<juce::AudioParameterChoice> (juce::ParameterID { clipOrder, 1 }, "Clip Order", clipOrderNames, 0));
         layout.add (std::move (clips));
+
+        auto overlay = std::make_unique<juce::AudioProcessorParameterGroup> ("overlay", "Overlay", "|");
+        overlay->addChild (std::make_unique<juce::AudioParameterBool>   (juce::ParameterID { logoShow, 1 }, "Logo Show", false));
+        overlay->addChild (std::make_unique<juce::AudioParameterChoice> (juce::ParameterID { logoPosition, 1 }, "Logo Position", overlayPositionNames, 8));
+        overlay->addChild (std::make_unique<juce::AudioParameterFloat>  (juce::ParameterID { logoSize, 1 }, "Logo Size",
+                                                                          juce::NormalisableRange<float> (0.0f, 1.0f), 0.25f, twoDecimals()));
+        overlay->addChild (std::make_unique<juce::AudioParameterFloat>  (juce::ParameterID { logoOpacity, 1 }, "Logo Opacity",
+                                                                          juce::NormalisableRange<float> (0.0f, 1.0f), 1.0f, twoDecimals()));
+        overlay->addChild (std::make_unique<juce::AudioParameterFloat>  (juce::ParameterID { logoPulse, 1 }, "Logo Pulse",
+                                                                          juce::NormalisableRange<float> (0.0f, 1.0f), 0.0f, twoDecimals()));
+        overlay->addChild (std::make_unique<juce::AudioParameterBool>   (juce::ParameterID { textShow, 1 }, "Text Show", false));
+        overlay->addChild (std::make_unique<juce::AudioParameterChoice> (juce::ParameterID { textPosition, 1 }, "Text Position", overlayPositionNames, 7));
+        overlay->addChild (std::make_unique<juce::AudioParameterFloat>  (juce::ParameterID { textSize, 1 }, "Text Size",
+                                                                          juce::NormalisableRange<float> (0.0f, 1.0f), 0.3f, twoDecimals()));
+        overlay->addChild (std::make_unique<juce::AudioParameterFloat>  (juce::ParameterID { textOpacity, 1 }, "Text Opacity",
+                                                                          juce::NormalisableRange<float> (0.0f, 1.0f), 1.0f, twoDecimals()));
+        layout.add (std::move (overlay));
 
         auto analysis = std::make_unique<juce::AudioProcessorParameterGroup> ("analysis", "Analysis", "|");
         analysis->addChild (std::make_unique<juce::AudioParameterFloat> (juce::ParameterID { inputGain, 1 }, "Input Gain",
