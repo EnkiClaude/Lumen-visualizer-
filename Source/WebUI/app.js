@@ -15,7 +15,7 @@ const native = Object.fromEntries(
    "presetLoad", "presetStep", "presetSave", "presetDelete", "presetRefresh", "presetReveal",
    "clipAdd", "clipAddCurrent", "clipPlay", "clipStep", "clipRemove", "clipMove", "clipClear",
    "setSyphon", "cueSetEnabled", "cueSetTarget", "recordToggle", "recordSettings", "recordReveal", "setRenderScale",
-   "previewToggle", "logoChoose", "logoClear", "overlaySetText"]
+   "previewToggle", "logoChoose", "logoClear", "overlaySetText", "routeAdd"]
     .map((name) => [name, Juce.getNativeFunction(name)]));
 
 // Shorter labels than the host-facing parameter names, where those are long.
@@ -32,10 +32,14 @@ const labels = {
   logoPulse: "Bass Pulse",
   textSize: "Size",
   textOpacity: "Opacity",
+  stepsGlide: "Glide",
+  envAttack: "Attack",
+  envDecay: "Decay",
 };
 const cycleLabels = ["Off", "Scenes", "Palettes", "Both", "All"];
 const nameOf = (id) => labels[id]
   ?? (/^fx\dAmt$/.test(id) ? "Amount" : /^fx\dDepth$/.test(id) ? "Reaction" : null)
+  ?? (/^lfo\dPhase$/.test(id) ? "Phase" : /^lfo\dHz$/.test(id) ? "Rate" : null)
   ?? paramInfo[id]?.name ?? id;
 
 const icons = {
@@ -318,7 +322,7 @@ function buildPalettes() {
 function buildRoutes() {
   const container = $("#routes");
 
-  for (let slot = 1; slot <= 8; ++slot) {
+  for (let slot = 1; slot <= info.numModSlots; ++slot) {
     const route = el("div", "route");
     const head = el("div", "route-head");
     const source = el("select");
@@ -897,11 +901,195 @@ function applyCueStatus(cues) {
 }
 
 // ---------------------------------------------------------------------------
+// Modulators: LFOs, step sequencer, envelope, macros
+
+const sourceIndex = (name) => info.sources.indexOf(name);
+const scopes = [];   // { canvas, index, history }
+
+function makeScope(canvas, source) {
+  const scope = { canvas, index: sourceIndex(source) - 1, history: [] };
+  scopes.push(scope);
+  return scope;
+}
+
+function drawScopes(values) {
+  const page = $("[data-page=modulators]");
+  for (const scope of scopes) {
+    scope.history.push(values[scope.index] ?? 0);
+    if (scope.history.length > 120) scope.history.shift();
+    if (!page.classList.contains("selected")) continue;
+
+    const { canvas, history } = scope;
+    const ratio = window.devicePixelRatio || 1;
+    const w = canvas.clientWidth * ratio, h = canvas.clientHeight * ratio;
+    if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
+
+    const g = canvas.getContext("2d");
+    g.clearRect(0, 0, w, h);
+    g.lineWidth = 1.5 * ratio;
+    g.strokeStyle = "#6aa8ff";
+    g.shadowColor = "rgba(61, 139, 255, 0.8)";
+    g.shadowBlur = 6 * ratio;
+    g.beginPath();
+    history.forEach((v, i) => {
+      const x = (i / 119) * (w - 6 * ratio);
+      const y = h - 2 * ratio - v * (h - 4 * ratio);
+      i === 0 ? g.moveTo(x, y) : g.lineTo(x, y);
+    });
+    g.stroke();
+
+    const last = history[history.length - 1] ?? 0;   // the live value, as a dot
+    g.fillStyle = "#fff";
+    g.beginPath();
+    g.arc(((history.length - 1) / 119) * (w - 6 * ratio), h - 2 * ratio - last * (h - 4 * ratio), 2.5 * ratio, 0, Math.PI * 2);
+    g.fill();
+  }
+}
+
+// "Send to": the routes using this source, and a menu to add one.
+function buildModRoutes(container, sourceName) {
+  const source = sourceIndex(sourceName);
+  const chips = el("div", "route-chips");
+  const add = el("select", "send-to");
+  add.append(new Option("Send to…", ""));
+  info.destinations.forEach((name, i) => { if (i > 0) add.append(new Option(name, i)); });
+  container.append(chips, add);
+
+  const slots = [];
+  for (let n = 1; n <= info.numModSlots; ++n)
+    slots.push({ src: Juce.getComboBoxState(`mod${n}Src`), dst: Juce.getComboBoxState(`mod${n}Dst`), amt: Juce.getSliderState(`mod${n}Amt`) });
+
+  const render = () => {
+    chips.replaceChildren();
+    slots.forEach((slot) => {
+      if (slot.src.getChoiceIndex() !== source || slot.dst.getChoiceIndex() === 0) return;
+      const amount = slot.amt.getScaledValue();
+      const chip = el("span", "route-chip");
+      chip.append(el("span", "", info.destinations[slot.dst.getChoiceIndex()]),
+                  el("span", "chip-amount", (amount > 0 ? "+" : "") + amount.toFixed(2)));
+      const remove = el("button", "", "&times;");
+      remove.title = "Remove this route";
+      remove.onclick = () => slot.src.setChoiceIndex(0);
+      chip.append(remove);
+      chip.title = "Change the amount on the Routes tab";
+      chips.append(chip);
+    });
+  };
+
+  slots.forEach((slot) => {
+    for (const state of [slot.src, slot.dst, slot.amt]) state.valueChangedEvent.addListener(render);
+  });
+  render();
+
+  add.addEventListener("change", () => {
+    const destination = Number(add.value);
+    add.value = "";
+    if (!destination) return;
+    native.routeAdd(source, destination, 0.5).then((slot) => {
+      if (slot < 0) add.title = "All routes are in use: free one on the Routes tab";
+    });
+  });
+}
+
+function buildLfos() {
+  const container = $("#lfos");
+
+  for (let n = 1; n <= 3; ++n) {
+    const card = el("div", "card modulator" + (n > 1 ? " spaced" : ""));
+    card.dataset.source = `LFO ${n}`;
+    card.innerHTML = `
+      <div class="mod-head"><span class="mod-title">LFO ${n}</span><canvas class="mod-scope"></canvas></div>
+      <div class="row"><span class="row-label">Shape</span><select class="lfo-shape"></select></div>
+      <div class="row"><span class="row-label">Timing</span><div class="segmented compact lfo-timing"></div></div>
+      <div class="row lfo-div-row"><span class="row-label">Rate</span><select class="lfo-div"></select></div>
+      <div class="lfo-hz-row"></div>
+      <div class="lfo-phase-row"></div>
+      <div class="row"><span class="row-label">Both ways (±)</span><button class="switch lfo-bipolar" role="switch" title="Swing settings up and down around where they're set, rather than only up"><span></span></button></div>
+      <div class="mod-routes"></div>`;
+    container.append(card);
+
+    bindSelect($(".lfo-shape", card), `lfo${n}Shape`);
+    bindSegmented($(".lfo-timing", card), `lfo${n}Timing`);
+    bindSelect($(".lfo-div", card), `lfo${n}Div`);
+    $(".lfo-hz-row", card).append(createSliderRow(`lfo${n}Hz`));
+    $(".lfo-phase-row", card).append(createSliderRow(`lfo${n}Phase`));
+    bindShowSwitch($(".lfo-bipolar", card), `lfo${n}Bipolar`);
+
+    // Synced LFOs pick a note length; free ones a rate in Hz.
+    bindChoice(`lfo${n}Timing`, (index) => {
+      $(".lfo-div-row", card).hidden = index !== 0;
+      $(".lfo-hz-row", card).hidden = index === 0;
+    });
+  }
+}
+
+function buildSteps() {
+  const container = $("#steps");
+  const states = [];
+  const bars = [];
+
+  for (let i = 1; i <= info.maxSteps; ++i) {
+    const state = Juce.getSliderState(`step${i}`);
+    const bar = el("div", "step");
+    const fill = el("div", "step-fill");
+    bar.append(fill);
+    bar.title = `Step ${i}`;
+    container.append(bar);
+    const render = () => { fill.style.height = `${Math.round(state.getNormalisedValue() * 100)}%`; };
+    state.valueChangedEvent.addListener(render);
+    render();
+    states.push(state);
+    bars.push(bar);
+  }
+
+  // Click or drag across the bars to draw the pattern.
+  const setFromPointer = (event) => {
+    for (let i = 0; i < bars.length; ++i) {
+      const box = bars[i].getBoundingClientRect();
+      if (event.clientX >= box.left && event.clientX < box.right + 2) {
+        const value = Math.min(1, Math.max(0, (box.bottom - event.clientY) / box.height));
+        states[i].sliderDragStarted();
+        states[i].setNormalisedValue(value);
+        states[i].sliderDragEnded();
+        bars[i].firstChild.style.height = `${Math.round(value * 100)}%`;
+      }
+    }
+  };
+  container.addEventListener("pointerdown", (event) => {
+    container.setPointerCapture(event.pointerId);
+    setFromPointer(event);
+  });
+  container.addEventListener("pointermove", (event) => {
+    if (container.hasPointerCapture(event.pointerId)) setFromPointer(event);
+  });
+
+  // Steps past the pattern's length are dimmed.
+  bindSelect($("#steps-length"), "stepsLength");
+  bindChoice("stepsLength", (index, choices) => {
+    const length = Number(choices[index] ?? 8);
+    bars.forEach((bar, i) => bar.classList.toggle("unused", i >= length));
+  });
+  bindSelect($("#steps-rate"), "stepsRate");
+}
+
+function buildModulators() {
+  buildLfos();
+  buildSteps();
+  bindSelect($("#env-trigger"), "envTrigger");
+
+  for (const card of $$(".modulator")) {
+    const scope = $(".mod-scope", card);
+    if (scope) makeScope(scope, card.dataset.source);
+    buildModRoutes($(".mod-routes", card), card.dataset.source);
+  }
+}
+
+// ---------------------------------------------------------------------------
 // Meters, status, OSC
 
 function buildMeters() {
   const footer = $("#meters");
-  const levels = info.sources.slice(1).map((name) => {
+  const levels = info.sources.slice(1, info.numAudioSources).map((name) => {
     const meter = el("div", "meter");
     const bar = el("div", "bar");
     const level = el("div", "level");
@@ -914,6 +1102,7 @@ function buildMeters() {
 
   backend.addEventListener("meters", (values) => {
     values.forEach((v, i) => { if (levels[i]) levels[i].style.height = `${Math.round(v * 100)}%`; });
+    drawScopes(values);
   });
 }
 
@@ -955,7 +1144,8 @@ function buildOscAddresses() {
 const choiceIds = new Set(window.__JUCE__.initialisationData.__juce__comboBoxes ?? []);
 
 function groupOf(id) {
-  if (/^mod\d/.test(id)) return "Modulation";
+  if (/^mod\d/.test(id)) return "Routes";
+  if (/^(lfo|step|env|macro)/.test(id)) return "Modulators";
   if (/^fx\d/.test(id) || id.startsWith("media") || id.startsWith("model")) return "Media";
   if (["inputGain", "attack", "release", "onsetSensitivity", "fallbackBpm", "analyseBus"].includes(id)) return "Audio";
   if (id.startsWith("cycle") || id === "transition") return "Auto Cycle";
@@ -965,7 +1155,7 @@ function groupOf(id) {
 
 const searchIndex = info.params.map((p) => {
   // Numbered controls (layers, routes) need their full name to make sense out of context.
-  const label = /^(fx|mod)\d|^model/.test(p.id) ? p.name : nameOf(p.id);
+  const label = /^(fx|mod|lfo)\d|^model|^steps|^env/.test(p.id) ? p.name : nameOf(p.id);
   return { id: p.id, label, group: groupOf(p.id), text: `${label} ${p.name} ${groupOf(p.id)}`.toLowerCase() };
 });
 const resultRows = new Map();   // built on first match, then reused
@@ -1108,6 +1298,7 @@ function init() {
   bindSegmented($("#analyse-bus"), "analyseBus");
   buildPalettes();
   buildRoutes();
+  buildModulators();
   buildMedia();
   buildLibrary();
   buildSyphon();

@@ -189,6 +189,7 @@ void AudioAnalyzer::analyseFrame (float dt)
     {
         onsetEnvelope = 1.0f;
         lastOnsetTime = now;
+        lastOnsetOut.store (now);
     }
 
     fluxMean += (flux - fluxMean) * (1.0f - std::exp (-dt / 0.5f));
@@ -205,12 +206,14 @@ void AudioAnalyzer::analyseFrame (float dt)
     // --- Beat / bar ramps: host transport when playing, otherwise a free-running clock.
     double beats;
     int beatsPerBar = 4;
+    double bpm = settings.fallbackBpm->load();
 
     if (transportValid.load() && transportPlaying.load())
     {
         const auto elapsed = (now - transportStamp.load()) * 0.001;
         beats       = transportPpq.load() + elapsed * transportBpm.load() / 60.0;
         beatsPerBar = transportBeatsPerBar.load();
+        bpm          = transportBpm.load();
         freeRunBeats = beats;
     }
     else
@@ -237,6 +240,8 @@ void AudioAnalyzer::analyseFrame (float dt)
         outputs[i].store (smoothed[i], std::memory_order_relaxed);
 
     beatsOut.store (beats);
+    beatsStampOut.store (now);
+    bpmOut.store (bpm);
     beatsPerBarOut.store (beatsPerBar);
 
     // --- Waveform: 1024 samples decimated to 128 points, starting at a rising zero

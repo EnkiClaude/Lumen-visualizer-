@@ -51,11 +51,44 @@ namespace Params
     inline constexpr Visual randomisable[] { zoom, warp, kaleido, complexity, trails, echoZoom, echoTwist, wave };
 
     //==============================================================================
-    // Audio cues produced by the analyser. All are 0..1.
-    enum Source { srcNone, srcLevel, srcLow, srcMid, srcHigh, srcOnset, srcBrightness, srcBeat, srcBar, numSources };
+    // Modulation sources, all 0..1: the analyser's audio cues, then the modulators (LFOs, a step
+    // sequencer, an envelope and two macro knobs; see Modulators.h). Only ever append, so
+    // saved routes keep their sources.
+    enum Source { srcNone, srcLevel, srcLow, srcMid, srcHigh, srcOnset, srcBrightness, srcBeat, srcBar,
+                  numAudioSources,
+                  srcLfo1 = numAudioSources, srcLfo2, srcLfo3, srcSteps, srcEnvelope, srcMacro1, srcMacro2,
+                  numSources };
 
     inline const juce::StringArray sourceNames { "None", "Level", "Low", "Mid", "High",
-                                                 "Onset", "Brightness", "Beat Ramp", "Bar Ramp" };
+                                                 "Onset", "Brightness", "Beat Ramp", "Bar Ramp",
+                                                 "LFO 1", "LFO 2", "LFO 3", "Steps", "Envelope", "Macro 1", "Macro 2" };
+
+    //==============================================================================
+    // Modulators
+    inline constexpr int numLfos = 3;
+    inline juce::String lfoId (int lfo, const char* setting) { return "lfo" + juce::String (lfo + 1) + setting; }   // e.g. lfo1Shape
+
+    enum LfoShape { shapeSine, shapeTriangle, shapeSawUp, shapeSawDown, shapeSquare, shapeRandom, shapeSmoothRandom };
+    inline const juce::StringArray lfoShapeNames { "Sine", "Triangle", "Saw Up", "Saw Down", "Square", "Random", "Smooth Random" };
+    inline const juce::StringArray lfoTimingNames { "Sync", "Free" };
+
+    // Tempo divisions, as beats per cycle (4/4).
+    inline const juce::StringArray divisionNames { "8 bars", "4 bars", "2 bars", "1 bar", "1/2", "1/4", "1/8", "1/16" };
+    inline constexpr double divisionBeats[] { 32.0, 16.0, 8.0, 4.0, 2.0, 1.0, 0.5, 0.25 };
+
+    inline constexpr int maxSteps = 16;
+    inline juce::String stepId (int step) { return "step" + juce::String (step + 1); }
+    inline const juce::String stepsLength { "stepsLength" }, stepsRate { "stepsRate" }, stepsGlide { "stepsGlide" };
+    inline const juce::StringArray stepsLengthNames { "2", "3", "4", "5", "6", "7", "8", "12", "16" };
+    inline constexpr int stepsLengths[] { 2, 3, 4, 5, 6, 7, 8, 12, 16 };
+    inline constexpr float defaultSteps[maxSteps] { 1.0f, 0.2f, 0.6f, 0.1f, 0.85f, 0.3f, 0.5f, 0.0f,
+                                                     1.0f, 0.4f, 0.7f, 0.2f, 0.9f, 0.1f, 0.6f, 0.3f };
+
+    inline const juce::String envTrigger { "envTrigger" }, envAttack { "envAttack" }, envDecay { "envDecay" };
+    inline const juce::StringArray envTriggerNames { "Each hit (onset)", "Every beat", "Every 2 beats", "Every bar", "Every 2 bars" };
+    inline constexpr double envTriggerBeats[] { 0.0, 1.0, 2.0, 4.0, 8.0 };   // 0: on each detected hit
+
+    inline const juce::String macro1 { "macro1" }, macro2 { "macro2" };
 
     //==============================================================================
     // Media mode: an image or video, processed by a stack of audio-reactive effect layers.
@@ -69,7 +102,7 @@ namespace Params
     inline const juce::StringArray clipCycleNames { "Off", "1 bar", "2 bars", "4 bars", "8 bars", "16 bars" };
     inline constexpr int clipCycleBars[] { 0, 1, 2, 4, 8, 16 };
     inline const juce::StringArray clipOrderNames { "In Order", "Random" };
-    inline constexpr int firstClipNote = 36;
+    inline constexpr int firstClipNote = 36;   // MIDI C1 plays clip 1, C#1 clip 2, ...
 
     // Overlays: a logo and a line or two of text drawn over the final picture, so they reach
     // the stage window, Syphon and recordings. Shown only when switched on, with a fade.
@@ -79,7 +112,7 @@ namespace Params
                               textShow { "textShow" }, textPosition { "textPosition" }, textSize { "textSize" },
                               textOpacity { "textOpacity" };
     inline const juce::StringArray overlayPositionNames { "Top Left", "Top", "Top Right", "Left", "Centre", "Right",
-                                                          "Bottom Left", "Bottom", "Bottom Right" };   // MIDI C1 plays clip 1, C#1 clip 2, ...
+                                                          "Bottom Left", "Bottom", "Bottom Right" };
     inline const juce::StringArray modelStyleNames { "Shaded", "Wireframe", "Points", "X-Ray", "Original" };
     enum ModelStyle { styleShaded, styleWireframe, stylePoints, styleXRay, styleOriginal };
 
@@ -124,16 +157,19 @@ namespace Params
 
     //==============================================================================
     // Modulation matrix: each slot routes one source to one visual parameter.
-    inline constexpr int numModSlots = 8;
+    inline constexpr int numModSlots = 12;
 
     inline juce::String slotSource (int slot)      { return "mod" + juce::String (slot + 1) + "Src"; }
     inline juce::String slotDestination (int slot) { return "mod" + juce::String (slot + 1) + "Dst"; }
     inline juce::String slotAmount (int slot)      { return "mod" + juce::String (slot + 1) + "Amt"; }
 
+    // Destinations: "None", the visual settings, then each effect layer's amount.
     inline juce::StringArray destinationNames()
     {
         juce::StringArray names { "None" };
         names.addArray (visualNames);
+        for (int l = 0; l < numEffectLayers; ++l)
+            names.add ("Layer " + juce::String (l + 1) + " Amount");
         return names;
     }
 
@@ -147,6 +183,10 @@ namespace Params
         { srcHigh,       warp + 1,       0.4f  },
         { srcLevel,      brightness + 1, 0.3f  },
         { srcLow,        modelSize + 1,  0.25f },   // 3D models pulse with the bass
+        { srcNone,       0,              0.0f  },
+        { srcNone,       0,              0.0f  },
+        { srcNone,       0,              0.0f  },
+        { srcNone,       0,              0.0f  },
         { srcNone,       0,              0.0f  },
         { srcNone,       0,              0.0f  },
     };
@@ -237,6 +277,48 @@ namespace Params
         analysis->addChild (std::make_unique<juce::AudioParameterChoice> (juce::ParameterID { analyseBus, 1 }, "Analyse",
                                                                           juce::StringArray { "Main Input", "Sidechain" }, 0));
         layout.add (std::move (analysis));
+
+        auto modulators = std::make_unique<juce::AudioProcessorParameterGroup> ("modulators", "Modulators", "|");
+        for (int n = 0; n < numLfos; ++n)
+        {
+            const auto prefix = "LFO " + juce::String (n + 1) + " ";
+            modulators->addChild (std::make_unique<juce::AudioParameterChoice> (juce::ParameterID { lfoId (n, "Shape"), 1 }, prefix + "Shape",
+                                                                                lfoShapeNames, n == 1 ? shapeTriangle : (n == 2 ? shapeSmoothRandom : shapeSine)));
+            modulators->addChild (std::make_unique<juce::AudioParameterChoice> (juce::ParameterID { lfoId (n, "Timing"), 1 }, prefix + "Timing",
+                                                                                lfoTimingNames, 0));
+            modulators->addChild (std::make_unique<juce::AudioParameterChoice> (juce::ParameterID { lfoId (n, "Div"), 1 }, prefix + "Rate (Sync)",
+                                                                                divisionNames, n == 0 ? 3 : (n == 1 ? 2 : 4)));
+            modulators->addChild (std::make_unique<juce::AudioParameterFloat> (juce::ParameterID { lfoId (n, "Hz"), 1 }, prefix + "Rate (Free)",
+                                                                               juce::NormalisableRange<float> (0.02f, 10.0f, 0.0f, 0.3f), 0.25f,
+                                                                               juce::AudioParameterFloatAttributes().withLabel ("Hz")
+                                                                                   .withStringFromValueFunction ([] (float v, int) { return juce::String (v, v < 1.0f ? 2 : 1); })));
+            modulators->addChild (std::make_unique<juce::AudioParameterFloat> (juce::ParameterID { lfoId (n, "Phase"), 1 }, prefix + "Phase",
+                                                                               juce::NormalisableRange<float> (0.0f, 1.0f), 0.0f, twoDecimals()));
+            modulators->addChild (std::make_unique<juce::AudioParameterBool> (juce::ParameterID { lfoId (n, "Bipolar"), 1 }, prefix + "Both Ways", true));
+        }
+
+        modulators->addChild (std::make_unique<juce::AudioParameterChoice> (juce::ParameterID { stepsLength, 1 }, "Steps Length", stepsLengthNames, 6));
+        modulators->addChild (std::make_unique<juce::AudioParameterChoice> (juce::ParameterID { stepsRate, 1 }, "Steps Rate", divisionNames, 5));
+        modulators->addChild (std::make_unique<juce::AudioParameterFloat> (juce::ParameterID { stepsGlide, 1 }, "Steps Glide",
+                                                                           juce::NormalisableRange<float> (0.0f, 1.0f), 0.0f, twoDecimals()));
+        for (int i = 0; i < maxSteps; ++i)
+            modulators->addChild (std::make_unique<juce::AudioParameterFloat> (juce::ParameterID { stepId (i), 1 }, "Step " + juce::String (i + 1),
+                                                                               juce::NormalisableRange<float> (0.0f, 1.0f), defaultSteps[i], twoDecimals()));
+
+        modulators->addChild (std::make_unique<juce::AudioParameterChoice> (juce::ParameterID { envTrigger, 1 }, "Envelope Trigger", envTriggerNames, 0));
+        modulators->addChild (std::make_unique<juce::AudioParameterFloat> (juce::ParameterID { envAttack, 1 }, "Envelope Attack",
+                                                                           juce::NormalisableRange<float> (0.0f, 2.0f, 0.0f, 0.4f), 0.01f,
+                                                                           juce::AudioParameterFloatAttributes().withLabel ("s")
+                                                                               .withStringFromValueFunction ([] (float v, int) { return juce::String (v, 2); })));
+        modulators->addChild (std::make_unique<juce::AudioParameterFloat> (juce::ParameterID { envDecay, 1 }, "Envelope Decay",
+                                                                           juce::NormalisableRange<float> (0.02f, 4.0f, 0.0f, 0.4f), 0.4f,
+                                                                           juce::AudioParameterFloatAttributes().withLabel ("s")
+                                                                               .withStringFromValueFunction ([] (float v, int) { return juce::String (v, 2); })));
+        modulators->addChild (std::make_unique<juce::AudioParameterFloat> (juce::ParameterID { macro1, 1 }, "Macro 1",
+                                                                           juce::NormalisableRange<float> (0.0f, 1.0f), 0.0f, twoDecimals()));
+        modulators->addChild (std::make_unique<juce::AudioParameterFloat> (juce::ParameterID { macro2, 1 }, "Macro 2",
+                                                                           juce::NormalisableRange<float> (0.0f, 1.0f), 0.0f, twoDecimals()));
+        layout.add (std::move (modulators));
 
         auto mod = std::make_unique<juce::AudioProcessorParameterGroup> ("mod", "Modulation", "|");
         for (int s = 0; s < numModSlots; ++s)

@@ -31,8 +31,8 @@
     <button data-page="visuals" class="selected">Visuals</button>
     <button data-page="media">Media</button>
     <button data-page="library">Library</button>
-    <button data-page="modulation" title="Modulation">Mod</button>
-    <button data-page="audio">Audio</button>
+    <button data-page="modulators">Modulators</button>
+    <button data-page="modulation" title="Send audio cues and modulators to settings">Routes</button>
     <button data-page="control">Control</button>
     <button data-page="output">Output</button>
   </nav>
@@ -169,24 +169,59 @@
       <p class="note">Drop several files on the visuals to add them as clips. Drag clips in the list to reorder them. MIDI notes from C1 upward play clips 1, 2, 3&hellip; and MIDI Program Change loads presets in list order.</p>
     </section>
 
-    <!-- Modulation -->
+    <!-- Modulators: LFOs, steps, envelope, macros -->
+    <section class="page" data-page="modulators">
+      <p class="note">Modulators move settings on their own, in time with the music. Pick a setting under <em>Send to</em> on any of them, or use them on the Routes tab and in the effect layers' <em>React to</em> menus.</p>
+
+      <h2><i class="dot-accent blue"></i>LFOs <span class="count">3</span></h2>
+      <div id="lfos"></div>
+
+      <h2><i class="dot-accent pink"></i>Step Sequencer</h2>
+      <div class="card modulator" data-source="Steps">
+        <div class="mod-head"><span class="mod-title">Steps</span><canvas class="mod-scope"></canvas></div>
+        <div class="steps" id="steps"></div>
+        <div class="row"><span class="row-label">Length</span><select id="steps-length"></select></div>
+        <div class="row"><span class="row-label">Rate</span><select id="steps-rate"></select></div>
+        <div data-sliders="stepsGlide"></div>
+        <div class="mod-routes"></div>
+      </div>
+
+      <h2><i class="dot-accent amber"></i>Envelope</h2>
+      <div class="card modulator" data-source="Envelope">
+        <div class="mod-head"><span class="mod-title">Envelope</span><canvas class="mod-scope"></canvas></div>
+        <div class="row"><span class="row-label">Trigger</span><select id="env-trigger"></select></div>
+        <div data-sliders="envAttack envDecay"></div>
+        <div class="mod-routes"></div>
+      </div>
+
+      <h2><i class="dot-accent green"></i>Macros</h2>
+      <div class="card modulator" data-source="Macro 1">
+        <div data-sliders="macro1"></div>
+        <div class="mod-routes"></div>
+      </div>
+      <div class="card modulator spaced" data-source="Macro 2">
+        <div data-sliders="macro2"></div>
+        <div class="mod-routes"></div>
+      </div>
+      <p class="note">Macros are knobs that drive several settings at once: send one to Zoom, Warp and a layer amount, then MIDI-learn the macro to a single knob on your controller.</p>
+    </section>
+
+    <!-- Routes (modulation matrix) -->
     <section class="page" data-page="modulation">
-      <p class="note">Each route sends an audio cue to a visual setting. Positive amounts push the setting up as the cue rises; negative amounts push it down.</p>
+      <p class="note">Each route sends an audio cue or a modulator to a setting. Positive amounts push the setting up as the source rises; negative amounts push it down. LFOs set to <em>both ways</em> swing it up and down.</p>
       <div class="card" id="routes"></div>
     </section>
 
-    <!-- Audio -->
-    <section class="page" data-page="audio">
-      <h2>Input</h2>
+
+    <!-- Control -->
+    <section class="page" data-page="control">
+      <h2><i class="dot-accent green"></i>Audio Input</h2>
       <div class="card">
         <div class="segmented" id="analyse-bus"></div>
         <div data-sliders="inputGain attack release onsetSensitivity fallbackBpm"></div>
       </div>
       <p class="note">Attack and Release smooth the Level, band and Brightness cues. Free BPM drives the beat ramps and auto cycle when the host isn't playing, and in the standalone app.</p>
-    </section>
 
-    <!-- Control -->
-    <section class="page" data-page="control">
       <h2>MIDI</h2>
       <div class="card">
         <p class="note inset">Map any slider to a knob or fader on your controller.</p>

@@ -28,9 +28,11 @@ The standalone app is in `build/Lumen_artefacts/Release/Standalone/Lumen.app`.
 ## How it works
 
 ```
-audio thread ──► lock-free FIFO ──► analyser thread ──► cues (0..1) ──► mod matrix ──► OpenGL shader
-     │                                                                     ▲
-     └─ MIDI CC (learned) ─────────────► parameters ◄── OSC (UDP) ◄────────┘ (also DAW automation)
+audio thread ──► lock-free FIFO ──► analyser thread ──► audio cues (0..1) ──┐
+                                                                           ├──► routes ──► OpenGL shader
+                          LFOs, step sequencer, envelope, macros ──────────┘        ▲
+                                                                                    │
+MIDI CC (learned), OSC (UDP), DAW automation ──────────────► parameters ────────────┘
 ```
 
 | Part | File |
@@ -43,6 +45,7 @@ audio thread ──► lock-free FIFO ──► analyser thread ──► cues (
 | Shader renderer | `Source/VisualizerComponent.*` |
 | Image/video loading (AVFoundation and ImageIO on macOS) | `Source/MediaSource.*`, `Source/MediaDecoders_*` |
 | 3D model loading (OBJ/STL, glTF via [cgltf](https://github.com/jkuhlmann/cgltf), USD via ModelIO) | `Source/ModelLoader*`, `Source/ThirdParty/cgltf.h` |
+| Modulators: LFOs, step sequencer, envelope, macros | `Source/Modulators.*` |
 | Presets (factory and user) | `Source/PresetManager.*` |
 | Decoded-media cache for fast clip switching | `Source/MediaCache.*` |
 | Syphon video output | `Source/SyphonOutput*` |
@@ -229,10 +232,30 @@ it's open. With several Lumen instances, each one is a separate Syphon source na
 **Level, Low, Mid, High, Brightness** are smoothed by the Attack/Release settings.
 **Onset** jumps to 1 on each transient and then decays; *Onset Sens* sets the threshold.
 **Beat Ramp / Bar Ramp** are 0→1 sawtooth ramps locked to the host tempo. When the host
-is stopped, or in the standalone app, they run at *Free BPM*.
+is stopped, or in the standalone app, they run at *Free BPM*. The input settings (gain,
+attack/release, onset sensitivity, Free BPM, sidechain) are under **Audio Input** on the
+**Control** tab.
+
+### Modulators and routes
+The **Routes** tab is the modulation matrix: 12 slots, each sending a *source* to a setting
+by a positive or negative amount. Settings include every Visuals and 3D model control, plus
+each effect layer's amount. The **Modulators** tab adds sources that move things on their own:
+
+| Modulator | What it does |
+|---|---|
+| **LFO 1-3** | A repeating wave: Sine, Triangle, Saw Up, Saw Down, Square, Random (a new value each cycle) or Smooth Random (glides between random values). **Sync** locks it to the tempo (8 bars down to 1/16 notes); **Free** runs at 0.02-10 Hz. **Phase** offsets it, so two LFOs can move against each other. **Both ways** swings a setting down as well as up around where you've set it. |
+| **Steps** | A step sequencer: draw up to 16 values by clicking or dragging across the bars, choose the length and note value, and add **Glide** to slide between steps. |
+| **Envelope** | Jumps up and fades away on each detected hit (onset), every beat, 2 beats, bar or 2 bars, with its own **Attack** and **Decay** times. |
+| **Macro 1-2** | Plain knobs. Send one to several settings, then MIDI-learn it, and a single knob on your controller sweeps them all together. |
+
+Each modulator shows its live output. Use **Send to...** on its card to route it to a
+setting in the first free slot; the routes it drives are listed underneath (click x to
+remove one, set the amount on the Routes tab). Modulators also appear in each effect layer's
+**React to** menu. Their settings are saved in presets, and every one of them can be
+automated, MIDI-learned or sent over OSC like any other control.
 
 ### Sidechain
-Enable the sidechain input in your DAW and choose *Sidechain* on the **Audio** tab. The visuals
+Enable the sidechain input in your DAW and choose *Sidechain* under **Audio Input** on the **Control** tab. The visuals
 then follow, say, the kick drum, while Lumen sits on another track.
 
 ### MIDI

@@ -6,6 +6,7 @@
 #include "MediaCache.h"
 #include "MediaSource.h"
 #include "MidiLearn.h"
+#include "Modulators.h"
 #include "OscController.h"
 #include "Overlays.h"
 #include "Parameters.h"
@@ -49,12 +50,19 @@ public:
     // Base visual values plus modulation, each clamped to 0..1. Safe from any thread.
     std::array<float, Params::numVisuals> getModulatedVisuals() const;
 
+    // Any modulation source's current value, 0..1: audio cue or modulator. Safe from any thread.
+    float getSourceValue (int source) const;
+
+    // Message thread: routes a source to a destination in the first free slot (-1 if none).
+    int addRoute (int source, int destination, float amount);
+
     // Effect layers with their audio reaction applied. Safe from any thread.
     struct EffectLayer { int type = 0; float amount = 0.0f; };
     std::array<EffectLayer, Params::numEffectLayers> getEffectLayers() const;
 
     juce::AudioProcessorValueTreeState state;
     AudioAnalyzer analyzer;
+    Modulators modulators { state, analyzer };
     MidiLearn midiLearn;
     OscController osc;
     MediaSource media;

@@ -175,6 +175,7 @@ juce::WebBrowserComponent::Options LumenEditor::createWebOptions()
     add ("clipClear",      [this] (auto&)   { processor.clearClips(); return juce::var(); });
 
     add ("setSyphon",      [this] (auto& a) { processor.syphonEnabled.store ((bool) a[0]); return juce::var(); });
+    add ("routeAdd",       [this] (auto& a) { return juce::var (processor.addRoute ((int) a[0], (int) a[1], (float) (double) a[2])); });
     add ("previewToggle",  [this] (auto&)   { processor.previewPaused.store (! processor.previewPaused.load()); return statusState(); });
 
     // Overlays
@@ -279,6 +280,14 @@ juce::var LumenEditor::describeForPage() const
     result->setProperty ("palettes", palettes);
     result->setProperty ("params", params);
     result->setProperty ("sources", sources);
+    result->setProperty ("numAudioSources", (int) Params::numAudioSources);
+    result->setProperty ("numModSlots", Params::numModSlots);
+    result->setProperty ("maxSteps", Params::maxSteps);
+
+    juce::Array<juce::var> destinations;
+    for (auto& name : Params::destinationNames())
+        destinations.add (name);
+    result->setProperty ("destinations", destinations);
 
     juce::Array<juce::var> recordSizes, recordCodecs, cueNames;
     for (auto& name : VideoRecorder::sizeNames)  recordSizes.add (name);
@@ -479,7 +488,7 @@ void LumenEditor::timerCallback()
     // Live cue levels for the page's meters
     juce::Array<juce::var> meters;
     for (int src = 1; src < Params::numSources; ++src)
-        meters.add (processor.analyzer.getSource (src));
+        meters.add (processor.getSourceValue (src));   // audio cues, then modulators
     browser->emitEventIfBrowserIsVisible ("meters", meters);
 
     if (const auto change = processor.midiLearn.getChangeCount(); change != lastLearnChange)

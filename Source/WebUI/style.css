@@ -794,3 +794,63 @@ input[type="color"] {
 }
 input[type="color"]::-webkit-color-swatch-wrapper { padding: 0; }
 input[type="color"]::-webkit-color-swatch { border: 0; border-radius: 999px; }
+
+/* Seven tabs: each as wide as its label, sharing what's left */
+.tabs button { flex: 1 0 auto; padding: 6px 4px; font-size: 11.5px; text-overflow: clip; }
+
+/* ---------- Modulators ---------- */
+
+.card.spaced { margin-top: 10px; }
+.mod-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 0 6px; }
+.mod-title { font: 600 13px var(--display); letter-spacing: 0.02em; }
+.mod-scope {
+  flex: 0 0 150px;
+  height: 34px;
+  border-radius: 8px;
+  background: var(--groove);
+  box-shadow: var(--groove-shadow);
+}
+.segmented.compact.wide { width: 230px; }
+.segmented.compact.wide button { font-size: 11px; }
+.lfo-hz-row .slider-row, .lfo-phase-row .slider-row { border-top: 1px solid var(--separator); }
+[hidden] { display: none !important; }
+
+.steps {
+  display: flex;
+  gap: 3px;
+  height: 90px;
+  margin: 4px 0 8px;
+  padding: 6px;
+  border-radius: 10px;
+  background: var(--groove);
+  box-shadow: var(--groove-shadow);
+  touch-action: none;
+  cursor: crosshair;
+}
+.step { position: relative; flex: 1; border-radius: 3px; background: rgba(255, 255, 255, 0.04); }
+.step-fill {
+  position: absolute;
+  left: 0; right: 0; bottom: 0;
+  border-radius: 3px;
+  background: linear-gradient(180deg, var(--accent-bright), var(--accent));
+  box-shadow: 0 0 8px var(--accent-glow);
+}
+.step.unused { opacity: 0.18; }
+
+.mod-routes { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 8px 0 4px; border-top: 1px solid var(--separator); margin-top: 4px; }
+.route-chips { display: contents; }
+.route-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 24px;
+  padding: 0 4px 0 10px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--label);
+  font-size: 11.5px;
+}
+.chip-amount { color: var(--accent-bright); font-variant-numeric: tabular-nums; }
+.route-chip button { border: 0; background: none; color: var(--tertiary); font-size: 14px; padding: 0 4px; }
+.route-chip button:hover { color: var(--red); }
+select.send-to { height: 24px; font-size: 11.5px; }

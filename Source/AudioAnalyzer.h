@@ -41,6 +41,18 @@ public:
     double getBeats() const noexcept { return beatsOut.load(); }
     int getBeatsPerBar() const noexcept { return beatsPerBarOut.load(); }
 
+    // The beat count right now, between analysis frames, for smooth tempo-synced motion.
+    double getBeatsNow() const noexcept
+    {
+        const auto elapsed = (juce::Time::getMillisecondCounterHiRes() - beatsStampOut.load()) * 0.001;
+        return beatsOut.load() + juce::jlimit (0.0, 0.25, elapsed) * bpmOut.load() / 60.0;
+    }
+
+    double getBpm() const noexcept { return bpmOut.load(); }
+
+    // When the last onset (hit) was detected, on the Time::getMillisecondCounterHiRes() clock.
+    double getLastOnsetTime() const noexcept { return lastOnsetOut.load(); }
+
 private:
     void run() override;
     void analyseFrame (float dtSeconds);
@@ -71,11 +83,11 @@ private:
     // Analysis-thread state
     float fluxMean = 0.0f, onsetEnvelope = 0.0f;
     double freeRunBeats = 0.0, lastOnsetTime = 0.0;
-    std::array<float, Params::numSources> smoothed {};
+    std::array<float, Params::numAudioSources> smoothed {};
 
-    std::array<std::atomic<float>, Params::numSources> outputs {};
+    std::array<std::atomic<float>, Params::numAudioSources> outputs {};
     std::array<std::atomic<float>, waveformSize> waveform {};
-    std::atomic<double> beatsOut { 0.0 };
+    std::atomic<double> beatsOut { 0.0 }, beatsStampOut { 0.0 }, bpmOut { 120.0 }, lastOnsetOut { -1.0e9 };
     std::atomic<int> beatsPerBarOut { 4 };
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (AudioAnalyzer)

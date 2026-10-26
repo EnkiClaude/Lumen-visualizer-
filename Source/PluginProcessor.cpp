@@ -137,6 +137,22 @@ void LumenProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiB
             buffer.clear (ch, 0, buffer.getNumSamples());
 }
 
+float LumenProcessor::getSourceValue (int source) const
+{
+    return source < Params::numAudioSources ? analyzer.getSource (source) : modulators.getValue (source);
+}
+
+namespace
+{
+    // What a source adds at a given amount. "Both ways" LFOs swing the setting down as well
+    // as up: -amount .. +amount instead of 0 .. amount.
+    float contribution (const LumenProcessor& p, int source, float amount)
+    {
+        const auto value = p.getSourceValue (source);
+        return amount * (p.modulators.isBipolar (source) ? value * 2.0f - 1.0f : value);
+    }
+}
+
 std::array<float, Params::numVisuals> LumenProcessor::getModulatedVisuals() const
 {
     std::array<float, Params::numVisuals> values {};
@@ -152,7 +168,7 @@ std::array<float, Params::numVisuals> LumenProcessor::getModulatedVisuals() cons
         if (source == Params::srcNone || ! juce::isPositiveAndBelow (destination, Params::numVisuals))
             continue;
 
-        values[(size_t) destination] += slotAmounts[s]->load() * analyzer.getSource (source);
+        values[(size_t) destination] += contribution (*this, source, slotAmounts[s]->load());
     }
 
     for (auto& v : values)
@@ -167,12 +183,42 @@ std::array<LumenProcessor::EffectLayer, Params::numEffectLayers> LumenProcessor:
 
     for (size_t l = 0; l < layers.size(); ++l)
     {
-        const auto reaction = layerDepths[l]->load() * analyzer.getSource ((int) layerSources[l]->load());
+        auto amount = layerAmounts[l]->load() + contribution (*this, (int) layerSources[l]->load(), layerDepths[l]->load());
+
+        // Routes can drive a layer's amount too (destinations after the visual settings).
+        for (size_t s = 0; s < (size_t) Params::numModSlots; ++s)
+        {
+            const auto source = (int) slotSources[s]->load();
+            if (source != Params::srcNone && (int) slotDestinations[s]->load() == Params::numVisuals + 1 + (int) l)
+                amount += contribution (*this, source, slotAmounts[s]->load());
+        }
+
         layers[l].type   = (int) layerTypes[l]->load();
-        layers[l].amount = juce::jlimit (0.0f, 1.0f, layerAmounts[l]->load() + reaction);
+        layers[l].amount = juce::jlimit (0.0f, 1.0f, amount);
     }
 
     return layers;
+}
+
+int LumenProcessor::addRoute (int source, int destination, float amount)
+{
+    for (int s = 0; s < Params::numModSlots; ++s)
+    {
+        if ((int) slotSources[(size_t) s]->load() != Params::srcNone && (int) slotDestinations[(size_t) s]->load() != 0)
+            continue;
+
+        setChoice (Params::slotSource (s), source);
+        setChoice (Params::slotDestination (s), destination);
+        if (auto* param = state.getParameter (Params::slotAmount (s)))
+        {
+            param->beginChangeGesture();
+            param->setValueNotifyingHost (param->convertTo0to1 (amount));
+            param->endChangeGesture();
+        }
+        return s;
+    }
+
+    return -1;
 }
 
 bool LumenProcessor::loadMedia (const juce::File& file, bool switchMediaModeOn)
