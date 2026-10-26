@@ -62,6 +62,7 @@ private:
     void renderModel (int width, int height, const std::array<float, Params::numVisuals>& visuals, float dt);
     std::array<float, Palettes::numStops * 3> paletteStopsFlat() const;
     void showMessage (const juce::String&);
+    void setShaderError (const juce::String&);   // any thread
     bool claimOutput();
     void ensureOutputTarget (int width, int height);
     void releaseOutputTarget();
@@ -75,6 +76,9 @@ private:
     std::unique_ptr<juce::OpenGLShaderProgram> sceneShader, presentShader, modelShader, overlayShader;
 
     ParticleSystem particles;   // the Particle Fluid scene (render thread)
+
+    juce::CriticalSection shaderErrorLock;
+    juce::String shaderError;   // compile errors, shown over the visuals
 
     // Logo and text overlays (render thread)
     juce::uint32 logoTexture = 0, textTexture = 0, logoTextureId = 0, textTextureId = 0;

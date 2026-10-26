@@ -163,7 +163,7 @@ namespace
         float h21 (vec2 c)   { return fract (sin (dot (c, vec2 (12.9898, 78.233))) * 43758.5453); }
         float h31 (vec3 c)   { return fract (sin (dot (c, vec3 (12.9898, 78.233, 37.719))) * 43758.5453); }
 
-        float noise2 (vec2 x)
+        float valueNoise (vec2 x)
         {
             vec2 i = floor (x), f = fract (x);
             f = f * f * (3.0 - 2.0 * f);
@@ -202,7 +202,7 @@ namespace
             for (int i = 0; i < 5; ++i)
             {
                 if (i >= octaves) break;
-                h += amp * noise2 (q);
+                h += amp * valueNoise (q);
                 q = mat2 (1.6, -1.2, 1.2, 1.6) * q;
                 amp *= 0.5;
             }
@@ -941,6 +941,9 @@ namespace
         }
     )";
 
+    // Compile errors from this thread's last shader builds, shown on screen if anything fails.
+    thread_local juce::String shaderErrorLog;
+
     std::unique_ptr<juce::OpenGLShaderProgram> buildModelProgram (juce::OpenGLContext& context)
     {
         auto program = std::make_unique<juce::OpenGLShaderProgram> (context);
@@ -948,7 +951,7 @@ namespace
         if (! program->addVertexShader (juce::OpenGLHelpers::translateVertexShaderToV3 (modelVertexShader))
             || ! program->addFragmentShader (juce::OpenGLHelpers::translateFragmentShaderToV3 (modelFragmentShader)))
         {
-            DBG ("Model shader error: " << program->getLastError());
+            shaderErrorLog << "Model shader: " << program->getLastError() << "\n";
             return {};
         }
 
@@ -959,7 +962,7 @@ namespace
 
         if (! program->link())
         {
-            DBG ("Model shader link error: " << program->getLastError());
+            shaderErrorLog << "Model shader link: " << program->getLastError() << "\n";
             return {};
         }
 
@@ -974,7 +977,7 @@ namespace
         if (! program->addVertexShader (juce::OpenGLHelpers::translateVertexShaderToV3 (vertex))
             || ! program->addFragmentShader (juce::OpenGLHelpers::translateFragmentShaderToV3 (fragment)))
         {
-            DBG ("Shader error: " << program->getLastError());
+            shaderErrorLog << "Shader: " << program->getLastError() << "\n";
             return {};
         }
 
@@ -982,7 +985,7 @@ namespace
 
         if (! program->link())
         {
-            DBG ("Shader link error: " << program->getLastError());
+            shaderErrorLog << "Shader link: " << program->getLastError() << "\n";
             return {};
         }
 
@@ -1225,8 +1228,39 @@ void VisualizerComponent::timerCallback()
     showingDropHint = dropHint;
 }
 
+void VisualizerComponent::setShaderError (const juce::String& error)
+{
+    {
+        const juce::ScopedLock sl (shaderErrorLock);
+        if (error == shaderError)
+            return;
+        shaderError = error;
+    }
+
+    juce::MessageManager::callAsync ([safe = juce::Component::SafePointer<VisualizerComponent> (this)]
+    {
+        if (safe != nullptr)
+            safe->repaint();
+    });
+}
+
 void VisualizerComponent::paint (juce::Graphics& g)
 {
+    // If a shader didn't compile on this computer, say so rather than showing nothing.
+    if (const auto error = [this] { const juce::ScopedLock sl (shaderErrorLock); return shaderError; }(); error.isNotEmpty())
+    {
+        auto area = getLocalBounds().reduced (16).removeFromTop (juce::jmin (getHeight() - 32, 260)).toFloat();
+        g.setColour (juce::Colour (0xe0200a0a));
+        g.fillRoundedRectangle (area, 10.0f);
+        area = area.reduced (14.0f);
+        g.setColour (juce::Colour (0xffff6b61));
+        g.setFont (juce::FontOptions (15.0f, juce::Font::bold));
+        g.drawText ("The visuals couldn't start on this computer", area.removeFromTop (22.0f), juce::Justification::centredLeft);
+        g.setColour (juce::Colours::white.withAlpha (0.85f));
+        g.setFont (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), 11.5f, juce::Font::plain));
+        g.drawFittedText (error.trim(), area.toNearestInt(), juce::Justification::topLeft, 14, 1.0f);
+    }
+
     if (showingPaused)
     {
         auto area = getLocalBounds().toFloat().withSizeKeepingCentre (360.0f, 96.0f);
@@ -1298,10 +1332,12 @@ void VisualizerComponent::paint (juce::Graphics& g)
 //==============================================================================
 void VisualizerComponent::newOpenGLContextCreated()
 {
+    shaderErrorLog.clear();
     sceneShader   = buildProgram (context, sceneFragmentShader);
     presentShader = buildProgram (context, presentFragmentShader);
     modelShader   = buildModelProgram (context);
     overlayShader = buildProgram (context, overlayFragmentShader, overlayVertexShader);
+    setShaderError (shaderErrorLog);
 
     const GLfloat quad[] { -1.0f, -1.0f,  1.0f, -1.0f,  -1.0f, 1.0f,  1.0f, 1.0f };
 
@@ -1808,6 +1844,8 @@ void VisualizerComponent::renderOpenGL()
         ps.hueOffset    = v[hue] + hueDrift;
         ps.paletteStops = paletteStops.data();
         particleTexture = particles.render (context, ps, width, height, dt);
+        if (particleTexture == 0 && particles.getError().isNotEmpty())
+            setShaderError ("Particle Fluid: " + particles.getError());
     }
 
     // --- Pass 1: scene + echo into the offscreen buffer

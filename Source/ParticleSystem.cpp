@@ -182,14 +182,15 @@ namespace
         }
     )";
 
-    std::unique_ptr<juce::OpenGLShaderProgram> buildProgram (juce::OpenGLContext& context, const char* vertex, const char* fragment)
+    std::unique_ptr<juce::OpenGLShaderProgram> buildProgram (juce::OpenGLContext& context, const char* vertex, const char* fragment,
+                                                             juce::String& error)
     {
         auto program = std::make_unique<juce::OpenGLShaderProgram> (context);
 
         if (! program->addVertexShader (juce::OpenGLHelpers::translateVertexShaderToV3 (vertex))
             || ! program->addFragmentShader (juce::OpenGLHelpers::translateFragmentShaderToV3 (fragment)))
         {
-            DBG ("Particle shader error: " << program->getLastError());
+            error << program->getLastError() << "\n";
             return {};
         }
 
@@ -197,7 +198,7 @@ namespace
 
         if (! program->link())
         {
-            DBG ("Particle shader link error: " << program->getLastError());
+            error << "link: " << program->getLastError() << "\n";
             return {};
         }
 
@@ -214,10 +215,11 @@ bool ParticleSystem::build (juce::OpenGLContext& context)
     if (buildFailed)
         return false;
 
-    updateShader = buildProgram (context, quadVertexShader, updateFragmentShader);
-    splatShader  = buildProgram (context, splatVertexShader, splatFragmentShader);
-    blurShader   = buildProgram (context, quadVertexShader, blurFragmentShader);
-    drawShader   = buildProgram (context, drawVertexShader, drawFragmentShader);
+    error.clear();
+    updateShader = buildProgram (context, quadVertexShader, updateFragmentShader, error);
+    splatShader  = buildProgram (context, splatVertexShader, splatFragmentShader, error);
+    blurShader   = buildProgram (context, quadVertexShader, blurFragmentShader, error);
+    drawShader   = buildProgram (context, drawVertexShader, drawFragmentShader, error);
 
     if (updateShader == nullptr || splatShader == nullptr || blurShader == nullptr || drawShader == nullptr)
     {

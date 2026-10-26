@@ -43,6 +43,9 @@ public:
 
     void release();
 
+    // Why the shaders didn't build, if they didn't.
+    const juce::String& getError() const noexcept { return error; }
+
 private:
     struct Target { juce::uint32 framebuffer = 0, texture = 0; };
 
@@ -56,6 +59,7 @@ private:
     std::unique_ptr<juce::OpenGLShaderProgram> updateShader, splatShader, blurShader, drawShader;
     juce::uint32 quadVao = 0, quadVbo = 0, emptyVao = 0;
     bool buildFailed = false;
+    juce::String error;
 
     std::array<Target, 2> state;   // ping-pong: positions (xy) and velocities (zw)
     int stateSize = 0, current = 0;

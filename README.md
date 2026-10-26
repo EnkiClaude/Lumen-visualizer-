@@ -16,6 +16,11 @@ cmake -B build -G Xcode          # or: -G Ninja -DCMAKE_BUILD_TYPE=Release
 cmake --build build --config Release
 ```
 
+If the visuals area shows "The visuals couldn't start on this computer", a shader didn't
+compile on your Mac's graphics driver; the message underneath says why (please report it).
+Developers can check every shader against the GLSL spec with `python3 tools/check_shaders.py`
+(needs `brew install glslang`).
+
 JUCE 8.0.10 is downloaded automatically. If you'd rather use a local copy, clone it into `./JUCE`.
 [Syphon](https://github.com/Syphon/Syphon-Framework) is downloaded and compiled into the plugin too.
 To build without it, add `-DLUMEN_SYPHON=OFF`. The `build-mac.command` script does this
