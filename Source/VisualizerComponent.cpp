@@ -152,8 +152,326 @@ namespace
             return vec2 (smoothN * 0.03 - uTime * 0.05, 0.3 + 0.7 * sqrt (clamp (smoothN / maxIterations, 0.0, 1.0)));
         }
 
-        vec3 shade (float id, vec2 p)
+        //----------------------------------------------------------------------
+        // 3D scenes: raymarched distance fields, lit and fogged, so they have real depth.
+        // Zoom sets the field of view, Rotation rolls the camera, Speed is how fast it
+        // travels, Complexity adds detail, Warp twists space, and Kaleido folds space around
+        // the direction of travel.
+
+        mat2 rot2 (float a)  { float c = cos (a), s = sin (a); return mat2 (c, -s, s, c); }
+        float h21 (vec2 c)   { return fract (sin (dot (c, vec2 (12.9898, 78.233))) * 43758.5453); }
+        float h31 (vec3 c)   { return fract (sin (dot (c, vec3 (12.9898, 78.233, 37.719))) * 43758.5453); }
+
+        float noise2 (vec2 x)
         {
+            vec2 i = floor (x), f = fract (x);
+            f = f * f * (3.0 - 2.0 * f);
+            return mix (mix (h21 (i), h21 (i + vec2 (1.0, 0.0)), f.x),
+                        mix (h21 (i + vec2 (0.0, 1.0)), h21 (i + vec2 (1.0, 1.0)), f.x), f.y);
+        }
+
+        vec2 fold3 (vec2 p)
+        {
+            if (uSegments < 1.5) return p;
+            float seg = TAU / uSegments;
+            float a = mod (atan (p.y, p.x), seg);
+            a = abs (a - 0.5 * seg);
+            return length (p) * vec2 (cos (a), sin (a));
+        }
+
+        float smin (float a, float b, float k)
+        {
+            float h = clamp (0.5 + 0.5 * (b - a) / k, 0.0, 1.0);
+            return mix (b, a, h) - k * h * (1.0 - h);
+        }
+
+        float sdBox (vec3 p, vec3 b)
+        {
+            vec3 d = abs (p) - b;
+            return length (max (d, 0.0)) + min (max (d.x, max (d.y, d.z)), 0.0);
+        }
+
+        vec2 cavePath (float z)  { return vec2 (sin (z * 0.15) * 1.5, cos (z * 0.11)); }
+
+        float terrainHeight (vec2 xz)
+        {
+            float h = 0.0, amp = 1.0;
+            vec2 q = xz * 0.22;
+            int octaves = 2 + int (uComplexity * 3.0);
+            for (int i = 0; i < 5; ++i)
+            {
+                if (i >= octaves) break;
+                h += amp * noise2 (q);
+                q = mat2 (1.6, -1.2, 1.2, 1.6) * q;
+                amp *= 0.5;
+            }
+            float valley = smoothstep (0.8, 5.0, abs (xz.x));   // a flat road down the middle
+            return h * h * 3.2 * valley * (0.6 + uLow * 1.2) - 1.0;
+        }
+
+        // Buildings by the street are driven by the bass, further out the mids, then the highs.
+        float cityHeight (vec2 cell)
+        {
+            float side = abs (cell.x + 0.5);
+            if (side < 1.0) return 0.0;   // the street
+            float base = h21 (cell);
+            float band = side < 3.0 ? uLow : (side < 6.0 ? uMid : uHigh);
+            return 0.25 + base * (0.6 + uComplexity * 1.2) + band * (0.5 + base) * 2.4;
+        }
+
+        vec3 gRd;   // the current ray's direction, for the city's cell-by-cell stepping
+
+        // Distance to the nearest surface, plus a value used for colouring.
+        vec2 map3D (float id, vec3 q)
+        {
+            if (id < 7.5)   // Orb Field
+            {
+                q.xy = fold3 (q.xy - 1.0);
+                q.xy = rot2 (q.z * uWarp * 0.15) * q.xy + 1.0;
+                vec3 cell = floor ((q + 1.0) * 0.5);
+                vec3 r = mod (q + 1.0, 2.0) - 1.0;
+                float h = h31 (cell);
+                float radius = 0.16 + 0.2 * h + (h > 0.6 ? uLow * 0.32 : uMid * 0.14);
+                return vec2 (length (r) - radius, h);
+            }
+
+            if (id < 8.5)   // Metaballs
+            {
+                q.xy = fold3 (q.xy);
+                q.xz = rot2 (q.y * uWarp * 0.6) * q.xz;
+                float d = 1e5;
+                int count = 3 + int (uComplexity * 4.0);
+                for (int i = 0; i < 7; ++i)
+                {
+                    if (i >= count) break;
+                    float fi = float (i);
+                    vec3 c = vec3 (sin (uTime * 0.7 + fi * 1.7), cos (uTime * 0.53 + fi * 2.3) * 0.8,
+                                   sin (uTime * 0.61 + fi * 0.9)) * (0.9 + uMid * 0.6);
+                    float band = i == 0 ? uLow : (i == 1 ? uMid : (i == 2 ? uHigh : uLevel));
+                    d = smin (d, length (q - c) - (0.6 + band * 0.45), 1.0);
+                }
+                return vec2 (d, 0.0);
+            }
+
+            if (id < 9.5)   // Terrain
+            {
+                float h = terrainHeight (q.xz);
+                return vec2 ((q.y - h) * 0.5, h);
+            }
+
+            if (id < 10.5)   // Gyroid Cave
+            {
+                q.xy = fold3 (q.xy - cavePath (q.z));
+                q.xy = rot2 (q.z * uWarp * 0.25) * q.xy;
+                float scale = 1.4 + uComplexity * 1.8;
+                vec3 g3 = q * scale;
+                float g = abs (dot (sin (g3), cos (g3.yzx))) / scale - 0.05 - uLow * 0.1;
+                float tunnel = 1.0 - length (q.xy);   // keeps a passage open for the camera
+                return vec2 (max (g, tunnel) * 0.7, dot (sin (g3 * 0.37), vec3 (0.33)));
+            }
+
+            if (id < 11.5)   // Fractal Sponge (Menger), repeated forever
+            {
+                q.xy = fold3 (q.xy);   // the camera flies down a tunnel through the cell centres
+                q.xy = rot2 (q.z * uWarp * 0.12) * q.xy;
+                vec3 r = mod (q + 1.0, 2.0) - 1.0;
+                float d = sdBox (r, vec3 (1.0));
+                float s = 1.0, trap = 0.0;
+                int iterations = 2 + int (uComplexity * 2.5);
+                for (int i = 0; i < 5; ++i)
+                {
+                    if (i >= iterations) break;
+                    vec3 a = mod (r * s, 2.0) - 1.0;
+                    s *= 3.0;
+                    vec3 t = abs (1.0 - 3.0 * abs (a));
+                    float c = (min (max (t.x, t.y), min (max (t.y, t.z), max (t.z, t.x))) - 1.0) / s;
+                    if (c > d) { d = c; trap = float (i); }
+                }
+                return vec2 (d, trap);
+            }
+
+            // Equalizer City: one building per grid cell
+            vec2 cell = floor (q.xz);
+            vec2 local = fract (q.xz) - 0.5;
+            float h = cityHeight (cell);
+            float d = sdBox (vec3 (local.x, q.y + 1.0 - h * 0.5, local.y), vec3 (0.34, h * 0.5, 0.34));
+            d = min (d, q.y + 1.0);
+
+            // Never step past the edge of this cell: the next building may be taller.
+            vec2 dir = vec2 (gRd.x >= 0.0 ? 1.0 : -1.0, gRd.z >= 0.0 ? 1.0 : -1.0);
+            vec2 exit = (cell + 0.5 + 0.5 * dir - q.xz) / (gRd.xz + dir * 0.0001);
+            return vec2 (min (d, min (exit.x, exit.y) + 0.01), h);
+        }
+
+        vec3 normal3D (float id, vec3 q)
+        {
+            vec2 e = vec2 (0.002, -0.002);
+            return normalize (e.xyy * map3D (id, q + e.xyy).x + e.yyx * map3D (id, q + e.yyx).x
+                            + e.yxy * map3D (id, q + e.yxy).x + e.xxx * map3D (id, q + e.xxx).x);
+        }
+
+        // Returns (distance, steps taken), or a negative distance for a miss. Near misses add glow.
+        vec2 march3D (float id, vec3 ro, vec3 rd, out float material, out float glow)
+        {
+            gRd = rd;
+            float t = 0.05;
+            glow = 0.0;
+            material = 0.0;
+            for (int i = 0; i < 110; ++i)
+            {
+                vec2 h = map3D (id, ro + rd * t);
+                glow += exp (-max (h.x, 0.0) * 10.0) * 0.012;
+                if (h.x < 0.001 * t) { material = h.y; return vec2 (t, float (i)); }
+                t += h.x;
+                if (t > 60.0) break;
+            }
+            return vec2 (-1.0, 110.0);
+        }
+
+        mat3 lookAt (vec3 from, vec3 to)
+        {
+            vec3 fw = normalize (to - from);
+            vec3 right = normalize (cross (vec3 (0.0, 1.0, 0.0), fw));
+            return mat3 (right, cross (fw, right), fw);
+        }
+
+        // Synthwave sky: a glowing horizon and a striped sun that swells with the bass.
+        vec3 sky (vec3 rd)
+        {
+            float y = max (rd.y, 0.0);
+            vec3 col = mix (palette (uHueOffset + 0.75) * 0.45, palette (uHueOffset + 0.55) * 0.03, pow (y, 0.45));
+            vec2 sp = vec2 (rd.x, rd.y - 0.14);
+            float radius = 0.2 + uLow * 0.03;
+            float sun = smoothstep (radius, radius - 0.006, length (sp));
+            if (sp.y < 0.0)
+                sun *= step (0.35 + sp.y * 3.0, fract (sp.y * 30.0 - uTime * 0.3));
+            col += sun * mix (palette (uHueOffset + 0.05), palette (uHueOffset + 0.3), clamp (sp.y * 4.0 + 0.6, 0.0, 1.0)) * 1.6;
+            return col;
+        }
+
+        vec3 scene3D (float id, vec2 p)
+        {
+            vec3 rd = normalize (vec3 (p * 0.55, 1.0));
+            float travel = uTime * 2.0;
+            vec3 ro = vec3 (1.0, 1.0, travel);   // Orb Field: between the rows
+            float fogDensity = 0.006;
+            bool headlight = false;
+
+            if (id > 7.5 && id < 8.5)   // Metaballs: orbit the blobs
+            {
+                float a = uTime * 0.25;
+                ro = vec3 (sin (a) * 4.2, 0.8 * sin (uTime * 0.13), -cos (a) * 4.2);
+                rd = lookAt (ro, vec3 (0.0)) * rd;
+                fogDensity = 0.0;
+            }
+            else if (id > 8.5 && id < 9.5)   // Terrain: low over the road, looking slightly down
+            {
+                ro = vec3 (0.0, -0.55, travel);
+                rd.yz = rot2 (-0.12) * rd.yz;
+                fogDensity = 0.0009;
+            }
+            else if (id > 9.5 && id < 10.5)   // Cave: follow the winding passage
+            {
+                float z = travel * 0.6;
+                ro = vec3 (cavePath (z), z);
+                rd = lookAt (ro, vec3 (cavePath (z + 2.0), z + 2.0)) * rd;
+                fogDensity = 0.018;
+                headlight = true;
+            }
+            else if (id > 10.5 && id < 11.5)   // Sponge
+            {
+                ro = vec3 (0.0, 0.0, travel);
+                fogDensity = 0.035;
+                headlight = true;
+            }
+            else if (id > 11.5)   // City: down the street
+            {
+                ro = vec3 (0.0, -0.35, travel * 0.8);
+                rd.yz = rot2 (0.06) * rd.yz;
+                fogDensity = 0.0035;
+            }
+
+            float material, glow;
+            vec2 hit = march3D (id, ro, rd, material, glow);
+
+            vec3 fogColour = (id > 8.5 && id < 9.5) ? sky (rd) : palette (uHueOffset + 0.6) * 0.05;
+            if (id > 7.5 && id < 8.5)   // a soft backdrop behind the blobs
+                fogColour = palette (rd.y * 0.3 + uHueOffset + 0.5) * (0.06 + 0.06 * rd.y);
+            vec3 col = fogColour;
+
+            if (hit.x > 0.0)
+            {
+                vec3 pos = ro + rd * hit.x;
+                vec3 n = normal3D (id, pos);
+                vec3 light = headlight ? normalize (ro + vec3 (0.0, 0.3, 0.0) - pos) : normalize (vec3 (0.5, 0.8, -0.4));
+                float diff = max (dot (n, light), 0.0);
+                float spec = pow (max (dot (reflect (rd, n), light), 0.0), 32.0);
+                float fres = pow (1.0 - max (dot (n, -rd), 0.0), 3.0);
+                float ao = clamp (1.0 - hit.y / 80.0, 0.2, 1.0);   // many steps: a tight corner
+                float atten = headlight ? 2.2 / (1.0 + hit.x * hit.x * 0.05) : 1.0;
+
+                if (id < 7.5)   // Orbs: glossy, each its own colour, the big ones pulse
+                {
+                    vec3 base = palette (material + uHueOffset);
+                    col = base * (0.15 + 0.85 * diff) * ao + spec * 0.8 + fres * palette (uHueOffset + 0.5) * 0.5;
+                    col += base * step (0.85, material) * uLow * 1.5;   // a few light up on the kick
+                }
+                else if (id < 8.5)   // Metaballs: chrome-like, reflecting the palette
+                {
+                    vec3 r = reflect (rd, n);
+                    vec3 env = palette (r.y * 0.35 + r.x * 0.15 + uHueOffset + uTime * 0.02);
+                    vec3 base = palette (dot (n, vec3 (0.3, 0.5, 0.2)) * 0.4 + uHueOffset + 0.1);
+                    col = base * (0.1 + 0.6 * diff) + env * (0.35 + 0.65 * fres) + spec;
+                }
+                else if (id < 9.5)   // Terrain: dark hills with a neon grid
+                {
+                    vec2 g = abs (fract (pos.xz) - 0.5);
+                    float edge = 0.5 - max (g.x, g.y);
+                    float line = smoothstep (0.04 + hit.x * 0.004, 0.0, edge);
+                    col = palette (uHueOffset + 0.6) * 0.06 * diff
+                        + line * palette (pos.z * 0.015 + material * 0.1 + uHueOffset) * (1.0 + uLow * 1.2);
+                }
+                else if (id < 10.5)   // Cave
+                {
+                    vec3 base = palette (pos.z * 0.025 + material * 0.4 + uHueOffset);
+                    float vein = smoothstep (0.08, 0.0, abs (fract (material * 3.0 + uTime * 0.1) - 0.5) - 0.38);
+                    col = base * (0.18 + diff) * atten * ao + spec * atten * 0.6
+                        + palette (material + uHueOffset + 0.5) * vein * (0.35 + uLow * 0.8);
+                }
+                else if (id < 11.5)   // Sponge
+                {
+                    vec3 base = palette (material * 0.2 + pos.z * 0.01 + uHueOffset);
+                    col = base * (0.12 + diff) * atten * ao * (0.8 + uLow * 0.6) + spec * atten * 0.4;
+                }
+                else   // City: lit windows, glowing roof edges
+                {
+                    vec3 base = palette (material * 0.12 + uHueOffset);
+                    float roof = step (0.98, n.y) * step (-0.95, pos.y);
+                    vec2 w = vec2 (fract ((pos.x + pos.z) * 5.0), fract (pos.y * 6.0));
+                    float window = step (0.45, w.x) * step (0.5, w.y) * step (0.1, abs (n.y - 1.0))
+                                 * step (0.55 - uHigh * 0.4, h31 (floor (pos * vec3 (5.0, 6.0, 5.0))));
+                    vec2 local = abs (fract (pos.xz) - 0.5);
+                    float rim = roof * smoothstep (0.3, 0.34, max (local.x, local.y));
+                    col = base * (0.06 + 0.3 * diff) * ao + window * palette (uHueOffset + 0.15) * 1.2 + rim * base * 2.0;
+                    if (pos.y < -0.99)   // the street: a faint grid
+                    {
+                        vec2 g = abs (fract (pos.xz * 2.0) - 0.5);
+                        col = base * 0.04 + palette (uHueOffset + 0.5) * smoothstep (0.04, 0.0, 0.5 - max (g.x, g.y)) * 0.35;
+                    }
+                }
+
+                col = mix (col, fogColour, 1.0 - exp (-fogDensity * hit.x * hit.x));
+            }
+
+            col += glow * palette (uHueOffset + 0.25) * (0.15 + uHigh * 0.6);
+            return col;
+        }
+
+        vec3 shade (float id, vec2 p, vec2 p3)
+        {
+            if (id > 6.5)
+                return scene3D (id, p3);
+
             vec2 ti = pattern (id, p);
             return palette (ti.x + uHueOffset) * ti.y;
         }
@@ -406,6 +724,7 @@ namespace
             float c = cos (uAngle), s = sin (uAngle);
             vec2 p = mat2 (c, -s, s, c) * uv * mix (3.0, 0.4, uZoom);
             vec2 pm = p;   // media skips the scene's kaleidoscope (it has its own effect layer)
+            vec2 p3 = p;   // 3D scenes fold and twist in 3D instead
 
             // Kaleidoscope fold
             if (uSegments > 1.5)
@@ -424,9 +743,9 @@ namespace
             vec3 col = vec3 (0.0);
             if (uMediaMode < 0.5 || uMediaMode > 1.5)
             {
-                col = shade (uSceneB, p);
+                col = shade (uSceneB, p, p3);
                 if (uSceneMix < 0.999)
-                    col = mix (shade (uSceneA, p), col, uSceneMix);
+                    col = mix (shade (uSceneA, p, p3), col, uSceneMix);
             }
 
             // Media, alone or screen-blended over the scene. Dividing by 1.7 makes the

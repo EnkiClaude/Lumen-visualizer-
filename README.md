@@ -63,12 +63,34 @@ relays, so they follow DAW automation, MIDI and OSC live.
 - To restyle the interface, edit `Source/WebUI/style.css`, or `index.html` and `app.js`, then rebuild. The files are embedded into the plugin, so nothing extra needs installing.
 
 ### Scenes, palettes and trails (MilkDrop-style)
-- **Scene**: the base pattern. Kaleido Rings, Tunnel, Plasma, Starburst, Wave Ring, Scope (oscilloscope) and Julia (fractal).
+- **Scene**: the base pattern. Seven are flat, MilkDrop-style patterns: Kaleido Rings, Tunnel, Plasma, Starburst, Wave Ring, Scope (oscilloscope) and Julia (fractal). Six are real 3D worlds, lit and fogged, that the camera flies through (see below).
 - **Palette**: the colour scheme. Spectrum, Fire, Ocean, Neon, Toxic, Vapor, Sunset, Ice, Lava, Gold, Forest, Acid or Mono. Pick one from the swatches on the Visuals tab.
 - **Trails / Echo Zoom / Echo Twist**: each frame keeps a faded copy of the last one, slightly zoomed and rotated. This is the classic MilkDrop smear. Turn Trails to 0 to switch it off.
 - **Colour Cycle** slowly rotates through the palette; **Wave** draws the live waveform as a ring over any scene.
 - **Random** (or the R key) gives a MilkDrop-style random preset: a new scene and palette, with the shape knobs shuffled.
 - **Auto Cycle** changes the look every 1–32 bars, in time with your DAW's tempo (or with *Free BPM* in the standalone app). You choose whether it changes scenes, palettes, both, or everything. **Transition** sets how long the crossfade takes.
+
+**3D scenes.** These are raymarched: every pixel traces a ray into a 3D world, with lighting,
+reflections and distance fog, all coloured by the current palette.
+
+| Scene | What it is | What the music does |
+|---|---|---|
+| Orb Field | Flying through an endless lattice of glossy spheres | Bass swells the big orbs and lights some up; mids grow the rest |
+| Metaballs | Liquid chrome blobs that merge and split, the camera circling them | Each blob follows a band: bass, mids, highs, level |
+| Synth Terrain | Low over a neon-grid road between hills, toward a striped sun | Bass raises the hills and swells the sun |
+| Gyroid Cave | Diving down a winding tunnel through an organic lattice, lit by a headlight | Bass thickens the walls and brightens the glowing veins |
+| Fractal Sponge | Racing down an endless Menger-sponge corridor | Bass pulses the light |
+| Equalizer City | Down a street between buildings with lit windows | Buildings rise with the bass (by the street), mids, then highs (further out); highs light more windows |
+
+The usual controls work in 3D: **Zoom** is the field of view, **Rotation** rolls the camera,
+**Speed** is how fast you travel, **Complexity** adds detail (more blobs, hills, finer
+lattices, deeper fractal), **Warp** twists space, and **Kaleido** folds the world itself
+around the direction of travel, for a kaleidoscope with real depth (try it on Fractal Sponge).
+Set Kaleido to 0 for the plain 3D view. The built-in presets Orb Flight, Liquid Chrome,
+Outrun, Gyroid Dive, Menger Kaleido and Bass City show each one off.
+
+3D scenes are much heavier on the graphics chip than the flat ones. If the frame rate drops
+on an older Mac, make the window smaller or lower Complexity.
 
 **Keyboard shortcuts:** these work in the sidebar, the visuals and the pop-out window; in a DAW, the host may keep some keys for itself.
 

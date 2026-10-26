@@ -7,7 +7,9 @@ namespace
 
     // Built-in looks: only the values that differ from the defaults (real values; choices
     // are indices). Scenes: 0 Kaleido Rings, 1 Tunnel, 2 Plasma, 3 Starburst, 4 Wave Ring,
-    // 5 Scope, 6 Julia. Palettes follow Palettes.h.
+    // 5 Scope, 6 Julia, then 3D: 7 Orb Field, 8 Metaballs, 9 Synth Terrain, 10 Gyroid Cave,
+    // 11 Fractal Sponge, 12 Equalizer City. Palettes follow Palettes.h. New presets go on
+    // the end, so MIDI Program Change numbers stay the same.
     struct FactoryPreset
     {
         const char* name;
@@ -34,6 +36,16 @@ namespace
                                  { "fx2Amt", 0.4f }, { "fx2Src", 0 }, { "fx3Type", 19 }, { "fx3Amt", 0.5f } } },
         { "Model Glow",        { { "mediaMode", 2 }, { "modelStyle", 3 }, { "scene", 4 }, { "fx1Type", 17 },
                                  { "fx1Amt", 0.5f }, { "fx2Type", 0 }, { "trails", 0.8f } } },
+        { "Orb Flight",        { { "scene", 7 }, { "palette", 0 }, { "kaleido", 0.0f }, { "trails", 0.45f }, { "wave", 0.0f } } },
+        { "Liquid Chrome",     { { "scene", 8 }, { "palette", 5 }, { "kaleido", 0.0f }, { "trails", 0.3f },
+                                 { "complexity", 0.7f }, { "wave", 0.0f } } },
+        { "Outrun",            { { "scene", 9 }, { "palette", 6 }, { "kaleido", 0.0f }, { "trails", 0.35f },
+                                 { "speed", 0.45f }, { "wave", 0.0f } } },
+        { "Gyroid Dive",       { { "scene", 10 }, { "palette", 4 }, { "kaleido", 0.0f }, { "trails", 0.6f },
+                                 { "echoZoom", 0.7f }, { "wave", 0.0f } } },
+        { "Menger Kaleido",    { { "scene", 11 }, { "palette", 3 }, { "kaleido", 0.45f }, { "trails", 0.5f }, { "wave", 0.0f } } },
+        { "Bass City",         { { "scene", 12 }, { "palette", 3 }, { "kaleido", 0.0f }, { "trails", 0.3f },
+                                 { "speed", 0.4f }, { "wave", 0.0f } } },
     };
 
     juce::String cleanName (const juce::String& name)

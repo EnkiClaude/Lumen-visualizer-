@@ -31,8 +31,11 @@ namespace Params
     inline const juce::String scene   { "scene" };
     inline const juce::String palette { "palette" };
 
+    // 2D scenes, then raymarched 3D ones. New scenes go on the end, so saved projects keep theirs.
     inline const juce::StringArray sceneNames { "Kaleido Rings", "Tunnel", "Plasma", "Starburst",
-                                                "Wave Ring", "Scope", "Julia" };
+                                                "Wave Ring", "Scope", "Julia",
+                                                "Orb Field", "Metaballs", "Synth Terrain", "Gyroid Cave",
+                                                "Fractal Sponge", "Equalizer City" };
 
     // Auto-cycle: change scene and/or palette every N bars, with a crossfade.
     inline const juce::String cycleMode   { "cycleMode" };
