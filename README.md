@@ -67,7 +67,7 @@ The visuals on the left are native OpenGL. The sidebar on the right is a small w
 relays, so they follow DAW automation, MIDI and OSC live.
 
 - **Search** (click the search slot or press `/`) finds any control by name, on any tab, and lets you adjust it right in the results. Press Esc to clear.
-- **Scenes** are a deck of preview cards: click a card, use the arrows, or scroll over the deck to flip through.
+- **Scenes** are a deck of preview cards: click a card, use the arrows, or scroll over the deck to flip through. Below it, **all scenes** are shown as a grid (Patterns, 3D Worlds, Simulation): click any one to go straight to it. *Hide All Scenes* tucks the grid away. Keys **1-9** and **0** jump to the first ten scenes, in the sidebar, the visuals and the stage window.
 - **Double-click a slider** to reset it to its default.
 - **Click a section heading** (Palettes, Shape, Colour, Echo...) to fold that section away, and again to bring it back. **Option-click** folds or unfolds every section on the tab.
 - To restyle the interface, edit `Source/WebUI/style.css`, or `index.html` and `app.js`, then rebuild. The files are embedded into the plugin, so nothing extra needs installing.
@@ -293,8 +293,12 @@ each effect layer's amount. The **Modulators** tab adds sources that move things
 | **Macro 1-2** | Plain knobs. Send one to several settings, then MIDI-learn it, and a single knob on your controller sweeps them all together. |
 
 Each modulator shows its live output. Use **Send to...** on its card to route it to a
-setting in the first free slot; the routes it drives are listed underneath (click x to
-remove one, set the amount on the Routes tab). Modulators also appear in each effect layer's
+setting in the first free slot; the routes it drives are listed on the card, each with its
+own amount slider (negative moves the setting the other way; x removes the route).
+**Depth** on each LFO, the step sequencer and the envelope scales everything that modulator
+drives at once: turn it down to calm a busy modulator without touching each route, or
+MIDI-learn it to fade a modulator in and out live. (Both-ways LFOs shrink toward the
+middle, so they swing less in both directions.) Modulators also appear in each effect layer's
 **React to** menu. Their settings are saved in presets, and every one of them can be
 automated, MIDI-learned or sent over OSC like any other control.
 

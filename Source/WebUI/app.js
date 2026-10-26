@@ -53,7 +53,7 @@ const labels = {
 const cycleLabels = ["Off", "Scenes", "Palettes", "Both", "All"];
 const nameOf = (id) => labels[id]
   ?? (/^fx\dAmt$/.test(id) ? "Amount" : /^fx\dDepth$/.test(id) ? "Reaction" : null)
-  ?? (/^lfo\dPhase$/.test(id) ? "Phase" : /^lfo\dHz$/.test(id) ? "Rate" : null)
+  ?? (/^lfo\dPhase$/.test(id) ? "Phase" : /^lfo\dHz$/.test(id) ? "Rate" : /Depth$/.test(id) && !/^fx/.test(id) ? "Depth" : null)
   ?? paramInfo[id]?.name ?? id;
 
 const icons = {
@@ -309,6 +309,55 @@ function buildSceneDeck() {
       travel = 0;
     }
   }, { passive: false });
+}
+
+// All scenes as a grid of thumbnails: click one to go straight to it.
+const sceneGroups = [["Patterns", 0, 7], ["3D Worlds", 7, 13], ["Simulation", 13, 99]];   // [label, first, end)
+
+function buildSceneGrid() {
+  const grid = $("#scene-grid");
+  const toggle = $("#scene-grid-toggle");
+  const state = Juce.getComboBoxState("scene");
+  let tiles = [];
+
+  let shown = true;
+  try { shown = localStorage.getItem("lumen.sceneGrid") !== "hidden"; } catch { /* not available */ }
+  const applyShown = () => {
+    grid.hidden = !shown;
+    toggle.textContent = shown ? "Hide All Scenes" : "Show All Scenes";
+  };
+  toggle.onclick = () => {
+    shown = !shown;
+    applyShown();
+    try { localStorage.setItem("lumen.sceneGrid", shown ? "shown" : "hidden"); } catch { /* not available */ }
+  };
+  applyShown();
+
+  bindChoice("scene", (index, choices) => {
+    if (tiles.length !== choices.length) {
+      grid.replaceChildren();
+      tiles = choices.map((name, i) => {
+        const tile = el("button", "scene-tile");
+        const thumb = el("div", "thumb");
+        thumb.style.backgroundImage = `url(scene-${i}.jpg)`;
+        const label = el("span", "label");
+        label.textContent = name;
+        tile.append(thumb, label);
+        tile.title = i < 10 ? `${name} (key ${(i + 1) % 10})` : name;
+        tile.onclick = () => state.setChoiceIndex(i);
+        return tile;
+      });
+
+      for (const [label, first, end] of sceneGroups) {
+        const group = tiles.slice(first, end);
+        if (group.length === 0) continue;
+        const tilesBox = el("div", "scene-tiles");
+        tilesBox.append(...group);
+        grid.append(el("div", "scene-group", label), tilesBox);
+      }
+    }
+    tiles.forEach((tile, i) => tile.classList.toggle("current", i === index));
+  });
 }
 
 function buildPalettes() {
@@ -969,40 +1018,38 @@ function drawScopes(values) {
   }
 }
 
-// "Send to": the routes using this source, and a menu to add one.
+// The routes this source drives, each with its own amount slider, and a menu to add one.
 function buildModRoutes(container, sourceName) {
   const source = sourceIndex(sourceName);
-  const chips = el("div", "route-chips");
+  const list = el("div", "mod-route-list");
   const add = el("select", "send-to");
-  add.append(new Option("Send to…", ""));
+  add.append(new Option("Send to\u2026", ""));
   info.destinations.forEach((name, i) => { if (i > 0) add.append(new Option(name, i)); });
-  container.append(chips, add);
+  container.append(list, add);
 
-  const slots = [];
-  for (let n = 1; n <= info.numModSlots; ++n)
-    slots.push({ src: Juce.getComboBoxState(`mod${n}Src`), dst: Juce.getComboBoxState(`mod${n}Dst`), amt: Juce.getSliderState(`mod${n}Amt`) });
+  // One row per route slot, shown while that slot comes from this source.
+  for (let n = 1; n <= info.numModSlots; ++n) {
+    const src = Juce.getComboBoxState(`mod${n}Src`);
+    const dst = Juce.getComboBoxState(`mod${n}Dst`);
+    const row = el("div", "mod-route");
+    const slider = createSliderRow(`mod${n}Amt`, { bipolar: true, label: "" });
+    const remove = el("button", "mod-route-remove", "&times;");
+    remove.title = "Remove this route";
+    remove.onclick = () => src.setChoiceIndex(0);
+    row.append(slider, remove);
+    list.append(row);
 
-  const render = () => {
-    chips.replaceChildren();
-    slots.forEach((slot) => {
-      if (slot.src.getChoiceIndex() !== source || slot.dst.getChoiceIndex() === 0) return;
-      const amount = slot.amt.getScaledValue();
-      const chip = el("span", "route-chip");
-      chip.append(el("span", "", info.destinations[slot.dst.getChoiceIndex()]),
-                  el("span", "chip-amount", (amount > 0 ? "+" : "") + amount.toFixed(2)));
-      const remove = el("button", "", "&times;");
-      remove.title = "Remove this route";
-      remove.onclick = () => slot.src.setChoiceIndex(0);
-      chip.append(remove);
-      chip.title = "Change the amount on the Routes tab";
-      chips.append(chip);
-    });
-  };
-
-  slots.forEach((slot) => {
-    for (const state of [slot.src, slot.dst, slot.amt]) state.valueChangedEvent.addListener(render);
-  });
-  render();
+    const render = () => {
+      const used = src.getChoiceIndex() === source && dst.getChoiceIndex() > 0;
+      row.hidden = !used;
+      if (used) $(".name span", slider).textContent = info.destinations[dst.getChoiceIndex()];
+    };
+    src.valueChangedEvent.addListener(render);
+    dst.valueChangedEvent.addListener(render);
+    src.propertiesChangedEvent.addListener(render);
+    dst.propertiesChangedEvent.addListener(render);
+    render();
+  }
 
   add.addEventListener("change", () => {
     const destination = Number(add.value);
@@ -1027,6 +1074,7 @@ function buildLfos() {
       <div class="row lfo-div-row"><span class="row-label">Rate</span><select class="lfo-div"></select></div>
       <div class="lfo-hz-row"></div>
       <div class="lfo-phase-row"></div>
+      <div class="lfo-depth-row"></div>
       <div class="row"><span class="row-label">Both ways (±)</span><button class="switch lfo-bipolar" role="switch" title="Swing settings up and down around where they're set, rather than only up"><span></span></button></div>
       <div class="mod-routes"></div>`;
     container.append(card);
@@ -1036,6 +1084,7 @@ function buildLfos() {
     bindSelect($(".lfo-div", card), `lfo${n}Div`);
     $(".lfo-hz-row", card).append(createSliderRow(`lfo${n}Hz`));
     $(".lfo-phase-row", card).append(createSliderRow(`lfo${n}Phase`));
+    $(".lfo-depth-row", card).append(createSliderRow(`lfo${n}Depth`));
     bindShowSwitch($(".lfo-bipolar", card), `lfo${n}Bipolar`);
 
     // Synced LFOs pick a note length; free ones a rate in Hz.
@@ -1350,6 +1399,9 @@ document.addEventListener("keydown", (event) => {
     Escape: () => learning && setLearning(false),
     "/": () => $("#search").focus(),
   };
+  // 1-9 and 0: jump straight to the first ten scenes
+  for (let k = 0; k <= 9; ++k)
+    actions[String(k)] = () => Juce.getComboBoxState("scene").setChoiceIndex(k === 0 ? 9 : k - 1);
 
   const action = actions[event.key.length === 1 ? event.key.toLowerCase() : event.key];
   if (action) {
@@ -1389,6 +1441,7 @@ function init() {
   bindSelect($("#cycle-length"), "cycleLength");
   bindSegmented($("#cycle-mode"), "cycleMode", cycleLabels);
   bindSegmented($("#analyse-bus"), "analyseBus");
+  buildSceneGrid();
   buildPalettes();
   buildRoutes();
   buildModulators();

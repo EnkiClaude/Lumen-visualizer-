@@ -62,6 +62,8 @@
         </div>
         <button class="push icon" data-step="scene" data-delta="1" title="Next scene"></button>
       </div>
+      <div class="scene-grid-head"><button class="push small" id="scene-grid-toggle"></button></div>
+      <div class="scene-grid" id="scene-grid"></div>
 
       <h2><i class="dot-accent amber"></i>Palettes <span class="count" id="palette-count"></span></h2>
       <div class="card">
@@ -207,7 +209,7 @@
 
     <!-- Modulators: LFOs, steps, envelope, macros -->
     <section class="page" data-page="modulators">
-      <p class="note">Modulators move settings on their own, in time with the music. Pick a setting under <em>Send to</em> on any of them, or use them on the Routes tab and in the effect layers' <em>React to</em> menus.</p>
+      <p class="note">Modulators move settings on their own, in time with the music. Pick a setting under <em>Send to</em> on any of them; each route then gets its own amount slider on the card (negative moves the setting the other way). <strong>Depth</strong> scales everything a modulator drives at once. They also work on the Routes tab and in the effect layers' <em>React to</em> menus.</p>
 
       <h2><i class="dot-accent blue"></i>LFOs <span class="count">3</span></h2>
       <div id="lfos"></div>
@@ -218,7 +220,7 @@
         <div class="steps" id="steps"></div>
         <div class="row"><span class="row-label">Length</span><select id="steps-length"></select></div>
         <div class="row"><span class="row-label">Rate</span><select id="steps-rate"></select></div>
-        <div data-sliders="stepsGlide"></div>
+        <div data-sliders="stepsGlide stepsDepth"></div>
         <div class="mod-routes"></div>
       </div>
 
@@ -226,7 +228,7 @@
       <div class="card modulator" data-source="Envelope">
         <div class="mod-head"><span class="mod-title">Envelope</span><canvas class="mod-scope"></canvas></div>
         <div class="row"><span class="row-label">Trigger</span><select id="env-trigger"></select></div>
-        <div data-sliders="envAttack envDecay"></div>
+        <div data-sliders="envAttack envDecay envDepth"></div>
         <div class="mod-routes"></div>
       </div>
 

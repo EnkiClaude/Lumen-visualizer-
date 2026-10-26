@@ -37,6 +37,7 @@ Modulators::Modulators (juce::AudioProcessorValueTreeState& state, const AudioAn
         l.hz       = state.getRawParameterValue (Params::lfoId (n, "Hz"));
         l.phase    = state.getRawParameterValue (Params::lfoId (n, "Phase"));
         l.bipolar  = state.getRawParameterValue (Params::lfoId (n, "Bipolar"));
+        l.depth    = state.getRawParameterValue (Params::lfoId (n, "Depth"));
     }
 
     for (int i = 0; i < Params::maxSteps; ++i)
@@ -45,9 +46,11 @@ Modulators::Modulators (juce::AudioProcessorValueTreeState& state, const AudioAn
     stepsLength = state.getRawParameterValue (Params::stepsLength);
     stepsRate   = state.getRawParameterValue (Params::stepsRate);
     stepsGlide  = state.getRawParameterValue (Params::stepsGlide);
+    stepsDepth  = state.getRawParameterValue (Params::stepsDepth);
     envTrigger  = state.getRawParameterValue (Params::envTrigger);
     envAttack   = state.getRawParameterValue (Params::envAttack);
     envDecay    = state.getRawParameterValue (Params::envDecay);
+    envDepth    = state.getRawParameterValue (Params::envDepth);
     macros[0]   = state.getRawParameterValue (Params::macro1);
     macros[1]   = state.getRawParameterValue (Params::macro2);
 }
@@ -60,13 +63,22 @@ bool Modulators::isBipolar (int source) const
 
 float Modulators::getValue (int source) const
 {
+    // Depth: unipolar sources scale toward 0, "both ways" LFOs toward the middle.
+    auto lfoAt = [this] (int index)
+    {
+        const auto& l = lfos[(size_t) index];
+        const auto depth = l.depth->load();
+        const auto value = lfo (index);
+        return l.bipolar->load() > 0.5f ? 0.5f + (value - 0.5f) * depth : value * depth;
+    };
+
     switch (source)
     {
-        case Params::srcLfo1:     return lfo (0);
-        case Params::srcLfo2:     return lfo (1);
-        case Params::srcLfo3:     return lfo (2);
-        case Params::srcSteps:    return steps();
-        case Params::srcEnvelope: return envelope();
+        case Params::srcLfo1:     return lfoAt (0);
+        case Params::srcLfo2:     return lfoAt (1);
+        case Params::srcLfo3:     return lfoAt (2);
+        case Params::srcSteps:    return steps() * stepsDepth->load();
+        case Params::srcEnvelope: return envelope() * envDepth->load();
         case Params::srcMacro1:   return macros[0]->load();
         case Params::srcMacro2:   return macros[1]->load();
         default:                  return 0.0f;

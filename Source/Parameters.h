@@ -100,13 +100,18 @@ namespace Params
 
     inline constexpr int maxSteps = 16;
     inline juce::String stepId (int step) { return "step" + juce::String (step + 1); }
-    inline const juce::String stepsLength { "stepsLength" }, stepsRate { "stepsRate" }, stepsGlide { "stepsGlide" };
+    inline const juce::String stepsLength { "stepsLength" }, stepsRate { "stepsRate" }, stepsGlide { "stepsGlide" },
+                              stepsDepth { "stepsDepth" };
     inline const juce::StringArray stepsLengthNames { "2", "3", "4", "5", "6", "7", "8", "12", "16" };
     inline constexpr int stepsLengths[] { 2, 3, 4, 5, 6, 7, 8, 12, 16 };
     inline constexpr float defaultSteps[maxSteps] { 1.0f, 0.2f, 0.6f, 0.1f, 0.85f, 0.3f, 0.5f, 0.0f,
                                                      1.0f, 0.4f, 0.7f, 0.2f, 0.9f, 0.1f, 0.6f, 0.3f };
 
-    inline const juce::String envTrigger { "envTrigger" }, envAttack { "envAttack" }, envDecay { "envDecay" };
+    inline const juce::String envTrigger { "envTrigger" }, envAttack { "envAttack" }, envDecay { "envDecay" },
+                              envDepth { "envDepth" };
+
+    // Each modulator's Depth scales everything it drives: 1 = full, 0 = off. "Both ways"
+    // LFOs shrink toward the middle, so they swing less in both directions.
     inline const juce::StringArray envTriggerNames { "Each hit (onset)", "Every beat", "Every 2 beats", "Every bar", "Every 2 bars" };
     inline constexpr double envTriggerBeats[] { 0.0, 1.0, 2.0, 4.0, 8.0 };   // 0: on each detected hit
 
@@ -352,17 +357,23 @@ namespace Params
             modulators->addChild (std::make_unique<juce::AudioParameterFloat> (juce::ParameterID { lfoId (n, "Phase"), 1 }, prefix + "Phase",
                                                                                juce::NormalisableRange<float> (0.0f, 1.0f), 0.0f, twoDecimals()));
             modulators->addChild (std::make_unique<juce::AudioParameterBool> (juce::ParameterID { lfoId (n, "Bipolar"), 1 }, prefix + "Both Ways", true));
+            modulators->addChild (std::make_unique<juce::AudioParameterFloat> (juce::ParameterID { lfoId (n, "Depth"), 1 }, prefix + "Depth",
+                                                                               juce::NormalisableRange<float> (0.0f, 1.0f), 1.0f, twoDecimals()));
         }
 
         modulators->addChild (std::make_unique<juce::AudioParameterChoice> (juce::ParameterID { stepsLength, 1 }, "Steps Length", stepsLengthNames, 6));
         modulators->addChild (std::make_unique<juce::AudioParameterChoice> (juce::ParameterID { stepsRate, 1 }, "Steps Rate", divisionNames, 5));
         modulators->addChild (std::make_unique<juce::AudioParameterFloat> (juce::ParameterID { stepsGlide, 1 }, "Steps Glide",
                                                                            juce::NormalisableRange<float> (0.0f, 1.0f), 0.0f, twoDecimals()));
+        modulators->addChild (std::make_unique<juce::AudioParameterFloat> (juce::ParameterID { stepsDepth, 1 }, "Steps Depth",
+                                                                           juce::NormalisableRange<float> (0.0f, 1.0f), 1.0f, twoDecimals()));
         for (int i = 0; i < maxSteps; ++i)
             modulators->addChild (std::make_unique<juce::AudioParameterFloat> (juce::ParameterID { stepId (i), 1 }, "Step " + juce::String (i + 1),
                                                                                juce::NormalisableRange<float> (0.0f, 1.0f), defaultSteps[i], twoDecimals()));
 
         modulators->addChild (std::make_unique<juce::AudioParameterChoice> (juce::ParameterID { envTrigger, 1 }, "Envelope Trigger", envTriggerNames, 0));
+        modulators->addChild (std::make_unique<juce::AudioParameterFloat> (juce::ParameterID { envDepth, 1 }, "Envelope Depth",
+                                                                           juce::NormalisableRange<float> (0.0f, 1.0f), 1.0f, twoDecimals()));
         modulators->addChild (std::make_unique<juce::AudioParameterFloat> (juce::ParameterID { envAttack, 1 }, "Envelope Attack",
                                                                            juce::NormalisableRange<float> (0.0f, 2.0f, 0.0f, 0.4f), 0.01f,
                                                                            juce::AudioParameterFloatAttributes().withLabel ("s")

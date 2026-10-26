@@ -1173,6 +1173,16 @@ bool VisualizerComponent::keyPressed (const juce::KeyPress& key)
     else if (ch == 'r')                                                        processor.randomiseLook();
     else if (ch == 'f' && onToggleFullScreen != nullptr)                       onToggleFullScreen();
     else if (code == juce::KeyPress::escapeKey && onExitFullScreen != nullptr) onExitFullScreen();
+    else if (ch >= '0' && ch <= '9')   // 1-9 and 0: the first ten scenes
+    {
+        if (auto* param = processor.state.getParameter (Params::scene))
+        {
+            const auto index = ch == '0' ? 9 : (int) (ch - '1');
+            param->beginChangeGesture();
+            param->setValueNotifyingHost (param->convertTo0to1 ((float) index));
+            param->endChangeGesture();
+        }
+    }
     else if (ch == 'l' || ch == 't')   // show / hide the logo or the text overlay
     {
         if (auto* param = processor.state.getParameter (ch == 'l' ? Params::logoShow : Params::textShow))

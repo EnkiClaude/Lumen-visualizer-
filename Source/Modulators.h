@@ -40,6 +40,7 @@ private:
         std::atomic<float>* hz = nullptr;
         std::atomic<float>* phase = nullptr;
         std::atomic<float>* bipolar = nullptr;
+        std::atomic<float>* depth = nullptr;
     };
     std::array<Lfo, Params::numLfos> lfos;
 
@@ -47,10 +48,12 @@ private:
     std::atomic<float>* stepsLength = nullptr;
     std::atomic<float>* stepsRate = nullptr;
     std::atomic<float>* stepsGlide = nullptr;
+    std::atomic<float>* stepsDepth = nullptr;
 
     std::atomic<float>* envTrigger = nullptr;
     std::atomic<float>* envAttack = nullptr;
     std::atomic<float>* envDecay = nullptr;
+    std::atomic<float>* envDepth = nullptr;
 
     std::atomic<float>* macros[2] {};
 
