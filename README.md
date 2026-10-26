@@ -141,7 +141,7 @@ Drag an image or video (or a [3D model](#3d-models)) onto the visuals, or use **
 - **Images:** PNG, JPEG, GIF, HEIC, TIFF, WebP. Photos are turned the right way up automatically.
 - **Video:** MOV, MP4, M4V. Video plays muted and loops. **Video Speed** sets the playback rate, and you can modulate it like any other setting.
 - **Rotate** fixes a picture that comes in sideways.
-- **Mode:** *Media* shows the picture on its own. *Media + Scene* blends it over the current scene.
+- **Mode:** *Media* shows the picture on its own. *Media + Scene* blends it over the current scene (see the media channel below).
 
 **Effect layers:** six layers process the picture from top to bottom. Each layer has:
 - an **Effect** and an **Amount**;
@@ -157,7 +157,24 @@ The effects menu is grouped:
 | Colour | Hue Shift, Palette Map, Duotone, Posterize, Threshold, Halftone, Invert |
 | Overlay | Scanlines, Film Grain, Vignette, Strobe, Light Leak, Scope (the live waveform drawn across the picture) |
 
-Palette Map, Duotone and Edge Glow take their colours from the current palette. The Visuals tab's Zoom, Rotation, Warp, Trails, Echo and colour controls apply to the media as well.
+Palette Map, Duotone and Edge Glow take their colours from the current palette.
+
+**Media channel.** The media and the scene are separate channels: the Visuals tab's Zoom,
+Rotation, Warp, Kaleido, Trails and colour controls only move the scene, and the media has
+its own, on the Media tab:
+
+| Control | What it does |
+|---|---|
+| **Blend over scene** | How the media sits on the scene in *Media + Scene* mode: Screen (the default; dark parts let the scene through), Add, Normal (covers it), Multiply, Difference or Lighten. |
+| **Opacity** | How strongly it's blended. |
+| **Zoom** | The middle fills the screen; left zooms out (to a quarter), right zooms in (to four times). |
+| **Spin** | The middle is still; right turns clockwise, left anticlockwise, faster further out. |
+| **Position X / Y** | Moves the picture around the screen. |
+| **Warp, Trails** | The media's own wobble and smear, separate from the scene's. |
+| **Brightness, Saturation** | The middle leaves the picture as it is. |
+| **Tile past the edges** | Off: when zoomed out or moved, the scene shows around the picture (black in *Media* mode). On: the picture repeats. |
+
+All of these can be routed from LFOs and audio cues on the Routes tab, like any setting.
 
 The project stores the file's location, not the file itself. If you move or rename the file, load it again.
 

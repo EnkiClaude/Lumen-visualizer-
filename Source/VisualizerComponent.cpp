@@ -43,7 +43,6 @@ namespace
         uniform float uMediaMode;     // 0 off (or nothing loaded), 1 media only, 2 media over scene
         uniform float uMediaAspect;   // displayed width / height
         uniform float uMediaTurns;    // clockwise quarter turns
-        uniform float uMediaHue;
         uniform float uFxType[6];
         uniform float uFxAmount[6];
         uniform sampler2D uParticles;   // the Particle Fluid scene's image (ParticleSystem)
@@ -66,6 +65,12 @@ namespace
             int j = i < 127 ? i + 1 : 127;
             return mix (uWave[i], uWave[j], fract (f));
         }
+
+        // This source builds two programs: the scene pass, and (with MEDIA_PASS defined) the
+        // media pass, which draws the loaded picture, video or model through its effect layers
+        // with its own zoom, spin, position, warp, trails and colour. The composite shader then
+        // blends the two, so the scene's controls never move the media and vice versa.
+#ifndef MEDIA_PASS
 
         // Each scene returns (palette position, intensity).
         vec2 pattern (float id, vec2 p)
@@ -492,6 +497,9 @@ namespace
             return palette (ti.x + uHueOffset) * ti.y;
         }
 
+#endif   // scene functions
+
+#ifdef MEDIA_PASS
         //----------------------------------------------------------------------
         // Media: an image/video run through the effect layers. Effect type numbers
         // match Params::effectNames.
@@ -603,9 +611,20 @@ namespace
             return col;
         }
 
+        uniform float uMediaTile;     // 1: repeat the picture past its edges (else transparent)
+        float gMediaAlpha = 1.0;      // set by mediaColour: 0 outside the picture
+
         vec3 mediaColour (vec2 c)
         {
             c = shapeEffects (c);
+
+            // Outside the picture is see-through (the scene shows), unless it's tiled.
+            bool tiled = uMediaTile > 0.5;
+            for (int i = 0; i < 6; ++i)
+                if (isType (uFxType[i], 6.0) && uFxAmount[i] > 0.001) tiled = true;   // the Tile effect
+            vec2 inside = mediaUV (c);
+            float border = min (min (inside.x, 1.0 - inside.x), min (inside.y, 1.0 - inside.y));
+            gMediaAlpha = tiled ? 1.0 : smoothstep (-0.0015, 0.0015, border);
 
             // Lens effects need extra texture reads, so they're summed up front.
             float split = 0.0, edge = 0.0, zoomBlur = 0.0, bloom = 0.0;
@@ -653,8 +672,6 @@ namespace
                 }
                 col += glow / 12.0 * bloom * 4.0;
             }
-
-            col = hueRotate (col, uMediaHue);
 
             // Colour and overlay effects, in layer order
             vec2 st = gl_FragCoord.xy / uResolution;
@@ -732,6 +749,42 @@ namespace
             return clamp (col, 0.0, 1.0);
         }
 
+        // The media channel's own controls
+        uniform float uMediaZoom;         // 0.5 fills the screen; lower zooms out, higher in
+        uniform float uMediaAngle;        // radians, from its own Spin
+        uniform vec2  uMediaOffset;       // Position, -0.5..0.5 of the screen
+        uniform float uMediaWarp;
+        uniform float uMediaTrails;
+        uniform float uMediaBrightness;   // 0.5 = as is
+        uniform float uMediaSaturation;   // 0.5 = as is
+
+        void main()
+        {
+            vec2 extent = uResolution / min (uResolution.x, uResolution.y);
+            vec2 uv = (gl_FragCoord.xy - 0.5 * uResolution) / min (uResolution.x, uResolution.y);
+
+            vec2 c = uv - uMediaOffset * extent;
+            float ca = cos (uMediaAngle), sa = sin (uMediaAngle);
+            c = mat2 (ca, -sa, sa, ca) * c;
+            c /= pow (4.0, (uMediaZoom - 0.5) * 2.0);   // a quarter to four times the size
+            c += uMediaWarp * 0.1 * vec2 (sin (c.y * 5.0 + uTime), cos (c.x * 5.0 - uTime * 1.3));
+
+            vec3 col = mediaColour (c);
+            float alpha = gMediaAlpha;
+
+            float lum = dot (col, vec3 (0.299, 0.587, 0.114));
+            col = max (mix (vec3 (lum), col, uMediaSaturation * 2.0), 0.0);
+            col *= uMediaBrightness * 2.0;
+
+            // Its own trails, separate from the scene's
+            vec4 previous = texture2D (uPrev, gl_FragCoord.xy / uResolution);
+            previous = max (previous * (uMediaTrails * 0.96) - 0.003, 0.0);
+
+            gl_FragColor = vec4 (max (col * alpha, previous.rgb), max (alpha, previous.a));
+        }
+
+#else   // scene pass
+
         void main()
         {
             vec2 uv = (gl_FragCoord.xy - 0.5 * uResolution) / min (uResolution.x, uResolution.y);
@@ -739,7 +792,6 @@ namespace
             // Rotate and zoom
             float c = cos (uAngle), s = sin (uAngle);
             vec2 p = mat2 (c, -s, s, c) * uv * mix (3.0, 0.4, uZoom);
-            vec2 pm = p;   // media skips the scene's kaleidoscope (it has its own effect layer)
             vec2 p3 = p;   // 3D scenes fold and twist in 3D instead
 
             // Kaleidoscope fold
@@ -752,25 +804,12 @@ namespace
             }
 
             // Domain warp
-            p  += uWarp * 0.6 * vec2 (sin (p.y * 3.0 + uTime), cos (p.x * 3.0 - uTime * 1.3));
-            pm += uWarp * 0.15 * vec2 (sin (pm.y * 3.0 + uTime), cos (pm.x * 3.0 - uTime * 1.3));   // gentler on pictures
+            p += uWarp * 0.6 * vec2 (sin (p.y * 3.0 + uTime), cos (p.x * 3.0 - uTime * 1.3));
 
             // Scene, crossfading from the previous one during a transition
-            vec3 col = vec3 (0.0);
-            if (uMediaMode < 0.5 || uMediaMode > 1.5)
-            {
-                col = shade (uSceneB, p, p3);
-                if (uSceneMix < 0.999)
-                    col = mix (shade (uSceneA, p, p3), col, uSceneMix);
-            }
-
-            // Media, alone or screen-blended over the scene. Dividing by 1.7 makes the
-            // default Zoom show the whole frame.
-            if (uMediaMode > 0.5)
-            {
-                vec3 m = mediaColour (pm / 1.7);
-                col = uMediaMode > 1.5 ? 1.0 - (1.0 - clamp (col, 0.0, 1.0)) * (1.0 - m) : m;
-            }
+            vec3 col = shade (uSceneB, p, p3);
+            if (uSceneMix < 0.999)
+                col = mix (shade (uSceneA, p, p3), col, uSceneMix);
 
             // Waveform overlay ring
             if (uWaveAmount > 0.01)
@@ -799,6 +838,36 @@ namespace
             previous = max (previous * (uTrails * 0.96) - 0.003, 0.0);
 
             gl_FragColor = vec4 (max (col, previous), 1.0);
+        }
+#endif
+    )";
+
+    // Lays the media channel over the scene channel.
+    const char* compositeFragmentShader = R"(
+        uniform sampler2D uScene;
+        uniform sampler2D uMediaImage;   // premultiplied by its coverage (alpha)
+        uniform vec2  uResolution;
+        uniform float uSceneOn;          // 0 in Media-only mode
+        uniform float uOpacity;
+        uniform float uBlend;            // Params::mediaBlendNames
+
+        void main()
+        {
+            vec2 st = gl_FragCoord.xy / uResolution;
+            vec3 s = uSceneOn > 0.5 ? texture2D (uScene, st).rgb : vec3 (0.0);
+            vec4 m = texture2D (uMediaImage, st);
+            float a = clamp (m.a * uOpacity, 0.0, 1.0);
+            vec3 c = m.a > 0.0001 ? m.rgb / m.a : vec3 (0.0);   // un-premultiply for blending
+
+            vec3 blended;
+            if (uBlend < 0.5)      blended = 1.0 - (1.0 - clamp (s, 0.0, 1.0)) * (1.0 - clamp (c, 0.0, 1.0));   // Screen
+            else if (uBlend < 1.5) blended = s + c;            // Add
+            else if (uBlend < 2.5) blended = c;                // Normal
+            else if (uBlend < 3.5) blended = s * c;            // Multiply
+            else if (uBlend < 4.5) blended = abs (s - c);      // Difference
+            else                   blended = max (s, c);       // Lighten
+
+            gl_FragColor = vec4 (mix (s, blended, a), 1.0);
         }
     )";
 
@@ -1337,6 +1406,8 @@ void VisualizerComponent::newOpenGLContextCreated()
     presentShader = buildProgram (context, presentFragmentShader);
     modelShader   = buildModelProgram (context);
     overlayShader = buildProgram (context, overlayFragmentShader, overlayVertexShader);
+    mediaShader   = buildProgram (context, (juce::String ("#define MEDIA_PASS 1\n") + sceneFragmentShader).toRawUTF8());
+    compositeShader = buildProgram (context, compositeFragmentShader);
     setShaderError (shaderErrorLog);
 
     const GLfloat quad[] { -1.0f, -1.0f,  1.0f, -1.0f,  -1.0f, 1.0f,  1.0f, 1.0f };
@@ -1394,6 +1465,9 @@ void VisualizerComponent::openGLContextClosing()
     }
     logoTextureId = textTextureId = 0;
     overlayShader.reset();
+    mediaShader.reset();
+    compositeShader.reset();
+    releaseMediaTargets();
     particles.release();
 
     sceneShader.reset();
@@ -1677,6 +1751,48 @@ void VisualizerComponent::releaseTargets()
     targetWidth = targetHeight = 0;
 }
 
+// The media channel's ping-pong buffers (for its trails) and the composite of both channels.
+void VisualizerComponent::ensureMediaTargets (int width, int height)
+{
+    if (width == mediaTargetWidth && height == mediaTargetHeight && compositeTarget.framebuffer != 0)
+        return;
+
+    releaseMediaTargets();
+    mediaTargetWidth = width;
+    mediaTargetHeight = height;
+
+    for (auto* target : { &mediaTargets[0], &mediaTargets[1], &compositeTarget })
+    {
+        glGenTextures (1, &target->texture);
+        glBindTexture (GL_TEXTURE_2D, target->texture);
+        glTexImage2D (GL_TEXTURE_2D, 0, GL_RGBA16F, width, height, 0, GL_RGBA, GL_FLOAT, nullptr);
+        glTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        glTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        glTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+
+        glGenFramebuffers (1, &target->framebuffer);
+        glBindFramebuffer (GL_FRAMEBUFFER, target->framebuffer);
+        glFramebufferTexture2D (GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, target->texture, 0);
+        glClearColor (0.0f, 0.0f, 0.0f, 0.0f);   // transparent: no media yet
+        glClear (GL_COLOR_BUFFER_BIT);
+    }
+
+    glBindTexture (GL_TEXTURE_2D, 0);
+}
+
+void VisualizerComponent::releaseMediaTargets()
+{
+    for (auto* target : { &mediaTargets[0], &mediaTargets[1], &compositeTarget })
+    {
+        if (target->framebuffer != 0) glDeleteFramebuffers (1, &target->framebuffer);
+        if (target->texture != 0)     glDeleteTextures (1, &target->texture);
+        *target = {};
+    }
+
+    mediaTargetWidth = mediaTargetHeight = 0;
+}
+
 void VisualizerComponent::drawQuad()
 {
     glBindVertexArray (vao);
@@ -1754,6 +1870,13 @@ void VisualizerComponent::renderOpenGL()
         return;
     }
 
+    // JUCE draws the overlay messages with the same context and leaves blending (and
+    // sometimes scissoring) on. Every pass here writes its pixels outright, including
+    // see-through ones, so start each frame from a known state.
+    glDisable (GL_BLEND);
+    glDisable (GL_SCISSOR_TEST);
+    glDisable (GL_DEPTH_TEST);
+
     const auto now = juce::Time::getMillisecondCounterHiRes();
     const auto dt  = (float) juce::jlimit (0.0, 0.1, (now - lastFrameTime) * 0.001);
     lastFrameTime = now;
@@ -1764,6 +1887,7 @@ void VisualizerComponent::renderOpenGL()
 
     time     += dt * (0.1f + v[speed] * 2.5f);
     angle    += dt * (v[rotation] - 0.5f) * 4.0f;   // 0.5 = still, below = counter-clockwise
+    mediaAngle += dt * (v[mediaSpin] - 0.5f) * 4.0f;   // the media's own spin
     hueDrift += dt * v[colourCycle] * v[colourCycle] * 0.5f;
     hueDrift -= std::floor (hueDrift);
     updateTransitions (dt);
@@ -1848,60 +1972,17 @@ void VisualizerComponent::renderOpenGL()
             setShaderError ("Particle Fluid: " + particles.getError());
     }
 
-    // --- Pass 1: scene + echo into the offscreen buffer
-    glBindFramebuffer (GL_FRAMEBUFFER, dest.framebuffer);
-    glViewport (0, 0, width, height);
-    glActiveTexture (GL_TEXTURE0);
-    glBindTexture (GL_TEXTURE_2D, source.texture);
-
-    sceneShader->use();
-    sceneShader->setUniform ("uPrev",       0);
-    sceneShader->setUniform ("uResolution", (GLfloat) width, (GLfloat) height);
-    sceneShader->setUniform ("uTime",       time);
-    sceneShader->setUniform ("uAngle",      angle);
-    sceneShader->setUniform ("uZoom",       v[zoom]);
-    sceneShader->setUniform ("uWarp",       v[warp]);
-    sceneShader->setUniform ("uSegments",   std::round (1.0f + v[kaleido] * 11.0f));
-    sceneShader->setUniform ("uHueOffset",  v[hue] + hueDrift);
-    sceneShader->setUniform ("uSaturation", v[saturation]);
-    sceneShader->setUniform ("uBrightness", v[brightness]);
-    sceneShader->setUniform ("uComplexity", v[complexity]);
-    sceneShader->setUniform ("uTrails",     v[trails]);
-    sceneShader->setUniform ("uEchoZoom",   v[echoZoom]);
-    sceneShader->setUniform ("uEchoTwist",  v[echoTwist]);
-    sceneShader->setUniform ("uWaveAmount", v[wave]);
-    sceneShader->setUniform ("uLow",        analyzer.getSource (srcLow));
-    sceneShader->setUniform ("uMid",        analyzer.getSource (srcMid));
-    sceneShader->setUniform ("uHigh",       analyzer.getSource (srcHigh));
-    sceneShader->setUniform ("uLevel",      analyzer.getSource (srcLevel));
-    sceneShader->setUniform ("uSceneA",     (GLfloat) sceneFrom);
-    sceneShader->setUniform ("uSceneB",     (GLfloat) sceneTo);
-    sceneShader->setUniform ("uSceneMix",   sceneMix);
-
-    // Media and effect layers
+    // The media channel's inputs: the picture, video frame or model, and its proportions.
     const auto mediaMode = (int) processor.state.getRawParameterValue (Params::mediaMode)->load();
     const auto rotate = (int) processor.state.getRawParameterValue (Params::mediaRotate)->load();
     const auto turns = ((showModel ? 0 : mediaFileTurns) + rotate) % 4;
     const auto hasFrame = showModel || (processor.media.hasMedia() && mediaWidth > 0);
+    const auto showMedia = hasFrame && mediaMode != mediaOff && mediaShader != nullptr && compositeShader != nullptr;
+    const auto showScene = ! showMedia || mediaMode == mediaOverScene;
 
     // The model's buffer is exactly the view's size; pictures keep their own proportions.
     const auto pictureWidth  = showModel ? (float) width  : (float) mediaWidth;
     const auto pictureHeight = showModel ? (float) height : (float) mediaHeight;
-
-    glActiveTexture (GL_TEXTURE1);
-    glBindTexture (GL_TEXTURE_2D, ! hasFrame ? 0 : (showModel ? modelTarget.texture : mediaTexture));
-    glActiveTexture (GL_TEXTURE0);
-
-    glActiveTexture (GL_TEXTURE2);
-    glBindTexture (GL_TEXTURE_2D, particleTexture);
-    glActiveTexture (GL_TEXTURE0);
-    sceneShader->setUniform ("uParticles",   2);
-    sceneShader->setUniform ("uMedia",       1);
-    sceneShader->setUniform ("uMediaMode",   (GLfloat) (hasFrame ? mediaMode : 0));
-    sceneShader->setUniform ("uMediaTurns",  (GLfloat) turns);
-    sceneShader->setUniform ("uMediaAspect", hasFrame ? (turns % 2 == 0 ? pictureWidth / pictureHeight
-                                                                        : pictureHeight / pictureWidth) : 1.0f);
-    sceneShader->setUniform ("uMediaHue",    v[hue]);
 
     const auto layers = processor.getEffectLayers();
     std::array<GLfloat, Params::numEffectLayers> layerTypes, layerAmounts;
@@ -1910,16 +1991,107 @@ void VisualizerComponent::renderOpenGL()
         layerTypes[l]   = (GLfloat) layers[l].type;
         layerAmounts[l] = layers[l].amount;
     }
-    sceneShader->setUniform ("uFxType",   layerTypes.data(),   (GLsizei) layerTypes.size());
-    sceneShader->setUniform ("uFxAmount", layerAmounts.data(), (GLsizei) layerAmounts.size());
 
     std::array<float, AudioAnalyzer::waveformSize> waveform;
     analyzer.getWaveform (waveform.data());
-    sceneShader->setUniform ("uWave", waveform.data(), (GLsizei) waveform.size());
 
-    glUniform3fv (glGetUniformLocation (sceneShader->getProgramID(), "uStops"), Palettes::numStops, paletteStopsFlat().data());
+    // Uniforms both channels use: time, palette, waveform and audio.
+    auto setShared = [&] (juce::OpenGLShaderProgram& shader)
+    {
+        shader.setUniform ("uResolution", (GLfloat) width, (GLfloat) height);
+        shader.setUniform ("uTime",       time);
+        shader.setUniform ("uHueOffset",  v[hue] + hueDrift);
+        shader.setUniform ("uLow",        analyzer.getSource (srcLow));
+        shader.setUniform ("uMid",        analyzer.getSource (srcMid));
+        shader.setUniform ("uHigh",       analyzer.getSource (srcHigh));
+        shader.setUniform ("uLevel",      analyzer.getSource (srcLevel));
+        shader.setUniform ("uWave", waveform.data(), (GLsizei) waveform.size());
+        glUniform3fv (glGetUniformLocation (shader.getProgramID(), "uStops"), Palettes::numStops, paletteStops.data());
+    };
 
-    drawQuad();
+    // --- Pass 1: the scene channel, with its echo, into the offscreen buffer
+    if (showScene)
+    {
+        glBindFramebuffer (GL_FRAMEBUFFER, dest.framebuffer);
+        glViewport (0, 0, width, height);
+        glActiveTexture (GL_TEXTURE2);
+        glBindTexture (GL_TEXTURE_2D, particleTexture);
+        glActiveTexture (GL_TEXTURE0);
+        glBindTexture (GL_TEXTURE_2D, source.texture);
+
+        sceneShader->use();
+        setShared (*sceneShader);
+        sceneShader->setUniform ("uPrev",       0);
+        sceneShader->setUniform ("uParticles",  2);
+        sceneShader->setUniform ("uAngle",      angle);
+        sceneShader->setUniform ("uZoom",       v[zoom]);
+        sceneShader->setUniform ("uWarp",       v[warp]);
+        sceneShader->setUniform ("uSegments",   std::round (1.0f + v[kaleido] * 11.0f));
+        sceneShader->setUniform ("uSaturation", v[saturation]);
+        sceneShader->setUniform ("uBrightness", v[brightness]);
+        sceneShader->setUniform ("uComplexity", v[complexity]);
+        sceneShader->setUniform ("uTrails",     v[trails]);
+        sceneShader->setUniform ("uEchoZoom",   v[echoZoom]);
+        sceneShader->setUniform ("uEchoTwist",  v[echoTwist]);
+        sceneShader->setUniform ("uWaveAmount", v[wave]);
+        sceneShader->setUniform ("uSceneA",     (GLfloat) sceneFrom);
+        sceneShader->setUniform ("uSceneB",     (GLfloat) sceneTo);
+        sceneShader->setUniform ("uSceneMix",   sceneMix);
+        drawQuad();
+    }
+
+    auto finalTexture = dest.texture;
+
+    if (showMedia)
+    {
+        // --- Pass 1b: the media channel: effect layers, its own transform, colour and trails
+        ensureMediaTargets (width, height);
+        const auto& mediaSource = mediaTargets[(size_t) (1 - currentMediaTarget)];
+        const auto& mediaDest   = mediaTargets[(size_t) currentMediaTarget];
+
+        glBindFramebuffer (GL_FRAMEBUFFER, mediaDest.framebuffer);
+        glViewport (0, 0, width, height);
+        glActiveTexture (GL_TEXTURE1);
+        glBindTexture (GL_TEXTURE_2D, showModel ? modelTarget.texture : mediaTexture);
+        glActiveTexture (GL_TEXTURE0);
+        glBindTexture (GL_TEXTURE_2D, mediaSource.texture);
+
+        mediaShader->use();
+        setShared (*mediaShader);
+        mediaShader->setUniform ("uPrev",            0);
+        mediaShader->setUniform ("uMedia",           1);
+        mediaShader->setUniform ("uMediaTurns",      (GLfloat) turns);
+        mediaShader->setUniform ("uMediaAspect",     turns % 2 == 0 ? pictureWidth / pictureHeight : pictureHeight / pictureWidth);
+        mediaShader->setUniform ("uMediaTile",       processor.state.getRawParameterValue (Params::mediaTile)->load());
+        mediaShader->setUniform ("uMediaZoom",       v[mediaZoom]);
+        mediaShader->setUniform ("uMediaAngle",      mediaAngle);
+        mediaShader->setUniform ("uMediaOffset",     v[mediaX] - 0.5f, v[mediaY] - 0.5f);
+        mediaShader->setUniform ("uMediaWarp",       v[mediaWarp]);
+        mediaShader->setUniform ("uMediaTrails",     v[mediaTrails]);
+        mediaShader->setUniform ("uMediaBrightness", v[mediaBrightness]);
+        mediaShader->setUniform ("uMediaSaturation", v[mediaSaturation]);
+        mediaShader->setUniform ("uFxType",   layerTypes.data(),   (GLsizei) layerTypes.size());
+        mediaShader->setUniform ("uFxAmount", layerAmounts.data(), (GLsizei) layerAmounts.size());
+        drawQuad();
+        currentMediaTarget = 1 - currentMediaTarget;
+
+        // --- Pass 1c: lay the media over the scene with its blend mode and opacity
+        glBindFramebuffer (GL_FRAMEBUFFER, compositeTarget.framebuffer);
+        glActiveTexture (GL_TEXTURE1);
+        glBindTexture (GL_TEXTURE_2D, mediaDest.texture);
+        glActiveTexture (GL_TEXTURE0);
+        glBindTexture (GL_TEXTURE_2D, dest.texture);
+
+        compositeShader->use();
+        compositeShader->setUniform ("uScene",      0);
+        compositeShader->setUniform ("uMediaImage", 1);
+        compositeShader->setUniform ("uResolution", (GLfloat) width, (GLfloat) height);
+        compositeShader->setUniform ("uSceneOn",    showScene ? 1.0f : 0.0f);
+        compositeShader->setUniform ("uOpacity",    v[mediaOpacity]);
+        compositeShader->setUniform ("uBlend",      processor.state.getRawParameterValue (Params::mediaBlend)->load());
+        drawQuad();
+        finalTexture = compositeTarget.texture;
+    }
 
     // --- Pass 2: offscreen buffer to the screen. While an app is receiving over Syphon or a
     // recording is running, the final picture goes into a texture first; it's sent and
@@ -1934,7 +2106,8 @@ void VisualizerComponent::renderOpenGL()
 
     glBindFramebuffer (GL_FRAMEBUFFER, offscreen ? outputTarget.framebuffer : (GLuint) screenFramebuffer);
     glViewport (0, 0, width, height);
-    glBindTexture (GL_TEXTURE_2D, dest.texture);
+    glActiveTexture (GL_TEXTURE0);
+    glBindTexture (GL_TEXTURE_2D, finalTexture);
 
     presentShader->use();
     presentShader->setUniform ("uImage",      0);

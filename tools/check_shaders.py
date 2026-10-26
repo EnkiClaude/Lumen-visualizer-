@@ -17,7 +17,11 @@ failed = False
 with tempfile.TemporaryDirectory() as folder:
     for source in SOURCES:
         text = (root / source).read_text()
-        for name, code in re.findall(r'const char\* (\w+) = R"\((.*?)\)";', text, re.S):
+        shaders = re.findall(r'const char\* (\w+) = R"\((.*?)\)";', text, re.S)
+        # The scene source also builds the media pass, with MEDIA_PASS defined.
+        shaders += [(name + "_MediaPass", "#define MEDIA_PASS 1\n" + code) for name, code in shaders if name == "sceneFragmentShader"]
+
+        for name, code in shaders:
             if "Vertex" in name or name == "vertexShader":
                 # JUCE's vertex translation: attribute -> in, varying -> out
                 code = "#version 150\n" + code.replace("attribute", "in").replace("varying", "out")

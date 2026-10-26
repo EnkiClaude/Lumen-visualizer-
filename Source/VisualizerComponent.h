@@ -52,6 +52,8 @@ private:
 
     void updateTransitions (float dt);
     void ensureTargets (int width, int height);
+    void ensureMediaTargets (int width, int height);
+    void releaseMediaTargets();
     void releaseTargets();
     void drawQuad();
     void updateMediaTexture();
@@ -74,6 +76,7 @@ private:
     juce::OpenGLContext context;
 
     std::unique_ptr<juce::OpenGLShaderProgram> sceneShader, presentShader, modelShader, overlayShader;
+    std::unique_ptr<juce::OpenGLShaderProgram> mediaShader, compositeShader;   // the media channel
 
     ParticleSystem particles;   // the Particle Fluid scene (render thread)
 
@@ -89,6 +92,11 @@ private:
     struct Target { juce::uint32 framebuffer = 0, texture = 0; };
     std::array<Target, 2> targets;
     int targetWidth = 0, targetHeight = 0, currentTarget = 0;
+
+    // The media channel: its own ping-pong buffers (for its trails), and the two channels combined
+    std::array<Target, 2> mediaTargets;
+    Target compositeTarget;
+    int mediaTargetWidth = 0, mediaTargetHeight = 0, currentMediaTarget = 0;
 
     // Media texture (render thread)
     juce::uint32 mediaTexture = 0;
@@ -129,7 +137,7 @@ private:
 
     // Render-thread state
     double lastFrameTime = 0.0;
-    float time = 0.0f, angle = 0.0f, hueDrift = 0.0f;
+    float time = 0.0f, angle = 0.0f, hueDrift = 0.0f, mediaAngle = 0.0f;
     int sceneFrom = -1, sceneTo = -1, paletteTo = -1;
     float sceneMix = 1.0f, paletteMix = 1.0f;
     std::array<juce::Vector3D<float>, 6> paletteFromStops, paletteShown;

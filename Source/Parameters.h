@@ -14,23 +14,29 @@ namespace Params
                   trails, echoZoom, echoTwist, colourCycle, wave, videoSpeed,
                   modelSpin, modelSize, modelTilt, modelWobble,
                   particleGravity, particleFlow, particleViscosity, particleSize, particlePush,
+                  mediaZoom, mediaSpin, mediaX, mediaY, mediaWarp, mediaTrails, mediaBrightness, mediaSaturation, mediaOpacity,
                   numVisuals };
 
     inline const juce::StringArray visualIds   { "zoom", "rotation", "warp", "kaleido", "hue",
                                                  "saturation", "brightness", "flash", "speed", "complexity",
                                                  "trails", "echoZoom", "echoTwist", "colourCycle", "wave", "videoSpeed",
                                                  "modelSpin", "modelSize", "modelTilt", "modelWobble",
-                                                 "particleGravity", "particleFlow", "particleViscosity", "particleSize", "particlePush" };
+                                                 "particleGravity", "particleFlow", "particleViscosity", "particleSize", "particlePush",
+                                                 "mediaZoom", "mediaSpin", "mediaX", "mediaY", "mediaWarp", "mediaTrails",
+                                                 "mediaBrightness", "mediaSaturation", "mediaOpacity" };
     inline const juce::StringArray visualNames { "Zoom", "Rotation", "Warp", "Kaleido", "Hue",
                                                  "Saturation", "Brightness", "Flash", "Speed", "Complexity",
                                                  "Trails", "Echo Zoom", "Echo Twist", "Colour Cycle", "Wave", "Video Speed",
                                                  "Model Spin", "Model Size", "Model Tilt", "Model Wobble",
-                                                 "Particle Gravity", "Particle Flow", "Particle Viscosity", "Particle Size", "Particle Push" };
+                                                 "Particle Gravity", "Particle Flow", "Particle Viscosity", "Particle Size", "Particle Push",
+                                                 "Media Zoom", "Media Spin", "Media Position X", "Media Position Y", "Media Warp",
+                                                 "Media Trails", "Media Brightness", "Media Saturation", "Media Opacity" };
     inline constexpr float visualDefaults[numVisuals] { 0.5f, 0.5f, 0.2f, 0.3f, 0.0f,
                                                         0.7f, 0.6f, 0.0f, 0.3f, 0.5f,
                                                         0.6f, 0.6f, 0.5f, 0.15f, 0.3f, 0.5f,
                                                         0.62f, 0.5f, 0.6f, 0.2f,
-                                                        0.7f, 0.4f, 0.45f, 0.35f, 0.5f };
+                                                        0.7f, 0.4f, 0.45f, 0.35f, 0.5f,
+                                                        0.5f, 0.5f, 0.5f, 0.5f, 0.0f, 0.0f, 0.5f, 0.5f, 1.0f };
 
     // The visual settings that existed before effect layers became route destinations. Routes
     // number their destinations: None, these, the six layer amounts, then later settings,
@@ -133,6 +139,11 @@ namespace Params
     enum ModelStyle { styleShaded, styleWireframe, stylePoints, styleXRay, styleOriginal };
 
     enum MediaMode { mediaOff, mediaOnly, mediaOverScene };
+
+    // The media has its own channel: its own zoom, spin, position, warp, trails and colour
+    // (the Media* visual settings above), and is then blended over the scene.
+    inline const juce::String mediaBlend { "mediaBlend" }, mediaTile { "mediaTile" };
+    inline const juce::StringArray mediaBlendNames { "Screen", "Add", "Normal", "Multiply", "Difference", "Lighten" };
     inline const juce::StringArray mediaModeNames   { "Off", "Media", "Media + Scene" };
     inline const juce::StringArray mediaRotateNames { "None", "90 CW", "180", "90 CCW" };
 
@@ -255,6 +266,8 @@ namespace Params
 
         auto media = std::make_unique<juce::AudioProcessorParameterGroup> ("media", "Media", "|");
         media->addChild (std::make_unique<juce::AudioParameterChoice> (juce::ParameterID { mediaMode, 1 }, "Media Mode", mediaModeNames, 0));
+        media->addChild (std::make_unique<juce::AudioParameterChoice> (juce::ParameterID { mediaBlend, 1 }, "Media Blend", mediaBlendNames, 0));
+        media->addChild (std::make_unique<juce::AudioParameterBool> (juce::ParameterID { mediaTile, 1 }, "Media Tile", false));
         media->addChild (std::make_unique<juce::AudioParameterChoice> (juce::ParameterID { mediaRotate, 1 }, "Media Rotate", mediaRotateNames, 0));
         media->addChild (std::make_unique<juce::AudioParameterChoice> (juce::ParameterID { modelStyle, 1 }, "Model Style", modelStyleNames, 0));
 

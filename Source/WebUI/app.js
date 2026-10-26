@@ -38,6 +38,15 @@ const labels = {
   particleViscosity: "Viscosity",
   particleSize: "Size",
   particlePush: "Audio Push",
+  mediaOpacity: "Opacity",
+  mediaZoom: "Zoom",
+  mediaSpin: "Spin",
+  mediaX: "Position X",
+  mediaY: "Position Y",
+  mediaWarp: "Warp",
+  mediaTrails: "Trails",
+  mediaBrightness: "Brightness",
+  mediaSaturation: "Saturation",
   envAttack: "Attack",
   envDecay: "Decay",
 };
@@ -135,7 +144,7 @@ function formatValue(state, bipolar) {
   const range = end - start;
   const digits = interval > 0 ? Math.min(2, Math.max(0, -Math.floor(Math.log10(interval))))
                               : range <= 2 ? 2 : 1;
-  const sign = bipolar && value > 0.0049 ? "+" : "";
+  const sign = bipolar && start < 0 && value > 0.0049 ? "+" : "";   // only for settings that go negative
   return sign + value.toFixed(digits) + (label ? ` ${label}` : "");
 }
 
@@ -403,6 +412,12 @@ function buildLayers() {
 
 function buildMedia() {
   bindSegmented($("#media-mode"), "mediaMode");
+  bindSelect($("#media-blend"), "mediaBlend");
+
+  // Settings centred on "as is" (the middle) show as bipolar sliders.
+  const centred = new Set(["mediaZoom", "mediaSpin", "mediaX", "mediaY", "mediaBrightness", "mediaSaturation"]);
+  for (const id of ["mediaOpacity", "mediaZoom", "mediaSpin", "mediaX", "mediaY", "mediaWarp", "mediaTrails", "mediaBrightness", "mediaSaturation"])
+    $("#media-channel-sliders").append(createSliderRow(id, { bipolar: centred.has(id) }));
   bindSelect($("#media-rotate"), "mediaRotate");
   bindSegmented($("#model-style"), "modelStyle");
   buildLayers();
