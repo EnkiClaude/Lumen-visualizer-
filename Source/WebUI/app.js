@@ -166,6 +166,13 @@ function createSliderRow(id, { bipolar = false, label } = {}) {
   track.append(fill);
   slider.append(track, thumb);
 
+  // Live modulation: a band from the set value to where modulation has put it, and a dot there.
+  const modBand = el("div", "mod-band");
+  const modDot = el("div", "mod-dot");
+  track.append(modBand);
+  slider.append(modDot);
+  row.modulation = { band: modBand, dot: modDot, state, shown: false };
+
   const value = el("span", "value");
   row.append(name, slider, value);
 
@@ -1167,6 +1174,33 @@ function buildModulators() {
 // ---------------------------------------------------------------------------
 // Meters, status, OSC
 
+// Shows modulation on the sliders it moves (any row for that setting: tab, search, cards).
+function applyModulation(values) {
+  info.modulatedIds.forEach((id, i) => {
+    const rows = sliderRows.get(id);
+    if (!rows) return;
+
+    for (const row of rows) {
+      const m = row.modulation;
+      if (!m || row.offsetParent === null) continue;   // not on screen
+
+      const set = Math.min(1, Math.max(0, m.state.getNormalisedValue()));
+      const live = Math.min(1, Math.max(0, values[i] ?? set));
+      const active = Math.abs(live - set) > 0.004;
+
+      if (active !== m.shown) {
+        m.shown = active;
+        row.classList.toggle("modulated", active);
+      }
+      if (!active) continue;
+
+      m.band.style.left = `${Math.min(set, live) * 100}%`;
+      m.band.style.width = `${Math.abs(live - set) * 100}%`;
+      m.dot.style.left = `${live * 100}%`;
+    }
+  });
+}
+
 function buildMeters() {
   const footer = $("#meters");
   const levels = info.sources.slice(1, info.numAudioSources).map((name) => {
@@ -1467,6 +1501,7 @@ function init() {
   $("#learn-done").onclick = () => setLearning(false);
 
   backend.addEventListener("learn", applyLearnState);
+  backend.addEventListener("modulation", applyModulation);
   backend.addEventListener("status", applyStatus);
   native.requestState().then((state) => {
     applyLearnState(state.learn);

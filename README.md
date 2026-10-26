@@ -69,6 +69,7 @@ relays, so they follow DAW automation, MIDI and OSC live.
 - **Search** (click the search slot or press `/`) finds any control by name, on any tab, and lets you adjust it right in the results. Press Esc to clear.
 - **Scenes** are a deck of preview cards: click a card, use the arrows, or scroll over the deck to flip through. Below it, **all scenes** are shown as a grid (Patterns, 3D Worlds, Simulation): click any one to go straight to it. *Hide All Scenes* tucks the grid away. Keys **1-9** and **0** jump to the first ten scenes, in the sidebar, the visuals and the stage window.
 - **Double-click a slider** to reset it to its default.
+- **Modulation shows on the sliders.** When a modulator, an audio cue or a route is moving a setting, its slider shows an amber band from where you set it to where it is right now, with a dot at the live value. The knob stays where you put it.
 - **Click a section heading** (Palettes, Shape, Colour, Echo...) to fold that section away, and again to bring it back. **Option-click** folds or unfolds every section on the tab.
 - To restyle the interface, edit `Source/WebUI/style.css`, or `index.html` and `app.js`, then rebuild. The files are embedded into the plugin, so nothing extra needs installing.
 

@@ -282,6 +282,13 @@ juce::var LumenEditor::describeForPage() const
     result->setProperty ("params", params);
     result->setProperty ("sources", sources);
     result->setProperty ("numAudioSources", (int) Params::numAudioSources);
+
+    juce::Array<juce::var> modulatedIds;   // the order of the "modulation" event's values
+    for (auto& id : Params::visualIds)
+        modulatedIds.add (id);
+    for (int l = 0; l < Params::numEffectLayers; ++l)
+        modulatedIds.add (Params::layerAmount (l));
+    result->setProperty ("modulatedIds", modulatedIds);
     result->setProperty ("numModSlots", Params::numModSlots);
     result->setProperty ("maxSteps", Params::maxSteps);
 
@@ -491,6 +498,15 @@ void LumenEditor::timerCallback()
     for (int src = 1; src < Params::numSources; ++src)
         meters.add (processor.getSourceValue (src));   // audio cues, then modulators
     browser->emitEventIfBrowserIsVisible ("meters", meters);
+
+    // Where modulation has actually put each setting (shown on the sliders): the visual
+    // settings, then the effect layers' amounts.
+    juce::Array<juce::var> modulated;
+    for (auto value : processor.getModulatedVisuals())
+        modulated.add (value);
+    for (auto& layer : processor.getEffectLayers())
+        modulated.add (layer.amount);
+    browser->emitEventIfBrowserIsVisible ("modulation", modulated);
 
     if (const auto change = processor.midiLearn.getChangeCount(); change != lastLearnChange)
     {
