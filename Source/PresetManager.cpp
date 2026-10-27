@@ -52,6 +52,14 @@ namespace
                                  { "particleGravity", 0.15f }, { "particleFlow", 0.6f }, { "particleSize", 0.25f } } },
         { "Particle Mandala",  { { "scene", 13 }, { "palette", 5 }, { "kaleido", 0.5f }, { "trails", 0.6f }, { "wave", 0.0f },
                                  { "particleGravity", 0.62f }, { "particleFlow", 0.7f }, { "particleSize", 0.5f } } },
+        { "Milk Flow",         { { "scene", 3 }, { "palette", 4 }, { "kaleido", 0.25f }, { "trails", 0.95f }, { "echoZoom", 0.75f },
+                                 { "echoWarp", 0.7f }, { "echoCurve", 0.75f }, { "darkenCentre", 1 }, { "cornerTint", 0.8f },
+                                 { "wave", 0.6f }, { "waveShape", 3 }, { "transitionStyle", 4 } } },
+        { "Mirror Burst",      { { "scene", 3 }, { "palette", 3 }, { "kaleido", 0.0f }, { "trails", 0.7f }, { "echoWarp", 0.25f },
+                                 { "brightness", 0.8f }, { "complexity", 0.7f }, { "videoEcho", 0.5f }, { "videoEchoOrient", 1 },
+                                 { "videoEchoZoom", 0.3f }, { "cornerTint", 0.4f }, { "transitionStyle", 1 } } },
+        { "Solar Plasma",      { { "scene", 2 }, { "palette", 9 }, { "kaleido", 0.0f }, { "trails", 0.9f }, { "echoWarp", 0.9f },
+                                 { "echoWarpSize", 0.3f }, { "echoDriftY", 0.6f }, { "filterSolarize", 1 }, { "transitionStyle", 3 } } },
     };
 
     juce::String cleanName (const juce::String& name)

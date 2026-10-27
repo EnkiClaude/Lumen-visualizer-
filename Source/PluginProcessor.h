@@ -139,6 +139,8 @@ private:
 
     juce::Random random;
     juce::int64 lastCycleIndex = -1;
+    float bassPeak = 0.0f, lastOnsetLevel = 0.0f;   // "Big hits" auto cycle
+    double lastBigHitTime = 0.0;
     int mediaLoadGeneration = 0;   // so only the newest of several overlapping loads wins
 
     juce::Array<juce::File> clips;

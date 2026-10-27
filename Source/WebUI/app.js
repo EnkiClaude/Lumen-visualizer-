@@ -39,6 +39,19 @@ const labels = {
   particleSize: "Size",
   particlePush: "Audio Push",
   mediaOpacity: "Opacity",
+  echoCurve: "Zoom Curve",
+  echoWarp: "Warp",
+  echoWarpSpeed: "Warp Speed",
+  echoWarpSize: "Warp Size",
+  echoDriftX: "Drift X",
+  echoDriftY: "Drift Y",
+  echoStretchX: "Stretch X",
+  echoStretchY: "Stretch Y",
+  echoCentreX: "Centre X",
+  echoCentreY: "Centre Y",
+  videoEcho: "Mirror Echo",
+  videoEchoZoom: "Mirror Zoom",
+  cornerTint: "Corner Tint",
   mediaZoom: "Zoom",
   mediaSpin: "Spin",
   mediaX: "Position X",
@@ -1151,6 +1164,19 @@ function buildSteps() {
   bindSelect($("#steps-rate"), "stepsRate");
 }
 
+// Motion (the MilkDrop warp mesh) and Finish (its composite stage)
+function buildMilkdropControls() {
+  const centred = new Set(["echoCurve", "echoWarpSpeed", "echoWarpSize", "echoDriftX", "echoDriftY",
+                           "echoStretchX", "echoStretchY", "echoCentreX", "echoCentreY", "videoEchoZoom"]);
+  const add = (container, ids) => ids.forEach((id) => container.append(createSliderRow(id, { bipolar: centred.has(id) })));
+  add($("#motion-sliders"), ["echoCurve", "echoWarp", "echoWarpSpeed", "echoWarpSize", "echoDriftX", "echoDriftY",
+                             "echoStretchX", "echoStretchY", "echoCentreX", "echoCentreY"]);
+  add($("#finish-sliders"), ["videoEcho", "videoEchoZoom", "cornerTint"]);
+  bindSegmented($("#video-echo-orient"), "videoEchoOrient");
+  bindSegmented($("#wave-shape"), "waveShape");
+  bindSelect($("#transition-style"), "transitionStyle");
+}
+
 function buildParticles() {
   $("#particle-gravity").append(createSliderRow("particleGravity", { bipolar: true }));
   bindSelect($("#particle-count"), "particleCount");
@@ -1480,6 +1506,7 @@ function init() {
   buildRoutes();
   buildModulators();
   buildParticles();
+  buildMilkdropControls();
   buildMedia();
   buildLibrary();
   buildSyphon();

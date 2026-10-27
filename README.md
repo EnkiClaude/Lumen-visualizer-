@@ -120,6 +120,18 @@ Outrun, Gyroid Dive, Menger Kaleido and Bass City show each one off.
 3D scenes are much heavier on the graphics chip than the flat ones. If the frame rate drops,
 lower the [render resolution](#stage-window-and-render-resolution) or Complexity.
 
+**MilkDrop techniques.** Lumen borrows several of MilkDrop's signature behaviours, using the
+same formulas as [projectM](https://github.com/projectM-visualizer/projectm), the open-source
+reimplementation of MilkDrop (its warp mesh, video echo, filter and transition code):
+
+- **Motion** (Visuals tab): MilkDrop's look comes from how each frame redraws the last one. *Zoom Curve* (MilkDrop's `zoomexp`) makes the middle and the edges zoom at different rates, for a fisheye tunnel. *Warp* adds MilkDrop's drifting warp field (four slowly changing sine waves) with its *Speed* and *Size*. *Stretch*, *Centre* (where zooming and turning pivot) and *Drift* (`dx`/`dy`) complete it. *Darken Centre* stamps a faint dark spot in the middle each frame so zooming doesn't burn a white hot-spot. The middle of each slider is neutral, so existing looks are unchanged until you use them.
+- **Finish**: MilkDrop's composite stage, on the picture you see but not the trails. *Mirror Echo* blends in a zoomed copy, flipped horizontally, vertically or both (`video echo`). *Corner Tint* drifts the four corners through soft colours, exactly as MilkDrop shades its final image. The *Brighten* `1-(1-c)²`, *Darken* `c²`, *Solarize* `2c(1-c)` and *Invert* filters can be combined.
+- **Transitions** (Auto Cycle): scene changes can *Crossfade*, grow as a *Circle*, *Sweep* across at a random angle, or dissolve through a fractal *Plasma* pattern; *Random* picks one each time. These are the patterns projectM uses between presets.
+- **Big hits** (Auto Cycle, *Change every*): instead of every N bars, change on a strong bass hit, like the beat logic in classic presets (a fresh hit while the bass is near its recent peak, at most every two seconds).
+- **Wave shape** (Echo): the waveform overlay can be a *Ring*, an oscilloscope *Line*, a *Double Line*, or a turning, petalled *Spiro*, after MilkDrop's wave modes.
+
+Presets *Milk Flow*, *Mirror Burst* and *Solar Plasma* show these off.
+
 **Keyboard shortcuts:** these work in the sidebar, the visuals and the pop-out window; in a DAW, the host may keep some keys for itself.
 
 | Key | Action |

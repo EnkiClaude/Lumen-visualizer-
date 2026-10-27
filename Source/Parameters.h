@@ -15,6 +15,8 @@ namespace Params
                   modelSpin, modelSize, modelTilt, modelWobble,
                   particleGravity, particleFlow, particleViscosity, particleSize, particlePush,
                   mediaZoom, mediaSpin, mediaX, mediaY, mediaWarp, mediaTrails, mediaBrightness, mediaSaturation, mediaOpacity,
+                  echoCurve, echoWarp, echoWarpSpeed, echoWarpSize, echoDriftX, echoDriftY, echoStretchX, echoStretchY,
+                  echoCentreX, echoCentreY, videoEcho, videoEchoZoom, cornerTint,
                   numVisuals };
 
     inline const juce::StringArray visualIds   { "zoom", "rotation", "warp", "kaleido", "hue",
@@ -23,20 +25,28 @@ namespace Params
                                                  "modelSpin", "modelSize", "modelTilt", "modelWobble",
                                                  "particleGravity", "particleFlow", "particleViscosity", "particleSize", "particlePush",
                                                  "mediaZoom", "mediaSpin", "mediaX", "mediaY", "mediaWarp", "mediaTrails",
-                                                 "mediaBrightness", "mediaSaturation", "mediaOpacity" };
+                                                 "mediaBrightness", "mediaSaturation", "mediaOpacity",
+                                                 "echoCurve", "echoWarp", "echoWarpSpeed", "echoWarpSize", "echoDriftX", "echoDriftY",
+                                                 "echoStretchX", "echoStretchY", "echoCentreX", "echoCentreY",
+                                                 "videoEcho", "videoEchoZoom", "cornerTint" };
     inline const juce::StringArray visualNames { "Zoom", "Rotation", "Warp", "Kaleido", "Hue",
                                                  "Saturation", "Brightness", "Flash", "Speed", "Complexity",
                                                  "Trails", "Echo Zoom", "Echo Twist", "Colour Cycle", "Wave", "Video Speed",
                                                  "Model Spin", "Model Size", "Model Tilt", "Model Wobble",
                                                  "Particle Gravity", "Particle Flow", "Particle Viscosity", "Particle Size", "Particle Push",
                                                  "Media Zoom", "Media Spin", "Media Position X", "Media Position Y", "Media Warp",
-                                                 "Media Trails", "Media Brightness", "Media Saturation", "Media Opacity" };
+                                                 "Media Trails", "Media Brightness", "Media Saturation", "Media Opacity",
+                                                 "Echo Zoom Curve", "Echo Warp", "Echo Warp Speed", "Echo Warp Size", "Echo Drift X", "Echo Drift Y",
+                                                 "Echo Stretch X", "Echo Stretch Y", "Echo Centre X", "Echo Centre Y",
+                                                 "Video Echo", "Video Echo Zoom", "Corner Tint" };
     inline constexpr float visualDefaults[numVisuals] { 0.5f, 0.5f, 0.2f, 0.3f, 0.0f,
                                                         0.7f, 0.6f, 0.0f, 0.3f, 0.5f,
                                                         0.6f, 0.6f, 0.5f, 0.15f, 0.3f, 0.5f,
                                                         0.62f, 0.5f, 0.6f, 0.2f,
                                                         0.7f, 0.4f, 0.45f, 0.35f, 0.5f,
-                                                        0.5f, 0.5f, 0.5f, 0.5f, 0.0f, 0.0f, 0.5f, 0.5f, 1.0f };
+                                                        0.5f, 0.5f, 0.5f, 0.5f, 0.0f, 0.0f, 0.5f, 0.5f, 1.0f,
+                                                        0.5f, 0.0f, 0.5f, 0.5f, 0.5f, 0.5f, 0.5f, 0.5f,
+                                                        0.5f, 0.5f, 0.0f, 0.5f, 0.0f };
 
     // The visual settings that existed before effect layers became route destinations. Routes
     // number their destinations: None, these, the six layer amounts, then later settings,
@@ -59,6 +69,16 @@ namespace Params
                                                 "Orb Field", "Metaballs", "Synth Terrain", "Gyroid Cave",
                                                 "Fractal Sponge", "Equalizer City", "Particle Fluid" };
 
+    // MilkDrop-style finishing (see the README's "MilkDrop" notes): applied to the displayed
+    // picture only, like MilkDrop's composite stage. Darken Centre works in the feedback.
+    inline const juce::String darkenCentre { "darkenCentre" }, videoEchoOrient { "videoEchoOrient" },
+                              filterBrighten { "filterBrighten" }, filterDarken { "filterDarken" },
+                              filterSolarize { "filterSolarize" }, filterInvert { "filterInvert" },
+                              transitionStyle { "transitionStyle" }, waveShape { "waveShape" };
+    inline const juce::StringArray videoEchoOrientNames { "Normal", "Flip X", "Flip Y", "Flip Both" };
+    inline const juce::StringArray transitionStyleNames { "Crossfade", "Circle", "Sweep", "Plasma", "Random" };
+    inline const juce::StringArray waveShapeNames { "Ring", "Line", "Double Line", "Spiro" };
+
     // Auto-cycle: change scene and/or palette every N bars, with a crossfade.
     inline const juce::String cycleMode   { "cycleMode" };
     inline const juce::String cycleLength { "cycleLength" };
@@ -66,8 +86,8 @@ namespace Params
 
     enum CycleMode { cycleOff, cycleScenes, cyclePalettes, cycleBoth, cycleEverything };
     inline const juce::StringArray cycleModeNames { "Off", "Scenes", "Palettes", "Scenes + Palettes", "Everything" };
-    inline const juce::StringArray cycleLengthNames { "1 bar", "2 bars", "4 bars", "8 bars", "16 bars", "32 bars" };
-    inline constexpr int cycleLengthBars[] { 1, 2, 4, 8, 16, 32 };
+    inline const juce::StringArray cycleLengthNames { "1 bar", "2 bars", "4 bars", "8 bars", "16 bars", "32 bars", "Big hits" };
+    inline constexpr int cycleLengthBars[] { 1, 2, 4, 8, 16, 32 };   // "Big hits" (after these) cuts on strong bass hits
 
     // Visual parameters that "Randomise" and the Everything cycle mode are allowed to change.
     inline constexpr Visual randomisable[] { zoom, warp, kaleido, complexity, trails, echoZoom, echoTwist, wave };
@@ -267,6 +287,13 @@ namespace Params
         group->addChild (std::make_unique<juce::AudioParameterChoice> (juce::ParameterID { scene, 1 }, "Scene", sceneNames, 0));
         group->addChild (std::make_unique<juce::AudioParameterChoice> (juce::ParameterID { palette, 1 }, "Palette", Palettes::names(), 0));
         group->addChild (std::make_unique<juce::AudioParameterChoice> (juce::ParameterID { particleCount, 1 }, "Particle Count", particleCountNames, 1));
+        group->addChild (std::make_unique<juce::AudioParameterBool>   (juce::ParameterID { darkenCentre, 1 }, "Darken Centre", false));
+        group->addChild (std::make_unique<juce::AudioParameterChoice> (juce::ParameterID { videoEchoOrient, 1 }, "Video Echo Orientation", videoEchoOrientNames, 0));
+        group->addChild (std::make_unique<juce::AudioParameterBool>   (juce::ParameterID { filterBrighten, 1 }, "Filter Brighten", false));
+        group->addChild (std::make_unique<juce::AudioParameterBool>   (juce::ParameterID { filterDarken, 1 }, "Filter Darken", false));
+        group->addChild (std::make_unique<juce::AudioParameterBool>   (juce::ParameterID { filterSolarize, 1 }, "Filter Solarize", false));
+        group->addChild (std::make_unique<juce::AudioParameterBool>   (juce::ParameterID { filterInvert, 1 }, "Filter Invert", false));
+        group->addChild (std::make_unique<juce::AudioParameterChoice> (juce::ParameterID { waveShape, 1 }, "Wave Shape", waveShapeNames, 0));
         layout.add (std::move (group));
 
         auto cycle = std::make_unique<juce::AudioProcessorParameterGroup> ("cycle", "Auto Cycle", "|");
@@ -275,6 +302,7 @@ namespace Params
         cycle->addChild (std::make_unique<juce::AudioParameterFloat> (juce::ParameterID { transition, 1 }, "Transition",
                                                                       juce::NormalisableRange<float> (0.0f, 10.0f, 0.1f), 2.0f,
                                                                       juce::AudioParameterFloatAttributes().withLabel ("s")));
+        cycle->addChild (std::make_unique<juce::AudioParameterChoice> (juce::ParameterID { transitionStyle, 1 }, "Transition Style", transitionStyleNames, 0));
         layout.add (std::move (cycle));
 
         auto media = std::make_unique<juce::AudioProcessorParameterGroup> ("media", "Media", "|");

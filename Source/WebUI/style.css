@@ -910,3 +910,18 @@ h2.collapsed .chevron { transform: rotate(0deg); }
   box-shadow: 0 0 0 1.5px #111, 0 0 8px rgba(255, 179, 64, 0.9);
   z-index: 2;
 }
+
+/* Filter toggles (Finish) */
+.filter-pills { display: flex; gap: 4px; }
+.filter-pill {
+  height: 24px;
+  padding: 0 9px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--groove);
+  box-shadow: var(--groove-shadow);
+  color: var(--secondary);
+  font-size: 11px;
+}
+.filter-pill:hover { color: var(--label); }
+.filter-pill.on { background: linear-gradient(180deg, var(--pill-top), var(--pill-bottom)); box-shadow: var(--raised-shadow); color: #111114; font-weight: 600; }

@@ -520,9 +520,31 @@ void LumenProcessor::timerCallback()
     }
     else
     {
-        const auto lengthIndex = juce::jlimit (0, (int) std::size (Params::cycleLengthBars) - 1,
-                                               (int) state.getRawParameterValue (Params::cycleLength)->load());
-        const auto index = barCounter (Params::cycleLengthBars[lengthIndex]);
+        const auto lengthChoice = (int) state.getRawParameterValue (Params::cycleLength)->load();
+        const auto onBigHits = lengthChoice >= (int) std::size (Params::cycleLengthBars);
+        const auto lengthIndex = juce::jlimit (0, (int) std::size (Params::cycleLengthBars) - 1, lengthChoice);
+        auto index = barCounter (Params::cycleLengthBars[lengthIndex]);
+
+        // "Big hits": a hard cut on a strong bass hit, like MilkDrop's classic beat presets: a
+        // fresh onset while the bass is near its recent peak, at most every couple of seconds.
+        if (onBigHits)
+        {
+            const auto low = analyzer.getSource (Params::srcLow);
+            const auto onset = analyzer.getSource (Params::srcOnset);
+            bassPeak = juce::jmax (low, bassPeak * 0.985f);
+            const auto now = juce::Time::getMillisecondCounterHiRes();
+            const auto hit = onset > 0.7f && onset > lastOnsetLevel + 0.25f && low > 0.35f && low > bassPeak * 0.8f;
+            lastOnsetLevel = onset;
+
+            index = lastCycleIndex;
+            if (hit && now - lastBigHitTime > 2000.0)
+            {
+                lastBigHitTime = now;
+                index = lastCycleIndex + 1;
+            }
+            if (lastCycleIndex < 0)
+                index = 0;
+        }
 
         if (lastCycleIndex >= 0 && index != lastCycleIndex)
         {

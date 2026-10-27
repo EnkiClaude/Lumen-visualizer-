@@ -47,6 +47,20 @@ namespace
         uniform float uFxAmount[6];
         uniform sampler2D uParticles;   // the Particle Fluid scene's image (ParticleSystem)
 
+        // MilkDrop-style feedback motion (the warp mesh) and scene transitions
+        uniform float uEchoCurve;       // MilkDrop zoomexp: 1 = even, else centre and edges zoom differently
+        uniform vec2  uEchoStretch;     // sx, sy
+        uniform vec2  uEchoCentre;      // cx, cy, 0..1 of the screen
+        uniform vec2  uEchoDrift;       // dx, dy per frame
+        uniform float uEchoWarp;        // warp amount
+        uniform float uWarpTime;
+        uniform float uWarpScaleInverse;
+        uniform vec4  uWarpFactors;
+        uniform float uDarkenCentre;
+        uniform float uTransitionStyle; // 0 crossfade, 1 circle, 2 sweep, 3 plasma
+        uniform vec2  uTransitionSeed;
+        uniform float uWaveShape;       // Params::waveShapeNames
+
         const float PI  = 3.14159265;
         const float TAU = 6.28318531;
 
@@ -826,6 +840,77 @@ namespace
 
 #else   // scene pass
 
+        // How far a pixel is through a scene change (0 old, 1 new), in the transition's pattern.
+        // After projectM's transition shaders: crossfade, circle, sweep and fractal plasma.
+        float transitionAmount (float progress)
+        {
+            float p = 0.5 - 0.5 * cos (clamp (progress, 0.0, 1.0) * PI);   // eased
+            vec2 st = gl_FragCoord.xy / uResolution;
+            vec2 aspect = vec2 (uResolution.x / uResolution.y, 1.0);
+
+            if (uTransitionStyle < 0.5)
+                return p;
+
+            if (uTransitionStyle < 1.5)   // Circle: the new scene grows from the centre, or closes in from the edges
+            {
+                float w = 0.08;
+                float r = length ((st - 0.5) * aspect) / length (aspect * 0.5);
+                bool outward = uTransitionSeed.x < 0.5;
+                float edge = (outward ? p : 1.0 - p) * (1.0 + w) - w;
+                float inside = 1.0 - smoothstep (edge, edge + w, r);
+                return outward ? inside : 1.0 - inside;
+            }
+
+            if (uTransitionStyle < 2.5)   // Sweep: a soft edge crossing the screen at a random angle
+            {
+                float angle = uTransitionSeed.x * TAU;
+                float w = 0.1 + uTransitionSeed.y * 0.2;
+                float x = dot ((st - 0.5) * aspect, vec2 (cos (angle), sin (angle))) / length (aspect) + 0.5;
+                return 1.0 - smoothstep (p * (1.0 + w) - w, p * (1.0 + w), x);
+            }
+
+            // Plasma: a fractal noise pattern dissolves one scene into the other
+            vec2 q = st * aspect * (3.0 + uTransitionSeed.y * 6.0) + uTransitionSeed * 37.0;
+            float n = 0.0, amp = 0.5;
+            for (int i = 0; i < 5; ++i)
+            {
+                n += valueNoise (q) * amp;
+                q *= 2.03;
+                amp *= 0.5;
+            }
+            n = clamp ((n - 0.5) * 1.6 + 0.5, 0.0, 1.0);
+            return smoothstep (n - 0.08, n + 0.08, p * 1.16 - 0.08);
+        }
+
+        // The live waveform drawn over the scene, in one of several shapes.
+        float waveOverlay (vec2 p, out float position)
+        {
+            float a = atan (p.y, p.x);
+            position = abs (a) / PI;
+
+            if (uWaveShape < 0.5)        // Ring
+                return abs (length (p) - (0.7 + waveAt (position) * 0.3));
+
+            if (uWaveShape < 1.5)        // Line, like an oscilloscope
+            {
+                position = clamp (p.x * 0.3 + 0.5, 0.0, 1.0);
+                return abs (p.y - waveAt (position) * 0.5) + (1.0 - smoothstep (0.0, 0.08, min (position, 1.0 - position))) * 0.05;
+            }
+
+            if (uWaveShape < 2.5)        // Double line, the second mirrored
+            {
+                position = clamp (p.x * 0.3 + 0.5, 0.0, 1.0);
+                float top = abs (p.y - 0.45 - waveAt (position) * 0.35);
+                float bottom = abs (p.y + 0.45 - waveAt (1.0 - position) * 0.35);
+                return min (top, bottom) + (1.0 - smoothstep (0.0, 0.08, min (position, 1.0 - position))) * 0.05;
+            }
+
+            // Spiro: a turning, petalled loop (after MilkDrop's centred spiro)
+            position = fract (a / TAU + uTime * 0.05);
+            float radius = 0.55 + waveAt (position) * 0.35 + 0.08 * sin (a * 5.0 - uTime * 1.3);
+            return abs (length (p) - radius);
+        }
+
         void main()
         {
             vec2 uv = (gl_FragCoord.xy - 0.5 * uResolution) / min (uResolution.x, uResolution.y);
@@ -850,13 +935,13 @@ namespace
             // Scene, crossfading from the previous one during a transition
             vec3 col = shade (uSceneB, p, p3);
             if (uSceneMix < 0.999)
-                col = mix (shade (uSceneA, p, p3), col, uSceneMix);
+                col = mix (shade (uSceneA, p, p3), col, transitionAmount (uSceneMix));
 
             // Waveform overlay ring
             if (uWaveAmount > 0.01)
             {
-                float x = abs (atan (p.y, p.x)) / PI;
-                float d = abs (length (p) - (0.7 + waveAt (x) * 0.3));
+                float x;
+                float d = waveOverlay (p, x);
                 col += palette (x + uHueOffset + 0.5) * uWaveAmount * smoothstep (0.02, 0.0, d) * 1.5;
             }
 
@@ -864,19 +949,41 @@ namespace
             col = mix (vec3 (lum), col, uSaturation * 1.5);
             col *= uBrightness * 1.8;
 
-            // Echo: last frame, zoomed/twisted/wobbled and faded, behind the new one
+            // Echo: the last frame, moved the way MilkDrop's warp mesh moves it (after projectM's
+            // PresetWarpVertexShader): zoom with a curve, stretch about the centre, the warp
+            // field, rotation about the centre, then drift. Then faded, behind the new frame.
             vec2 st = gl_FragCoord.xy / uResolution;
-            float aspect = uResolution.x / uResolution.y;
-            vec2 q = st - 0.5;
-            q.x *= aspect;
-            float tw = (uEchoTwist - 0.5) * 0.08;
-            q = mat2 (cos (tw), -sin (tw), sin (tw), cos (tw)) * q;
-            q *= 1.0 - (uEchoZoom - 0.5) * 0.06;
-            q += uWarp * 0.004 * vec2 (sin (st.y * 12.0 + uTime * 2.0), cos (st.x * 12.0 + uTime * 1.7));
-            q.x /= aspect;
+            vec2 aspect = vec2 (uResolution.x / uResolution.y, 1.0);
+            vec2 pos = st * 2.0 - 1.0;
+            vec2 centre = (uEchoCentre - 0.5) * aspect;
 
-            vec3 previous = texture2D (uPrev, q + 0.5).rgb;
+            float rad = length (pos * aspect) / length (aspect);   // 0 in the middle, 1 in the corners
+            float zoom = 1.0 + (uEchoZoom - 0.5) * 0.06;
+            vec2 q = (st - 0.5) * aspect / pow (zoom, pow (uEchoCurve, rad * 2.0 - 1.0));
+
+            q = (q - centre) / uEchoStretch + centre;
+
+            vec4 f = uWarpFactors;
+            q.x += uEchoWarp * 0.0035 * sin (uWarpTime * 0.333 + uWarpScaleInverse * (pos.x * f.x - pos.y * f.w));
+            q.y += uEchoWarp * 0.0035 * cos (uWarpTime * 0.375 - uWarpScaleInverse * (pos.x * f.z + pos.y * f.y));
+            q.x += uEchoWarp * 0.0035 * cos (uWarpTime * 0.753 - uWarpScaleInverse * (pos.x * f.y - pos.y * f.z));
+            q.y += uEchoWarp * 0.0035 * sin (uWarpTime * 0.825 + uWarpScaleInverse * (pos.x * f.x + pos.y * f.w));
+
+            float tw = (uEchoTwist - 0.5) * 0.08;
+            q = mat2 (cos (tw), -sin (tw), sin (tw), cos (tw)) * (q - centre) + centre;
+            q -= uEchoDrift;
+            q += uWarp * 0.004 * vec2 (sin (st.y * 12.0 + uTime * 2.0), cos (st.x * 12.0 + uTime * 1.7));
+
+            vec3 previous = texture2D (uPrev, q / aspect + 0.5).rgb;
             previous = max (previous * (uTrails * 0.96) - 0.003, 0.0);
+
+            // Darken Centre: a faint dark diamond in the middle each frame, so zooming in
+            // doesn't burn a bright spot there (MilkDrop's darken_center).
+            if (uDarkenCentre > 0.5)
+            {
+                vec2 d = abs ((st - 0.5) * aspect) / 0.035;
+                previous *= 1.0 - (3.0 / 32.0) * max (0.0, 1.0 - (d.x + d.y));
+            }
 
             gl_FragColor = vec4 (max (col, previous), 1.0);
         }
@@ -912,20 +1019,52 @@ namespace
         }
     )";
 
+    // The final picture: MilkDrop's composite stage (video echo, corner tint, filters), then
+    // vignette and flash. This only changes what's shown, not the feedback.
     const char* presentFragmentShader = R"(
         uniform sampler2D uImage;
         uniform vec2  uResolution;
         uniform float uFlash;
+        uniform float uVideoEcho;       // 0..1: how much of the zoomed, flipped copy
+        uniform float uVideoEchoZoom;
+        uniform float uVideoEchoOrient; // 0 normal, 1 flip x, 2 flip y, 3 both
+        uniform float uCornerTint;
+        uniform vec3  uShade[4];        // corner tints: top left, top right, bottom left, bottom right
+        uniform vec4  uFilters;         // brighten, darken, solarize, invert (0 or 1)
 
         void main()
         {
             vec2 st = gl_FragCoord.xy / uResolution;
             vec3 col = texture2D (uImage, st).rgb;
 
+            if (uVideoEcho > 0.001)
+            {
+                vec2 e = (st - 0.5) / uVideoEchoZoom + 0.5;
+                if (mod (uVideoEchoOrient, 2.0) > 0.5) e.x = 1.0 - e.x;
+                if (uVideoEchoOrient > 1.5)            e.y = 1.0 - e.y;
+                col = mix (col, texture2D (uImage, e).rgb, uVideoEcho);
+            }
+
+            if (uCornerTint > 0.001)
+            {
+                vec3 shade = mix (mix (uShade[2], uShade[3], st.x), mix (uShade[0], uShade[1], st.x), st.y);
+                col *= mix (vec3 (1.0), shade, uCornerTint);
+            }
+
             vec2 uv = st - 0.5;
             uv.x *= uResolution.x / uResolution.y;
             col *= 1.0 - 0.5 * dot (uv, uv);
             col = col * (1.0 + uFlash * 1.5) + uFlash * 0.12;   // brighten what's there, plus a little white
+
+            // MilkDrop's filters, as its blend passes compute them
+            if (dot (uFilters, vec4 (1.0)) > 0.5)
+            {
+                col = clamp (col, 0.0, 1.0);
+                if (uFilters.x > 0.5) col = 1.0 - (1.0 - col) * (1.0 - col);   // brighten
+                if (uFilters.y > 0.5) col = col * col;                         // darken
+                if (uFilters.z > 0.5) col = 2.0 * col * (1.0 - col);           // solarize
+                if (uFilters.w > 0.5) col = 1.0 - col;                         // invert
+            }
 
             gl_FragColor = vec4 (col, 1.0);
         }
@@ -1876,6 +2015,11 @@ void VisualizerComponent::updateTransitions (float dt)
         sceneFrom = sceneMix < 0.5f ? sceneFrom : sceneTo;
         sceneTo   = scene;
         sceneMix  = 0.0f;
+
+        // Each change gets its own pattern (and, for Random, its own style).
+        const auto style = (int) processor.state.getRawParameterValue (Params::transitionStyle)->load();
+        transitionStyle = style >= 4 ? 1 + transitionRandom.nextInt (3) : style;
+        transitionSeed = { transitionRandom.nextFloat(), transitionRandom.nextFloat() };
     }
 
     if (palette != paletteTo)
@@ -1944,6 +2088,10 @@ void VisualizerComponent::renderOpenGL()
     auto spinSpeed = [] (float control) { return std::abs (control - 0.5f) < 0.02f ? 0.0f : (control - 0.5f) * 4.0f; };
     angle      += dt * spinSpeed (v[rotation]);
     mediaAngle += dt * spinSpeed (v[mediaSpin]);   // the media's own spin
+
+    // MilkDrop's warp field animates on its own clock, at Echo Warp Speed.
+    warpTime += dt * std::pow (4.0f, (v[echoWarpSpeed] - 0.5f) * 2.0f);
+    realTime += dt;
 
     if (const auto recenter = processor.mediaRecenterCount.load(); recenter != shownRecenterCount)
     {
@@ -2104,6 +2252,23 @@ void VisualizerComponent::renderOpenGL()
         sceneShader->setUniform ("uSceneA",     (GLfloat) sceneFrom);
         sceneShader->setUniform ("uSceneB",     (GLfloat) sceneTo);
         sceneShader->setUniform ("uSceneMix",   sceneMix);
+        sceneShader->setUniform ("uTransitionStyle", (GLfloat) transitionStyle);
+        sceneShader->setUniform ("uTransitionSeed",  transitionSeed.x, transitionSeed.y);
+        sceneShader->setUniform ("uWaveShape",  processor.state.getRawParameterValue (Params::waveShape)->load());
+
+        // The MilkDrop motion controls, mapped to MilkDrop's own ranges (0.5 = neutral)
+        sceneShader->setUniform ("uEchoCurve",   std::pow (2.0f, (v[echoCurve] - 0.5f) * 4.0f));
+        sceneShader->setUniform ("uEchoStretch", 1.0f + (v[echoStretchX] - 0.5f) * 0.1f, 1.0f + (v[echoStretchY] - 0.5f) * 0.1f);
+        sceneShader->setUniform ("uEchoCentre",  v[echoCentreX], v[echoCentreY]);
+        sceneShader->setUniform ("uEchoDrift",   (v[echoDriftX] - 0.5f) * 0.03f, (v[echoDriftY] - 0.5f) * 0.03f);
+        sceneShader->setUniform ("uEchoWarp",    v[echoWarp] * 6.0f);
+        sceneShader->setUniform ("uWarpTime",    warpTime);
+        sceneShader->setUniform ("uWarpScaleInverse", 1.0f / std::pow (4.0f, (v[echoWarpSize] - 0.5f) * 2.0f));
+        sceneShader->setUniform ("uWarpFactors", 11.68f + 4.0f * std::cos (warpTime * 1.413f + 10.0f),
+                                                 8.77f  + 3.0f * std::cos (warpTime * 1.113f + 7.0f),
+                                                 10.54f + 3.0f * std::cos (warpTime * 1.233f + 3.0f),
+                                                 11.49f + 4.0f * std::cos (warpTime * 0.933f + 5.0f));
+        sceneShader->setUniform ("uDarkenCentre", processor.state.getRawParameterValue (Params::darkenCentre)->load());
         drawQuad();
     }
 
@@ -2182,6 +2347,31 @@ void VisualizerComponent::renderOpenGL()
     presentShader->setUniform ("uImage",      0);
     presentShader->setUniform ("uResolution", (GLfloat) width, (GLfloat) height);
     presentShader->setUniform ("uFlash",      v[flash]);
+    presentShader->setUniform ("uVideoEcho",       v[videoEcho]);
+    presentShader->setUniform ("uVideoEchoZoom",   1.0f + v[videoEchoZoom] * 2.0f);   // 1x to 3x, 2x in the middle (MilkDrop's default)
+    presentShader->setUniform ("uVideoEchoOrient", processor.state.getRawParameterValue (Params::videoEchoOrient)->load());
+    presentShader->setUniform ("uCornerTint",      v[cornerTint]);
+    presentShader->setUniform ("uFilters", processor.state.getRawParameterValue (Params::filterBrighten)->load(),
+                                           processor.state.getRawParameterValue (Params::filterDarken)->load(),
+                                           processor.state.getRawParameterValue (Params::filterSolarize)->load(),
+                                           processor.state.getRawParameterValue (Params::filterInvert)->load());
+
+    // MilkDrop's corner shading: each corner drifts through soft tints (VideoEcho::Draw in projectM)
+    {
+        std::array<GLfloat, 12> shade;
+        const auto t = (float) realTime * 30.0f;
+        for (int corner = 0; corner < 4; ++corner)
+        {
+            const auto i = (float) corner;
+            float c[3] { 0.6f + 0.3f * std::sin (t * 0.0143f + 3.0f + i * 21.0f + hueOffsets[3]),
+                         0.6f + 0.3f * std::sin (t * 0.0107f + 1.0f + i * 13.0f + hueOffsets[1]),
+                         0.6f + 0.3f * std::sin (t * 0.0129f + 6.0f + i * 9.0f  + hueOffsets[2]) };
+            const auto biggest = juce::jmax (c[0], c[1], c[2]);
+            for (int k = 0; k < 3; ++k)
+                shade[(size_t) (corner * 3 + k)] = 0.5f + 0.5f * c[k] / biggest;
+        }
+        glUniform3fv (glGetUniformLocation (presentShader->getProgramID(), "uShade"), 4, shade.data());
+    }
     drawQuad();
 
     drawOverlays (width, height, dt);

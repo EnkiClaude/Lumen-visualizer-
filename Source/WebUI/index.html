@@ -91,7 +91,42 @@
       <div class="card" data-sliders="hue saturation brightness colourCycle flash"></div>
 
       <h2>Echo</h2>
-      <div class="card" data-sliders="trails echoZoom echoTwist wave"></div>
+      <div class="card">
+        <div data-sliders="trails echoZoom echoTwist wave"></div>
+        <div class="row">
+          <span class="row-label">Wave shape</span>
+          <div class="segmented compact wide" id="wave-shape"></div>
+        </div>
+      </div>
+
+      <h2><i class="dot-accent blue"></i>Motion</h2>
+      <div class="card">
+        <div id="motion-sliders"></div>
+        <div class="row">
+          <span class="row-label">Darken centre</span>
+          <button class="switch" data-show="darkenCentre" role="switch" title="A faint dark spot in the middle each frame, so zooming in doesn't burn a bright spot there"><span></span></button>
+        </div>
+      </div>
+      <p class="note">How the echo moves, MilkDrop-style: each frame the last one is drawn again zoomed (with Zoom Curve, the middle and the edges zoom differently), stretched and turned around the Centre, rippled by a drifting Warp field, and pushed by Drift. The middle of each slider is neutral. Echo Zoom and Echo Twist above set the zoom and turn.</p>
+
+      <h2><i class="dot-accent amber"></i>Finish</h2>
+      <div class="card">
+        <div id="finish-sliders"></div>
+        <div class="row">
+          <span class="row-label">Mirror flip</span>
+          <div class="segmented compact wide" id="video-echo-orient"></div>
+        </div>
+        <div class="row">
+          <span class="row-label">Filters</span>
+          <div class="filter-pills">
+            <button class="filter-pill" data-show="filterBrighten" title="Lifts the darks: 1 - (1 - c)²">Brighten</button>
+            <button class="filter-pill" data-show="filterDarken" title="Deepens the darks: c²">Darken</button>
+            <button class="filter-pill" data-show="filterSolarize" title="Mid tones bright, extremes dark: 2c(1 - c)">Solarize</button>
+            <button class="filter-pill" data-show="filterInvert" title="Negative: 1 - c">Invert</button>
+          </div>
+        </div>
+      </div>
+      <p class="note">MilkDrop's finishing touches, on the picture you see (not the trails): Mirror Echo blends in a zoomed, optionally flipped copy for instant symmetry; Corner Tint drifts the corners through soft colours; the filters can be combined.</p>
 
       <h2>Auto Cycle</h2>
       <div class="card">
@@ -99,6 +134,10 @@
         <div class="row">
           <span class="row-label">Change every</span>
           <select id="cycle-length"></select>
+        </div>
+        <div class="row">
+          <span class="row-label">Transition</span>
+          <select id="transition-style"></select>
         </div>
         <div data-sliders="transition"></div>
       </div>
