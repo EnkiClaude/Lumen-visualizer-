@@ -130,8 +130,8 @@ namespace Params
     inline const juce::String envTrigger { "envTrigger" }, envAttack { "envAttack" }, envDecay { "envDecay" },
                               envDepth { "envDepth" };
 
-    // Each modulator's Depth scales everything it drives: 1 = full, 0 = off. "Both ways"
-    // LFOs shrink toward the middle, so they swing less in both directions.
+    // Each modulator's Depth scales everything it drives: 1 = full, 0 = off. On a route set to
+    // swing both ways, it shrinks the swing toward the middle.
     inline const juce::StringArray envTriggerNames { "Each hit (onset)", "Every beat", "Every 2 beats", "Every bar", "Every 2 bars" };
     inline constexpr double envTriggerBeats[] { 0.0, 1.0, 2.0, 4.0, 8.0 };   // 0: on each detected hit
 
@@ -222,6 +222,7 @@ namespace Params
     inline juce::String slotSource (int slot)      { return "mod" + juce::String (slot + 1) + "Src"; }
     inline juce::String slotDestination (int slot) { return "mod" + juce::String (slot + 1) + "Dst"; }
     inline juce::String slotAmount (int slot)      { return "mod" + juce::String (slot + 1) + "Amt"; }
+    inline juce::String slotBothWays (int slot)    { return "mod" + juce::String (slot + 1) + "Both"; }   // swing down as well as up
 
     // Destinations: "None", the classic visual settings, each effect layer's amount, then the
     // visual settings added since (so saved routes keep their targets).
@@ -266,6 +267,21 @@ namespace Params
         { srcNone,       0,              0.0f  },
         { srcNone,       0,              0.0f  },
     };
+
+    // Projects and presets from before each route had its own "both ways" switch: a route from
+    // an LFO swung both ways when that LFO did (on by default). `value (id, fallback)` reads a
+    // saved setting in its plain units, or returns the fallback if it wasn't saved.
+    template <typename Value>
+    std::array<bool, numModSlots> legacyBothWays (Value&& value)
+    {
+        std::array<bool, numModSlots> bothWays {};
+        for (int s = 0; s < numModSlots; ++s)
+        {
+            const auto lfo = juce::roundToInt (value (slotSource (s), (float) defaultRoutes[s].source)) - srcLfo1;
+            bothWays[(size_t) s] = juce::isPositiveAndBelow (lfo, numLfos) && value (lfoId (lfo, "Bipolar"), 1.0f) > 0.5f;
+        }
+        return bothWays;
+    }
 
     //==============================================================================
     inline juce::AudioParameterFloatAttributes twoDecimals()
@@ -384,7 +400,10 @@ namespace Params
                                                                                    .withStringFromValueFunction ([] (float v, int) { return juce::String (v, v < 1.0f ? 2 : 1); })));
             modulators->addChild (std::make_unique<juce::AudioParameterFloat> (juce::ParameterID { lfoId (n, "Phase"), 1 }, prefix + "Phase",
                                                                                juce::NormalisableRange<float> (0.0f, 1.0f), 0.0f, twoDecimals()));
-            modulators->addChild (std::make_unique<juce::AudioParameterBool> (juce::ParameterID { lfoId (n, "Bipolar"), 1 }, prefix + "Both Ways", true));
+            // "Both ways" used to belong to each LFO; each route has it now. Kept, hidden from
+            // automation, so older projects and presets can still be read (see legacyBothWays).
+            modulators->addChild (std::make_unique<juce::AudioParameterBool> (juce::ParameterID { lfoId (n, "Bipolar"), 1 }, prefix + "Both Ways (old)", true,
+                                                                              juce::AudioParameterBoolAttributes().withAutomatable (false)));
             modulators->addChild (std::make_unique<juce::AudioParameterFloat> (juce::ParameterID { lfoId (n, "Depth"), 1 }, prefix + "Depth",
                                                                                juce::NormalisableRange<float> (0.0f, 1.0f), 1.0f, twoDecimals()));
         }
@@ -427,6 +446,9 @@ namespace Params
             mod->addChild (std::make_unique<juce::AudioParameterFloat> (juce::ParameterID { slotAmount (s), 1 }, prefix + "Amount",
                                                                         juce::NormalisableRange<float> (-1.0f, 1.0f), defaultRoutes[s].amount, twoDecimals()));
         }
+        for (int s = 0; s < numModSlots; ++s)   // added later, so after the others
+            mod->addChild (std::make_unique<juce::AudioParameterBool> (juce::ParameterID { slotBothWays (s), 1 },
+                                                                       "Mod " + juce::String (s + 1) + " Both Ways", false));
         layout.add (std::move (mod));
 
         return layout;

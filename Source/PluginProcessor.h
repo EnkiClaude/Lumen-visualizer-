@@ -51,7 +51,7 @@ public:
     std::array<float, Params::numVisuals> getModulatedVisuals() const;
 
     // Any modulation source's current value, 0..1: audio cue or modulator. Safe from any thread.
-    float getSourceValue (int source) const;
+    float getSourceValue (int source, bool bothWays = false) const;   // bothWays: -1..1
 
     // Message thread: routes a source to a destination in the first free slot (-1 if none).
     int addRoute (int source, int destination, float amount);
@@ -151,7 +151,7 @@ private:
     std::atomic<int> pendingClip { -1 }, pendingProgram { -1 };
 
     std::array<std::atomic<float>*, Params::numVisuals> visualValues {};
-    std::array<std::atomic<float>*, Params::numModSlots> slotSources {}, slotDestinations {}, slotAmounts {};
+    std::array<std::atomic<float>*, Params::numModSlots> slotSources {}, slotDestinations {}, slotAmounts {}, slotBothWays {};
     std::atomic<float>* analyseBusParam = nullptr;
     std::array<std::atomic<float>*, Params::numEffectLayers> layerTypes {}, layerAmounts {}, layerSources {}, layerDepths {};
 

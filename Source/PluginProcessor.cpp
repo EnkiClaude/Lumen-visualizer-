@@ -23,6 +23,7 @@ LumenProcessor::LumenProcessor()
         slotSources[(size_t) s]      = state.getRawParameterValue (Params::slotSource (s));
         slotDestinations[(size_t) s] = state.getRawParameterValue (Params::slotDestination (s));
         slotAmounts[(size_t) s]      = state.getRawParameterValue (Params::slotAmount (s));
+        slotBothWays[(size_t) s]     = state.getRawParameterValue (Params::slotBothWays (s));
     }
 
     analyseBusParam = state.getRawParameterValue (Params::analyseBus);
@@ -137,19 +138,22 @@ void LumenProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiB
             buffer.clear (ch, 0, buffer.getNumSamples());
 }
 
-float LumenProcessor::getSourceValue (int source) const
+float LumenProcessor::getSourceValue (int source, bool bothWays) const
 {
-    return source < Params::numAudioSources ? analyzer.getSource (source) : modulators.getValue (source);
+    if (source >= Params::numAudioSources)
+        return modulators.getValue (source, bothWays);
+
+    const auto value = analyzer.getSource (source);
+    return bothWays ? value * 2.0f - 1.0f : value;
 }
 
 namespace
 {
-    // What a source adds at a given amount. "Both ways" LFOs swing the setting down as well
-    // as up: -amount .. +amount instead of 0 .. amount.
-    float contribution (const LumenProcessor& p, int source, float amount)
+    // What a source adds at a given amount. Routes set to "both ways" swing the setting down
+    // as well as up: -amount .. +amount instead of 0 .. amount.
+    float contribution (const LumenProcessor& p, int source, float amount, bool bothWays = false)
     {
-        const auto value = p.getSourceValue (source);
-        return amount * (p.modulators.isBipolar (source) ? value * 2.0f - 1.0f : value);
+        return amount * p.getSourceValue (source, bothWays);
     }
 }
 
@@ -168,7 +172,7 @@ std::array<float, Params::numVisuals> LumenProcessor::getModulatedVisuals() cons
         if (source == Params::srcNone || destination < 0)
             continue;
 
-        values[(size_t) destination] += contribution (*this, source, slotAmounts[s]->load());
+        values[(size_t) destination] += contribution (*this, source, slotAmounts[s]->load(), slotBothWays[s]->load() > 0.5f);
     }
 
     for (auto& v : values)
@@ -190,7 +194,7 @@ std::array<LumenProcessor::EffectLayer, Params::numEffectLayers> LumenProcessor:
         {
             const auto source = (int) slotSources[s]->load();
             if (source != Params::srcNone && (int) slotDestinations[s]->load() == Params::destinationForLayer ((int) l))
-                amount += contribution (*this, source, slotAmounts[s]->load());
+                amount += contribution (*this, source, slotAmounts[s]->load(), slotBothWays[s]->load() > 0.5f);
         }
 
         layers[l].type   = (int) layerTypes[l]->load();
@@ -213,6 +217,15 @@ int LumenProcessor::addRoute (int source, int destination, float amount)
         {
             param->beginChangeGesture();
             param->setValueNotifyingHost (param->convertTo0to1 (amount));
+            param->endChangeGesture();
+        }
+
+        // A new route from an LFO swings both ways to begin with; anything else goes up only.
+        if (auto* param = state.getParameter (Params::slotBothWays (s)))
+        {
+            const auto isLfo = juce::isPositiveAndBelow (source - Params::srcLfo1, Params::numLfos);
+            param->beginChangeGesture();
+            param->setValueNotifyingHost (isLfo ? 1.0f : 0.0f);
             param->endChangeGesture();
         }
         return s;
@@ -627,6 +640,21 @@ void LumenProcessor::setStateInformation (const void* data, int sizeInBytes)
     auto tree = juce::ValueTree::fromXml (*xml);
     midiLearn.fromValueTree (tree.getChildWithName (MidiLearn::treeType));
     state.replaceState (tree);
+
+    // Saved before routes had their own "both ways": take it from the LFOs, as it was then.
+    auto saved = [&tree] (const juce::String& id) { return tree.getChildWithProperty ("id", id); };
+    if (! saved (Params::slotBothWays (0)).isValid())
+    {
+        const auto bothWays = Params::legacyBothWays ([&saved] (const juce::String& id, float fallback)
+        {
+            const auto param = saved (id);
+            return param.isValid() ? (float) param.getProperty ("value") : fallback;
+        });
+
+        for (int s = 0; s < Params::numModSlots; ++s)
+            if (auto* param = state.getParameter (Params::slotBothWays (s)))
+                param->setValueNotifyingHost (bothWays[(size_t) s] ? 1.0f : 0.0f);
+    }
 
     syphonEnabled.store ((bool) tree.getProperty ("syphon", true));
     renderScaleIndex.store (juce::jlimit (0, renderScaleNames.size() - 1, (int) tree.getProperty ("renderScale", defaultRenderScale)));

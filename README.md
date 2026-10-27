@@ -302,18 +302,23 @@ each effect layer's amount. The **Modulators** tab adds sources that move things
 
 | Modulator | What it does |
 |---|---|
-| **LFO 1-3** | A repeating wave: Sine, Triangle, Saw Up, Saw Down, Square, Random (a new value each cycle) or Smooth Random (glides between random values). **Sync** locks it to the tempo (8 bars down to 1/16 notes); **Free** runs at 0.02-10 Hz. **Phase** offsets it, so two LFOs can move against each other. **Both ways** swings a setting down as well as up around where you've set it. |
+| **LFO 1-3** | A repeating wave: Sine, Triangle, Saw Up, Saw Down, Square, Random (a new value each cycle) or Smooth Random (glides between random values). **Sync** locks it to the tempo (8 bars down to 1/16 notes); **Free** runs at 0.02-10 Hz. **Phase** offsets it, so two LFOs can move against each other. |
 | **Steps** | A step sequencer: draw up to 16 values by clicking or dragging across the bars, choose the length and note value, and add **Glide** to slide between steps. |
 | **Envelope** | Jumps up and fades away on each detected hit (onset), every beat, 2 beats, bar or 2 bars, with its own **Attack** and **Decay** times. |
 | **Macro 1-2** | Plain knobs. Send one to several settings, then MIDI-learn it, and a single knob on your controller sweeps them all together. |
 
 Each modulator shows its live output. Use **Send to...** on its card to route it to a
 setting in the first free slot; the routes it drives are listed on the card, each with its
-own amount slider (negative moves the setting the other way; x removes the route).
+own amount slider (negative moves the setting the other way; x removes the route) and its
+own **±** (both ways) switch. With ± on, that route swings the setting down as well as up
+around where you've set it; off, it only pushes one way. So one LFO can wobble the zoom both
+ways while it only brightens the picture. Routes added from an LFO start with ± on. The same
+switch is on each row of the Routes tab. (Projects and presets from before this keep their
+old behaviour: routes from an LFO that was set to both ways have ± on.)
 **Depth** on each LFO, the step sequencer and the envelope scales everything that modulator
 drives at once: turn it down to calm a busy modulator without touching each route, or
-MIDI-learn it to fade a modulator in and out live. (Both-ways LFOs shrink toward the
-middle, so they swing less in both directions.) Modulators also appear in each effect layer's
+MIDI-learn it to fade a modulator in and out live. (On ± routes it shrinks the swing toward
+the middle, so the setting moves less in both directions.) Modulators also appear in each effect layer's
 **React to** menu. Their settings are saved in presets, and every one of them can be
 automated, MIDI-learned or sent over OSC like any other control.
 

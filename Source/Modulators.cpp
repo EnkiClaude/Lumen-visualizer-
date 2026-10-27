@@ -36,7 +36,6 @@ Modulators::Modulators (juce::AudioProcessorValueTreeState& state, const AudioAn
         l.division = state.getRawParameterValue (Params::lfoId (n, "Div"));
         l.hz       = state.getRawParameterValue (Params::lfoId (n, "Hz"));
         l.phase    = state.getRawParameterValue (Params::lfoId (n, "Phase"));
-        l.bipolar  = state.getRawParameterValue (Params::lfoId (n, "Bipolar"));
         l.depth    = state.getRawParameterValue (Params::lfoId (n, "Depth"));
     }
 
@@ -55,32 +54,23 @@ Modulators::Modulators (juce::AudioProcessorValueTreeState& state, const AudioAn
     macros[1]   = state.getRawParameterValue (Params::macro2);
 }
 
-bool Modulators::isBipolar (int source) const
+float Modulators::getValue (int source, bool bothWays) const
 {
-    const auto index = source - Params::srcLfo1;
-    return juce::isPositiveAndBelow (index, Params::numLfos) && lfos[(size_t) index].bipolar->load() > 0.5f;
-}
-
-float Modulators::getValue (int source) const
-{
-    // Depth: unipolar sources scale toward 0, "both ways" LFOs toward the middle.
-    auto lfoAt = [this] (int index)
+    // The raw 0..1 value and its depth.
+    auto withDepth = [bothWays] (float value, float depth)
     {
-        const auto& l = lfos[(size_t) index];
-        const auto depth = l.depth->load();
-        const auto value = lfo (index);
-        return l.bipolar->load() > 0.5f ? 0.5f + (value - 0.5f) * depth : value * depth;
+        return bothWays ? (value * 2.0f - 1.0f) * depth : value * depth;
     };
 
     switch (source)
     {
-        case Params::srcLfo1:     return lfoAt (0);
-        case Params::srcLfo2:     return lfoAt (1);
-        case Params::srcLfo3:     return lfoAt (2);
-        case Params::srcSteps:    return steps() * stepsDepth->load();
-        case Params::srcEnvelope: return envelope() * envDepth->load();
-        case Params::srcMacro1:   return macros[0]->load();
-        case Params::srcMacro2:   return macros[1]->load();
+        case Params::srcLfo1:     return withDepth (lfo (0), lfos[0].depth->load());
+        case Params::srcLfo2:     return withDepth (lfo (1), lfos[1].depth->load());
+        case Params::srcLfo3:     return withDepth (lfo (2), lfos[2].depth->load());
+        case Params::srcSteps:    return withDepth (steps(), stepsDepth->load());
+        case Params::srcEnvelope: return withDepth (envelope(), envDepth->load());
+        case Params::srcMacro1:   return withDepth (macros[0]->load(), 1.0f);
+        case Params::srcMacro2:   return withDepth (macros[1]->load(), 1.0f);
         default:                  return 0.0f;
     }
 }

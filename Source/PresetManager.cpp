@@ -144,6 +144,27 @@ void PresetManager::apply (const Values& values)
     }
 }
 
+namespace
+{
+    // Presets saved before each route had its own "both ways" switch take it from their LFOs.
+    std::map<juce::String, float> withBothWays (std::map<juce::String, float> values)   // PresetManager::Values
+    {
+        if (values.count (Params::slotBothWays (0)) > 0)
+            return values;
+
+        const auto bothWays = Params::legacyBothWays ([&values] (const juce::String& id, float fallback)
+        {
+            const auto it = values.find (id);
+            return it != values.end() ? it->second : fallback;
+        });
+
+        for (int s = 0; s < Params::numModSlots; ++s)
+            values[Params::slotBothWays (s)] = bothWays[(size_t) s] ? 1.0f : 0.0f;
+
+        return values;
+    }
+}
+
 std::optional<PresetManager::Values> PresetManager::valuesFor (const juce::String& name) const
 {
     for (auto& preset : factoryPresets)
@@ -153,7 +174,7 @@ std::optional<PresetManager::Values> PresetManager::valuesFor (const juce::Strin
             Values values;
             for (auto& [id, value] : preset.values)
                 values[id] = value;
-            return values;
+            return withBothWays (std::move (values));
         }
     }
 
@@ -164,7 +185,7 @@ std::optional<PresetManager::Values> PresetManager::valuesFor (const juce::Strin
     Values values;
     for (auto* param : xml->getChildWithTagNameIterator ("Param"))
         values[param->getStringAttribute ("id")] = (float) param->getDoubleAttribute ("value");
-    return values;
+    return withBothWays (std::move (values));
 }
 
 bool PresetManager::load (const juce::String& name)

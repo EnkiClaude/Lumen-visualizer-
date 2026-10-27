@@ -14,16 +14,16 @@
 //
 // Each is worked out from the clock and the analyser whenever it's asked for, so every
 // thread (the renderer, the stage window, the sidebar) sees the same value without any
-// shared state. Values are 0..1; "both ways" LFOs swing a setting up and down around
-// where it's set, rather than only up.
+// shared state. Values are 0..1, or -1..1 for a route set to swing "both ways": up and down
+// around where the setting is, rather than only up.
 class Modulators
 {
 public:
     Modulators (juce::AudioProcessorValueTreeState&, const AudioAnalyzer&);
 
-    // Any thread. `source` is a Params::Source at or after Params::srcLfo1.
-    float getValue (int source) const;
-    bool isBipolar (int source) const;
+    // Any thread. `source` is a Params::Source at or after Params::srcLfo1. Depth is applied:
+    // it scales 0..1 toward 0, and -1..1 (bothWays) toward the middle.
+    float getValue (int source, bool bothWays = false) const;
 
 private:
     float lfo (int index) const;
@@ -39,7 +39,6 @@ private:
         std::atomic<float>* division = nullptr;
         std::atomic<float>* hz = nullptr;
         std::atomic<float>* phase = nullptr;
-        std::atomic<float>* bipolar = nullptr;
         std::atomic<float>* depth = nullptr;
     };
     std::array<Lfo, Params::numLfos> lfos;

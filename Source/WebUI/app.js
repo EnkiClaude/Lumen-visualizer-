@@ -410,7 +410,7 @@ function buildRoutes() {
     const head = el("div", "route-head");
     const source = el("select");
     const destination = el("select");
-    head.append(el("span", "route-number", String(slot)), source, el("span", "arrow", "&rarr;"), destination);
+    head.append(el("span", "route-number", String(slot)), source, el("span", "arrow", "&rarr;"), destination, bothWaysButton(slot));
     route.append(head, createSliderRow(`mod${slot}Amt`, { bipolar: true }));
     container.append(route);
 
@@ -881,6 +881,15 @@ function applyRenderStatus(render, popOut) {
 
 // Overlays: logo and text drawn into the output
 
+// A route's "both ways" toggle: swing the setting down as well as up around where it's set.
+function bothWaysButton(slot) {
+  const button = el("button", "both-ways", "&plusmn;");
+  button.title = "Both ways: swing this setting up and down around where it's set, rather than only up";
+  button.setAttribute("role", "switch");
+  bindShowSwitch(button, `mod${slot}Both`);
+  return button;
+}
+
 function bindShowSwitch(button, id) {
   const state = Juce.getSliderState(id);
   const render = () => {
@@ -1056,7 +1065,7 @@ function buildModRoutes(container, sourceName) {
     const remove = el("button", "mod-route-remove", "&times;");
     remove.title = "Remove this route";
     remove.onclick = () => src.setChoiceIndex(0);
-    row.append(slider, remove);
+    row.append(slider, bothWaysButton(n), remove);
     list.append(row);
 
     const render = () => {
@@ -1095,7 +1104,6 @@ function buildLfos() {
       <div class="lfo-hz-row"></div>
       <div class="lfo-phase-row"></div>
       <div class="lfo-depth-row"></div>
-      <div class="row"><span class="row-label">Both ways (±)</span><button class="switch lfo-bipolar" role="switch" title="Swing settings up and down around where they're set, rather than only up"><span></span></button></div>
       <div class="mod-routes"></div>`;
     container.append(card);
 
@@ -1105,7 +1113,6 @@ function buildLfos() {
     $(".lfo-hz-row", card).append(createSliderRow(`lfo${n}Hz`));
     $(".lfo-phase-row", card).append(createSliderRow(`lfo${n}Phase`));
     $(".lfo-depth-row", card).append(createSliderRow(`lfo${n}Depth`));
-    bindShowSwitch($(".lfo-bipolar", card), `lfo${n}Bipolar`);
 
     // Synced LFOs pick a note length; free ones a rate in Hz.
     bindChoice(`lfo${n}Timing`, (index) => {
@@ -1300,7 +1307,7 @@ function groupOf(id) {
   return "Visuals";
 }
 
-const searchIndex = info.params.map((p) => {
+const searchIndex = info.params.filter((p) => !/^lfo\dBipolar$/.test(p.id)).map((p) => {
   // Numbered controls (layers, routes) need their full name to make sense out of context.
   const label = /^(fx|mod|lfo)\d|^model|^steps|^env|^particle/.test(p.id) ? p.name : nameOf(p.id);
   return { id: p.id, label, group: groupOf(p.id), text: `${label} ${p.name} ${groupOf(p.id)}`.toLowerCase() };
@@ -1317,7 +1324,7 @@ function resultRowFor(entry) {
     row.append(el("span", "row-label", entry.label), select);
     (/^fx\dType$/.test(entry.id) ? bindEffectSelect : bindSelect)(select, entry.id);
   } else {
-    row = createSliderRow(entry.id, { label: entry.label, bipolar: /^mod\dAmt$|Depth$/.test(entry.id) });
+    row = createSliderRow(entry.id, { label: entry.label, bipolar: /^mod\d+Amt$|Depth$/.test(entry.id) });
   }
 
   resultRows.set(entry.id, row);
