@@ -62,9 +62,11 @@ MIDI CC (learned), OSC (UDP), DAW automation ───────────�
 
 ### The interface
 The visuals on the left are native OpenGL. The sidebar on the right is a small web page
-(JUCE 8's `WebBrowserComponent`, which uses Apple's WebKit on macOS) styled as a matte black
-"device" panel. Its sliders and menus are linked to the plugin's parameters through JUCE's web
-relays, so they follow DAW automation, MIDI and OSC live.
+(JUCE 8's `WebBrowserComponent`, which uses Apple's WebKit on macOS) styled as a black "device" panel
+on polished Black Tourmaline. Its sliders and menus are linked to the plugin's parameters through
+JUCE's web relays, so they follow DAW automation, MIDI and OSC live. The stone is drawn in CSS
+alone; `--stone` at the top of `Source/WebUI/style.css` sets how strongly it shows (0 is plain
+black, 1 the strongest).
 
 - **Search** (click the search slot or press `/`) finds any control by name, on any tab, and lets you adjust it right in the results. Press Esc to clear.
 - **Scenes** are a deck of preview cards: click a card, use the arrows, or scroll over the deck to flip through. Below it, **all scenes** are shown as a grid (Patterns, 3D Worlds, Simulation): click any one to go straight to it. *Hide All Scenes* tucks the grid away. Keys **1-9** and **0** jump to the first ten scenes, in the sidebar, the visuals and the stage window.
