@@ -1093,6 +1093,10 @@ namespace
         }
     )";
 
+    // Pictures are stored B, G, R, A in memory. Described this way, macOS copies them to and
+    // from the GPU directly instead of converting each pixel (the same bytes on any Mac).
+    constexpr GLenum bgraPixels = GL_UNSIGNED_INT_8_8_8_8_REV;
+
     juce::Vector3D<float> toVector (juce::Colour c)
     {
         return { c.getFloatRed(), c.getFloatGreen(), c.getFloatBlue() };
@@ -1703,7 +1707,7 @@ void VisualizerComponent::uploadModel (const ModelMesh& mesh)
         glGenTextures (1, &id);
         glBindTexture (GL_TEXTURE_2D, id);
         glPixelStorei (GL_UNPACK_ALIGNMENT, 4);
-        glTexImage2D (GL_TEXTURE_2D, 0, GL_RGBA8, texture.width, texture.height, 0, GL_BGRA, GL_UNSIGNED_BYTE, texture.pixels.data());
+        glTexImage2D (GL_TEXTURE_2D, 0, GL_RGBA8, texture.width, texture.height, 0, GL_BGRA, bgraPixels, texture.pixels.data());
         glGenerateMipmap (GL_TEXTURE_2D);
         glTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
         glTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
@@ -1888,9 +1892,9 @@ void VisualizerComponent::updateMediaTexture()
         glPixelStorei (GL_UNPACK_ALIGNMENT, 4);
 
         if (frame.width == mediaWidth && frame.height == mediaHeight)
-            glTexSubImage2D (GL_TEXTURE_2D, 0, 0, 0, frame.width, frame.height, GL_BGRA, GL_UNSIGNED_BYTE, frame.pixels.data());
+            glTexSubImage2D (GL_TEXTURE_2D, 0, 0, 0, frame.width, frame.height, GL_BGRA, bgraPixels, frame.pixels.data());
         else
-            glTexImage2D (GL_TEXTURE_2D, 0, GL_RGBA8, frame.width, frame.height, 0, GL_BGRA, GL_UNSIGNED_BYTE, frame.pixels.data());
+            glTexImage2D (GL_TEXTURE_2D, 0, GL_RGBA8, frame.width, frame.height, 0, GL_BGRA, bgraPixels, frame.pixels.data());
 
         mediaWidth = frame.width;
         mediaHeight = frame.height;
@@ -2115,7 +2119,11 @@ void VisualizerComponent::renderOpenGL()
 
     // Render Resolution: draw at a fraction (or multiple) of the window's pixels, then scale
     // to fit. A fixed-size recording overrides it.
-    const auto renderScale  = processor.getRenderScale();
+    // While the stage window is open, this preview is only a monitor: it's drawn at the
+    // screen's point size instead of every Retina pixel (a quarter of the work), leaving
+    // the graphics chip to the stage.
+    const auto monitorOnly  = ! stageView && ! ownsOutput && processor.outputOwnerIsPreferred.load();
+    const auto renderScale  = processor.getRenderScale() / (monitorOnly ? juce::jmax (1.0, scale) : 1.0);
     const auto scaledWidth  = juce::jlimit (16, 8192, juce::roundToInt (viewWidth  * renderScale));
     const auto scaledHeight = juce::jlimit (16, 8192, juce::roundToInt (viewHeight * renderScale));
 
@@ -2453,7 +2461,7 @@ void VisualizerComponent::captureFrame (int width, int height)
     glBindFramebuffer (GL_READ_FRAMEBUFFER, outputTarget.framebuffer);
     glPixelStorei (GL_PACK_ALIGNMENT, 4);
     glBindBuffer (GL_PIXEL_PACK_BUFFER, readbackBuffers[(size_t) readbackIndex]);
-    glReadPixels (0, 0, width, height, GL_BGRA, GL_UNSIGNED_BYTE, nullptr);
+    glReadPixels (0, 0, width, height, GL_BGRA, bgraPixels, nullptr);
     readbackTimes[(size_t) readbackIndex] = processor.recorder.getTime();
     readbackPending[(size_t) readbackIndex] = true;
     readbackIndex = (readbackIndex + 1) % numReadbacks;
@@ -2576,7 +2584,7 @@ void VisualizerComponent::drawOverlays (int width, int height, float dt)
         glBindTexture (GL_TEXTURE_2D, texture);
         glPixelStorei (GL_UNPACK_ALIGNMENT, 4);
         glTexImage2D (GL_TEXTURE_2D, 0, GL_RGBA8, picture->frame.width, picture->frame.height, 0,
-                      GL_BGRA, GL_UNSIGNED_BYTE, picture->frame.pixels.data());
+                      GL_BGRA, bgraPixels, picture->frame.pixels.data());
         glGenerateMipmap (GL_TEXTURE_2D);   // smooth when shown small
         glTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
         glTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);

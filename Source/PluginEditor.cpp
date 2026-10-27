@@ -514,6 +514,12 @@ void LumenEditor::timerCallback()
         browser->emitEventIfBrowserIsVisible ("learn", learnState());
     }
 
+    // The full status (presets, clips, outputs) is bigger and changes rarely: a few times a
+    // second is plenty. Anything clicked in the sidebar gets its status back straight away.
+    if (++statusTicks < 4)
+        return;
+
+    statusTicks = 0;
     const auto status = statusState();
     if (const auto json = juce::JSON::toString (status, true); json != lastStatus)
     {

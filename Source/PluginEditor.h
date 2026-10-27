@@ -49,7 +49,7 @@ private:
     std::unique_ptr<juce::DocumentWindow> popOutWindow;
     std::unique_ptr<juce::FileChooser> fileChooser;
     bool pageReady = false;
-    int lastLearnChange = -1;
+    int lastLearnChange = -1, statusTicks = 0;
     juce::String lastStatus, logoError;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (LumenEditor)

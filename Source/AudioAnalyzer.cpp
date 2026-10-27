@@ -124,16 +124,17 @@ void AudioAnalyzer::run()
         const auto dt  = (float) juce::jlimit (0.0, 0.1, (now - lastTime) * 0.001);
         lastTime = now;
 
-        analyseFrame (dt);
+        analyseFrame (dt, available > 0);
     }
 }
 
-void AudioAnalyzer::analyseFrame (float dt)
+void AudioAnalyzer::analyseSpectrum()
 {
-    using namespace Params;
-
     const auto gain = juce::Decibels::decibelsToGain (settings.gainDb->load());
     const auto sr   = (float) sampleRate.load();
+    const auto now  = juce::Time::getMillisecondCounterHiRes();
+    const auto dt   = (float) juce::jlimit (0.0, 0.1, (now - lastSpectrumTime) * 0.001);   // since the last new audio
+    lastSpectrumTime = now;
 
     // --- Level (RMS over the last ~20 ms)
     const int rmsLength = juce::jlimit (64, fftSize, (int) (sr * 0.02f));
@@ -142,7 +143,7 @@ void AudioAnalyzer::analyseFrame (float dt)
         sumSquares += history[(size_t) i] * history[(size_t) i];
 
     const auto rms   = std::sqrt (sumSquares / (float) rmsLength) * gain;
-    const auto level = dbToUnit (juce::Decibels::gainToDecibels (rms, -100.0f), -60.0f, 0.0f);
+    const auto level = levelTarget = dbToUnit (juce::Decibels::gainToDecibels (rms, -100.0f), -60.0f, 0.0f);
 
     // --- Spectrum
     for (int i = 0; i < fftSize; ++i)
@@ -183,7 +184,6 @@ void AudioAnalyzer::analyseFrame (float dt)
     flux /= (float) numBins;
     const auto sens      = settings.sensitivity->load();
     const auto threshold = fluxMean * (1.2f + 3.0f * (1.0f - sens)) + 0.002f;
-    const auto now       = juce::Time::getMillisecondCounterHiRes();
 
     if (flux > threshold && now - lastOnsetTime > 80.0 && level > 0.05f)
     {
@@ -193,15 +193,35 @@ void AudioAnalyzer::analyseFrame (float dt)
     }
 
     fluxMean += (flux - fluxMean) * (1.0f - std::exp (-dt / 0.5f));
-    onsetEnvelope *= std::exp (-dt / 0.15f);
+
+    lowTarget  = bandToUnit (low);
+    midTarget  = bandToUnit (mid);
+    highTarget = bandToUnit (high);
 
     // --- Brightness (spectral centroid on a log scale, 200 Hz .. 8 kHz)
-    float brightness = 0.0f;
+    brightnessTarget = 0.0f;
     if (total > 1.0e-4f && level > 0.02f)
     {
         const auto centroid = weighted / total;
-        brightness = juce::jlimit (0.0f, 1.0f, std::log (juce::jmax (1.0f, centroid) / 200.0f) / std::log (8000.0f / 200.0f));
+        brightnessTarget = juce::jlimit (0.0f, 1.0f, std::log (juce::jmax (1.0f, centroid) / 200.0f) / std::log (8000.0f / 200.0f));
     }
+}
+
+// The spectrum only changes when new samples arrive. Between audio blocks the analysis just
+// keeps smoothing toward the last results; re-running the FFT on the same samples would waste
+// time and read as "no change" (zero flux), dragging the onset threshold down.
+void AudioAnalyzer::analyseFrame (float dt, bool newAudio)
+{
+    using namespace Params;
+
+    if (newAudio)
+    {
+        analyseSpectrum();
+        updateWaveform();
+    }
+
+    onsetEnvelope *= std::exp (-dt / 0.15f);
+    const auto now = juce::Time::getMillisecondCounterHiRes();
 
     // --- Beat / bar ramps: host transport when playing, otherwise a free-running clock.
     double beats;
@@ -227,11 +247,11 @@ void AudioAnalyzer::analyseFrame (float dt)
     const auto barRamp  = (float) (barPos - std::floor (barPos));
 
     // --- Smooth and publish
-    smoothed[srcLevel]      = smooth (smoothed[srcLevel],      level,                 dt);
-    smoothed[srcLow]        = smooth (smoothed[srcLow],        bandToUnit (low),      dt);
-    smoothed[srcMid]        = smooth (smoothed[srcMid],        bandToUnit (mid),      dt);
-    smoothed[srcHigh]       = smooth (smoothed[srcHigh],       bandToUnit (high),     dt);
-    smoothed[srcBrightness] = smooth (smoothed[srcBrightness], brightness,            dt);
+    smoothed[srcLevel]      = smooth (smoothed[srcLevel],      levelTarget,      dt);
+    smoothed[srcLow]        = smooth (smoothed[srcLow],        lowTarget,        dt);
+    smoothed[srcMid]        = smooth (smoothed[srcMid],        midTarget,        dt);
+    smoothed[srcHigh]       = smooth (smoothed[srcHigh],       highTarget,       dt);
+    smoothed[srcBrightness] = smooth (smoothed[srcBrightness], brightnessTarget, dt);
     smoothed[srcOnset]      = onsetEnvelope;   // already shaped: instant attack, fixed decay
     smoothed[srcBeat]       = beatRamp;
     smoothed[srcBar]        = barRamp;
@@ -243,9 +263,13 @@ void AudioAnalyzer::analyseFrame (float dt)
     beatsStampOut.store (now);
     bpmOut.store (bpm);
     beatsPerBarOut.store (beatsPerBar);
+}
 
-    // --- Waveform: 1024 samples decimated to 128 points, starting at a rising zero
-    // crossing (like an oscilloscope trigger) so the shape holds still.
+// The scope: 1024 samples decimated to 128 points, starting at a rising zero crossing
+// (like an oscilloscope trigger) so the shape holds still.
+void AudioAnalyzer::updateWaveform()
+{
+    const auto gain = juce::Decibels::decibelsToGain (settings.gainDb->load());
     constexpr int span = 1024, step = span / waveformSize;
     int start = fftSize - span;
 

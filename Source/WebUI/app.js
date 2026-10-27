@@ -1201,30 +1201,37 @@ function buildModulators() {
 // Meters, status, OSC
 
 // Shows modulation on the sliders it moves (any row for that setting: tab, search, cards).
+// Which rows are on screen is read for all of them first, then the bands are moved, so the
+// page lays itself out once per update rather than once per slider; unchanged bands are left alone.
 function applyModulation(values) {
+  const visible = [];
   info.modulatedIds.forEach((id, i) => {
     const rows = sliderRows.get(id);
     if (!rows) return;
-
     for (const row of rows) {
-      const m = row.modulation;
-      if (!m || row.offsetParent === null) continue;   // not on screen
-
-      const set = Math.min(1, Math.max(0, m.state.getNormalisedValue()));
-      const live = Math.min(1, Math.max(0, values[i] ?? set));
-      const active = Math.abs(live - set) > 0.004;
-
-      if (active !== m.shown) {
-        m.shown = active;
-        row.classList.toggle("modulated", active);
-      }
-      if (!active) continue;
-
-      m.band.style.left = `${Math.min(set, live) * 100}%`;
-      m.band.style.width = `${Math.abs(live - set) * 100}%`;
-      m.dot.style.left = `${live * 100}%`;
+      if (row.modulation && row.offsetParent !== null) visible.push([row, i]);
     }
   });
+
+  for (const [row, i] of visible) {
+    const m = row.modulation;
+    const set = Math.min(1, Math.max(0, m.state.getNormalisedValue()));
+    const live = Math.min(1, Math.max(0, values[i] ?? set));
+    const active = Math.abs(live - set) > 0.004;
+
+    if (active !== m.shown) {
+      m.shown = active;
+      row.classList.toggle("modulated", active);
+    }
+    if (!active) continue;
+    if (Math.abs(live - (m.lastLive ?? -1)) < 0.001 && Math.abs(set - (m.lastSet ?? -1)) < 0.001) continue;
+
+    m.lastLive = live;
+    m.lastSet = set;
+    m.band.style.left = `${Math.min(set, live) * 100}%`;
+    m.band.style.width = `${Math.abs(live - set) * 100}%`;
+    m.dot.style.left = `${live * 100}%`;
+  }
 }
 
 function buildMeters() {

@@ -90,18 +90,37 @@ namespace
                 if (reader == nil)
                     return fail (readerError);
 
-                NSDictionary* settings = @{ (id) kCVPixelBufferPixelFormatTypeKey: @(kCVPixelFormatType_32BGRA) };
+                // Big videos (4K phone footage) are decoded straight to a smaller size: copying,
+                // uploading and drawing a quarter of the pixels each frame looks the same on screen.
+                // If the decoder won't scale this file, it plays at its own size instead.
+                NSMutableDictionary* settings = [NSMutableDictionary dictionaryWithObject: @(kCVPixelFormatType_32BGRA)
+                                                                                   forKey: (id) kCVPixelBufferPixelFormatTypeKey];
+                if (! scalingFailed)
+                    if (const auto size = decodeSize(); size.x > 0)
+                    {
+                        settings[(id) kCVPixelBufferWidthKey]  = @(size.x);
+                        settings[(id) kCVPixelBufferHeightKey] = @(size.y);
+                    }
+
                 AVAssetReaderTrackOutput* output = [AVAssetReaderTrackOutput assetReaderTrackOutputWithTrack: track
                                                                                                outputSettings: settings];
                 output.alwaysCopiesSampleData = NO;
 
+                const auto scaled = settings.count > 1;
+
                 if (! [reader canAddOutput: output])
+                {
+                    if (scaled) { scalingFailed = true; return true; }   // try again at full size
                     return fail (nil);
+                }
 
                 [reader addOutput: output];
 
                 if (! [reader startReading])
+                {
+                    if (scaled) { scalingFailed = true; return true; }
                     return fail (reader.error);
+                }
 
                 bool first = true;
                 double clock = 0.0;   // position in the clip, in seconds
@@ -148,10 +167,34 @@ namespace
                     }
                 }
 
+                // Not a single frame at the smaller size: play this file at its own size instead.
+                if (first && scaled && reader.status == AVAssetReaderStatusFailed)
+                    scalingFailed = true;
+
                 [reader cancelReading];
                 return true;
             }
         }
+
+        // The size to decode at: the shorter side at most maxShortSide, or {0, 0} for the
+        // video's own size.
+        juce::Point<int> decodeSize() const
+        {
+           #pragma clang diagnostic push
+           #pragma clang diagnostic ignored "-Wdeprecated-declarations"
+            const auto natural = track.naturalSize;
+           #pragma clang diagnostic pop
+
+            const auto shortSide = juce::jmin (natural.width, natural.height);
+            if (shortSide <= maxShortSide)
+                return {};
+
+            const auto scale = maxShortSide / shortSide;
+            auto even = [] (double v) { return juce::jmax (2, (int) std::lround (v / 2.0) * 2); };
+            return { even (natural.width * scale), even (natural.height * scale) };
+        }
+
+        static constexpr double maxShortSide = 1440.0;   // 4K becomes 2560 x 1440
 
         void publish (CVImageBufferRef image)
         {
@@ -165,9 +208,14 @@ namespace
             if (base != nullptr)
             {
                 // Copy outside the lock, then swap in.
-                backBuffer.resize ((size_t) (width * height * 4));
-                for (int y = 0; y < height; ++y)
-                    std::memcpy (backBuffer.data() + (size_t) (y * width * 4), base + (size_t) y * stride, (size_t) width * 4);
+                const auto rowBytes = (size_t) width * 4;
+                backBuffer.resize (rowBytes * (size_t) height);
+
+                if (stride == rowBytes)
+                    std::memcpy (backBuffer.data(), base, rowBytes * (size_t) height);
+                else
+                    for (int y = 0; y < height; ++y)
+                        std::memcpy (backBuffer.data() + (size_t) y * rowBytes, base + (size_t) y * stride, rowBytes);
 
                 const juce::ScopedLock sl (frameLock);
                 std::swap (backBuffer, latest.pixels);
@@ -192,6 +240,7 @@ namespace
         AVAssetTrack* track = nil;
         const int quarterTurns;
         std::atomic<float> rate { 1.0f };
+        bool scalingFailed = false;   // decoder thread only
 
         juce::CriticalSection frameLock;
         MediaFrame latest;

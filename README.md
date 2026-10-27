@@ -153,7 +153,7 @@ Drag an image or video (or a [3D model](#3d-models)) onto the visuals, or use **
 **Dragging from the Photos app** loads the original, not Photos' small preview. Lumen asks Photos to export it into `~/Library/Application Support/Lumen/Imports`; *Importing the original...* shows while that happens, which can take a moment if the file is in iCloud. You can delete old files from that folder whenever you like.
 
 - **Images:** PNG, JPEG, GIF, HEIC, TIFF, WebP. Photos are turned the right way up automatically.
-- **Video:** MOV, MP4, M4V. Video plays muted and loops. **Video Speed** sets the playback rate, and you can modulate it like any other setting.
+- **Video:** MOV, MP4, M4V. Video plays muted and loops. **Video Speed** sets the playback rate, and you can modulate it like any other setting. Videos bigger than 1440p (4K phone footage, say) are decoded at 1440p, which looks the same on screen and takes far less work each frame; the size shown on the Media tab is the decoded size.
 - **Rotate** fixes a picture that comes in sideways.
 - **Mode:** *Media* shows the picture on its own. *Media + Scene* blends it over the current scene (see the media channel below).
 
@@ -371,6 +371,7 @@ nothing else, for a projector, LED wall or second screen.
 - Drag it to the other screen, then double-click it or press **F** for full screen. **Esc** leaves full screen.
 - The keyboard shortcuts (next scene, palette, random) work in it.
 - While it's open, Syphon and recordings come from the stage window.
+- While it's open, the preview in the main window is drawn at the screen's point size rather than every Retina pixel, leaving most of the graphics chip to the stage.
 
 **Pause the preview** with the eye button at the top of the sidebar. The main window then
 stops drawing its own copy of the visuals, which frees the graphics chip for the stage

@@ -55,7 +55,9 @@ public:
 
 private:
     void run() override;
-    void analyseFrame (float dtSeconds);
+    void analyseFrame (float dtSeconds, bool newAudio);
+    void analyseSpectrum();
+    void updateWaveform();
     float smooth (float current, float target, float dtSeconds) const noexcept;
 
     static constexpr int fftOrder = 11;
@@ -82,7 +84,8 @@ private:
 
     // Analysis-thread state
     float fluxMean = 0.0f, onsetEnvelope = 0.0f;
-    double freeRunBeats = 0.0, lastOnsetTime = 0.0;
+    float levelTarget = 0.0f, lowTarget = 0.0f, midTarget = 0.0f, highTarget = 0.0f, brightnessTarget = 0.0f;
+    double freeRunBeats = 0.0, lastOnsetTime = 0.0, lastSpectrumTime = 0.0;
     std::array<float, Params::numAudioSources> smoothed {};
 
     std::array<std::atomic<float>, Params::numAudioSources> outputs {};
