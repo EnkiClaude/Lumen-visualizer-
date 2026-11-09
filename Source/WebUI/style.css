@@ -1096,3 +1096,8 @@ h2.collapsed .chevron { transform: rotate(0deg); }
 
 /* The drum meters, set slightly apart from the audio cues */
 .meter.first-drum { margin-left: 6px; }
+
+/* ---------- Output: projection mapping ---------- */
+
+.map-buttons { justify-content: flex-end; gap: 8px; }
+#map-edit.on { background: var(--accent-soft); color: var(--accent-bright); box-shadow: inset 0 0 0 1px rgba(61, 139, 255, 0.55); }

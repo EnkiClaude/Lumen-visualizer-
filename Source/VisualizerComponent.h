@@ -32,6 +32,7 @@ public:
     void mouseDown (const juce::MouseEvent&) override;
     void mouseMove (const juce::MouseEvent&) override;
     void mouseDoubleClick (const juce::MouseEvent&) override;
+    void mouseDrag (const juce::MouseEvent&) override;
     bool keyPressed (const juce::KeyPress&) override;
 
     // Drop an image or video onto the visuals to load it.
@@ -78,7 +79,7 @@ private:
     LumenProcessor& processor;
     juce::OpenGLContext context;
 
-    std::unique_ptr<juce::OpenGLShaderProgram> sceneShader, presentShader, modelShader, overlayShader;
+    std::unique_ptr<juce::OpenGLShaderProgram> sceneShader, presentShader, modelShader, overlayShader, warpShader;
     std::unique_ptr<juce::OpenGLShaderProgram> mediaShader, compositeShader;   // the media channel
 
     ParticleSystem particles;   // the Particle Fluid scene (render thread)
@@ -143,6 +144,13 @@ private:
     bool lastFrameKept = false;          // the last frame is in outputTarget (see showLastFrame)
     juce::Point<int> lastViewSize;
     void blitOutputToScreen (int viewWidth, int viewHeight, juce::uint32 screenFramebuffer);
+    void presentOutput (int viewWidth, int viewHeight, juce::uint32 screenFramebuffer);
+
+    // Projection mapping on the stage (corners live in the processor)
+    bool isEditingMap() const;
+    juce::Point<float> cornerPosition (int corner) const;   // in this component's coordinates
+    void setCornerPosition (int corner, juce::Point<float>);
+    juce::Point<float> dragOffset;
     bool showLastFrame();
     const bool stageView;
     double lastMouseMove = 0.0;

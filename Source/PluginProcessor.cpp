@@ -15,6 +15,7 @@ LumenProcessor::LumenProcessor()
       midiLearn (*this),
       osc (state)
 {
+    resetMapCorners();
     for (int i = 0; i < Params::numVisuals; ++i)
         visualValues[(size_t) i] = state.getRawParameterValue (Params::visualIds[i]);
 
@@ -635,6 +636,12 @@ void LumenProcessor::getStateInformation (juce::MemoryBlock& destData)
 
     tree.setProperty ("renderScale", renderScaleIndex.load(), nullptr);
     tree.setProperty ("frameRate", frameRateIndex.load(), nullptr);
+
+    juce::StringArray corners;
+    for (auto& c : mapCorners)
+        corners.add (juce::String (c.load(), 5));
+    tree.setProperty ("mapCorners", corners.joinIntoString (" "), nullptr);
+    tree.setProperty ("mapEnabled", mapEnabled.load(), nullptr);
     tree.setProperty ("previewPaused", previewPaused.load(), nullptr);
 
     const auto& textStyle = overlays.getTextStyle();
@@ -694,6 +701,14 @@ void LumenProcessor::setStateInformation (const void* data, int sizeInBytes)
     syphonEnabled.store ((bool) tree.getProperty ("syphon", true));
     renderScaleIndex.store (juce::jlimit (0, renderScaleNames.size() - 1, (int) tree.getProperty ("renderScale", defaultRenderScale)));
     frameRateIndex.store (juce::jlimit (0, frameRateNames.size() - 1, (int) tree.getProperty ("frameRate", defaultFrameRate)));
+
+    resetMapCorners();
+    const auto corners = juce::StringArray::fromTokens (tree.getProperty ("mapCorners").toString(), " ", "");
+    if (corners.size() == (int) mapCorners.size())
+        for (size_t i = 0; i < mapCorners.size(); ++i)
+            mapCorners[i].store (corners[(int) i].getFloatValue());
+    mapEnabled.store ((bool) tree.getProperty ("mapEnabled", false));
+    mapEditing.store (false);
     previewPaused.store ((bool) tree.getProperty ("previewPaused", false));
 
     Overlays::TextStyle textStyle;

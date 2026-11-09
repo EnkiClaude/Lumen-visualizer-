@@ -1112,6 +1112,85 @@ namespace
     // from the GPU directly instead of converting each pixel (the same bytes on any Mac).
     constexpr GLenum bgraPixels = GL_UNSIGNED_INT_8_8_8_8_REV;
 
+    // Projection mapping: the finished picture drawn into the four-cornered shape set on the
+    // stage, perspective-correct. While editing, a grid and the corner handles show over it.
+    const char* warpFragmentShader = R"(
+        uniform sampler2D uImage;
+        uniform mat3  uToPicture;   // screen pixel -> place on the picture (0..1): the corner pin, inverted
+        uniform vec2  uCorners[4];  // screen pixels: top left, top right, bottom right, bottom left
+        uniform float uEditing;     // 1: grid and handles
+        uniform float uSelected;    // the selected handle
+
+        void main()
+        {
+            vec3 p = uToPicture * vec3 (gl_FragCoord.xy, 1.0);
+            vec2 uv = p.xy / p.z;
+            bool inside = p.z > 0.0 && uv.x >= 0.0 && uv.y >= 0.0 && uv.x <= 1.0 && uv.y <= 1.0;
+            vec3 col = inside ? texture2D (uImage, uv).rgb : vec3 (0.0);
+
+            if (uEditing > 0.5)
+            {
+                if (inside)
+                {
+                    vec2 cells = uv * 8.0;
+                    vec2 g = abs (fract (cells + 0.5) - 0.5) / max (fwidth (cells), vec2 (1.0e-4));
+                    float line = 1.0 - clamp (min (g.x, g.y), 0.0, 1.0);
+                    vec2 e = min (uv, 1.0 - uv) / max (fwidth (uv), vec2 (1.0e-6));
+                    float border = 1.0 - clamp (min (e.x, e.y) - 1.5, 0.0, 1.0);
+                    col = mix (col * 0.55, vec3 (0.24, 0.55, 1.0), max (line * 0.7, border));
+                }
+
+                for (int i = 0; i < 4; ++i)
+                {
+                    bool selected = abs (float (i) - uSelected) < 0.5;
+                    float r = selected ? 15.0 : 11.0;
+                    float d = length (gl_FragCoord.xy - uCorners[i]);
+                    col = mix (col, selected ? vec3 (1.0, 0.7, 0.25) : vec3 (1.0), smoothstep (r + 1.0, r, d));
+                    col = mix (col, vec3 (0.06), smoothstep (r - 3.0, r - 4.0, d));
+                }
+            }
+
+            gl_FragColor = vec4 (col, 1.0);
+        }
+    )";
+
+    // The perspective transform taking the unit square to a four-cornered shape (after
+    // Heckbert, "Fundamentals of Texture Mapping"): (0,0), (1,0), (1,1), (0,1) go to p[0..3].
+    // Returned inverted, row by row: screen point -> place on the picture.
+    std::array<float, 9> pictureFromScreen (const juce::Point<float> p[4])
+    {
+        const double x0 = p[0].x, y0 = p[0].y, x1 = p[1].x, y1 = p[1].y, x2 = p[2].x, y2 = p[2].y, x3 = p[3].x, y3 = p[3].y;
+        const auto dx1 = x1 - x2, dx2 = x3 - x2, dx3 = x0 - x1 + x2 - x3;
+        const auto dy1 = y1 - y2, dy2 = y3 - y2, dy3 = y0 - y1 + y2 - y3;
+
+        double g = 0.0, h = 0.0;
+        if (std::abs (dx3) > 1.0e-9 || std::abs (dy3) > 1.0e-9)
+        {
+            const auto det = dx1 * dy2 - dx2 * dy1;
+            if (std::abs (det) > 1.0e-12)
+            {
+                g = (dx3 * dy2 - dx2 * dy3) / det;
+                h = (dx1 * dy3 - dx3 * dy1) / det;
+            }
+        }
+
+        const double m[9] { x1 - x0 + g * x1, x3 - x0 + h * x3, x0,
+                            y1 - y0 + g * y1, y3 - y0 + h * y3, y0,
+                            g,                h,                1.0 };
+
+        // Inverse by the adjugate.
+        const double inv[9] { m[4] * m[8] - m[5] * m[7], m[2] * m[7] - m[1] * m[8], m[1] * m[5] - m[2] * m[4],
+                              m[5] * m[6] - m[3] * m[8], m[0] * m[8] - m[2] * m[6], m[2] * m[3] - m[0] * m[5],
+                              m[3] * m[7] - m[4] * m[6], m[1] * m[6] - m[0] * m[7], m[0] * m[4] - m[1] * m[3] };
+        const auto det = m[0] * inv[0] + m[1] * inv[3] + m[2] * inv[6];
+        const auto scale = std::abs (det) > 1.0e-12 ? 1.0 / det : 0.0;
+
+        std::array<float, 9> result;
+        for (size_t i = 0; i < 9; ++i)
+            result[i] = (float) (inv[i] * scale);
+        return result;
+    }
+
     juce::Vector3D<float> toVector (juce::Colour c)
     {
         return { c.getFloatRed(), c.getFloatGreen(), c.getFloatBlue() };
@@ -1296,6 +1375,22 @@ void VisualizerComponent::mouseDown (const juce::MouseEvent& e)
     grabKeyboardFocus();
     mouseMove (e);
 
+    // Projection mapping: grab the nearest corner handle.
+    if (isEditingMap())
+    {
+        const auto pos = e.position;
+        auto nearest = 0;
+        auto best = std::numeric_limits<float>::max();
+        for (int i = 0; i < 4; ++i)
+        {
+            const auto distance = pos.getDistanceFrom (cornerPosition (i));
+            if (distance < best) { best = distance; nearest = i; }
+        }
+        processor.mapSelected.store (nearest);
+        dragOffset = cornerPosition (nearest) - pos;
+        return;
+    }
+
     if (showingPaused)   // click the paused preview to bring it back
         processor.previewPaused.store (false);
 }
@@ -1311,8 +1406,35 @@ void VisualizerComponent::mouseMove (const juce::MouseEvent&)
     }
 }
 
+void VisualizerComponent::mouseDrag (const juce::MouseEvent& e)
+{
+    if (isEditingMap())
+        setCornerPosition (processor.mapSelected.load(), e.position + dragOffset);
+}
+
+bool VisualizerComponent::isEditingMap() const
+{
+    return stageView && processor.mapEnabled.load() && processor.mapEditing.load();
+}
+
+juce::Point<float> VisualizerComponent::cornerPosition (int i) const
+{
+    return { processor.mapCorners[(size_t) i * 2].load() * (float) getWidth(),
+             processor.mapCorners[(size_t) i * 2 + 1].load() * (float) getHeight() };
+}
+
+void VisualizerComponent::setCornerPosition (int i, juce::Point<float> position)
+{
+    // A little past the window's edges is allowed, for a picture that overhangs a surface.
+    processor.mapCorners[(size_t) i * 2].store (juce::jlimit (-0.5f, 1.5f, position.x / (float) juce::jmax (1, getWidth())));
+    processor.mapCorners[(size_t) i * 2 + 1].store (juce::jlimit (-0.5f, 1.5f, position.y / (float) juce::jmax (1, getHeight())));
+}
+
 void VisualizerComponent::mouseDoubleClick (const juce::MouseEvent&)
 {
+    if (isEditingMap())
+        return;
+
     if (onDoubleClick)
         onDoubleClick();
 }
@@ -1323,6 +1445,28 @@ bool VisualizerComponent::keyPressed (const juce::KeyPress& key)
 {
     const auto code = key.getKeyCode();
     const auto ch   = juce::CharacterFunctions::toLowerCase (key.getTextCharacter());
+
+    // Projection mapping: arrows nudge the selected corner (Shift: further), Tab picks the
+    // next one, Return finishes.
+    if (isEditingMap())
+    {
+        const auto step = key.getModifiers().isShiftDown() ? 10.0f : 1.0f;
+        const auto selected = processor.mapSelected.load();
+        juce::Point<float> move;
+
+        if      (code == juce::KeyPress::leftKey)   move = { -step, 0.0f };
+        else if (code == juce::KeyPress::rightKey)  move = { step, 0.0f };
+        else if (code == juce::KeyPress::upKey)     move = { 0.0f, -step };
+        else if (code == juce::KeyPress::downKey)   move = { 0.0f, step };
+        else if (code == juce::KeyPress::tabKey)    { processor.mapSelected.store ((selected + 1) % 4); return true; }
+        else if (code == juce::KeyPress::returnKey) { processor.mapEditing.store (false); return true; }
+
+        if (! move.isOrigin())
+        {
+            setCornerPosition (selected, cornerPosition (selected) + move);
+            return true;
+        }
+    }
 
     if (code == juce::KeyPress::spaceKey || code == juce::KeyPress::rightKey) processor.stepChoice (Params::scene, 1);
     else if (code == juce::KeyPress::leftKey)                                  processor.stepChoice (Params::scene, -1);
@@ -1458,7 +1602,7 @@ void VisualizerComponent::timerCallback()
     // On stage, the pointer disappears once it's been still for two seconds.
     if (stageView)
     {
-        if (! cursorHidden && juce::Time::getMillisecondCounterHiRes() - lastMouseMove > 2000.0)
+        if (! cursorHidden && ! isEditingMap() && juce::Time::getMillisecondCounterHiRes() - lastMouseMove > 2000.0)
         {
             cursorHidden = true;
             setMouseCursor (juce::MouseCursor::NoCursor);
@@ -1625,6 +1769,7 @@ void VisualizerComponent::newOpenGLContextCreated()
     presentShader = buildProgram (context, presentFragmentShader);
     modelShader   = buildModelProgram (context);
     overlayShader = buildProgram (context, overlayFragmentShader, overlayVertexShader);
+    warpShader    = buildProgram (context, warpFragmentShader);
     mediaShader   = buildProgram (context, (juce::String ("#define MEDIA_PASS 1\n") + sceneFragmentShader).toRawUTF8());
     compositeShader = buildProgram (context, compositeFragmentShader);
     setShaderError (shaderErrorLog);
@@ -1689,6 +1834,7 @@ void VisualizerComponent::openGLContextClosing()
     }
     logoTextureId = textTextureId = 0;
     overlayShader.reset();
+    warpShader.reset();
     mediaShader.reset();
     compositeShader.reset();
     releaseMediaTargets();
@@ -2426,7 +2572,8 @@ void VisualizerComponent::renderOpenGL()
         processor.syphonHasClients.store (sending);
 
     // With a frame rate limit, the picture is kept so it can be shown again between frames.
-    const auto offscreen = sending || recording || frameRateLimit > 0.0 || width != viewWidth || height != viewHeight;
+    const auto mapped = stageView && processor.mapEnabled.load() && warpShader != nullptr;
+    const auto offscreen = sending || recording || mapped || frameRateLimit > 0.0 || width != viewWidth || height != viewHeight;
     if (offscreen)
         ensureOutputTarget (width, height);
 
@@ -2477,7 +2624,7 @@ void VisualizerComponent::renderOpenGL()
         if (recording)
             captureFrame (width, height);
 
-        blitOutputToScreen (viewWidth, viewHeight, (GLuint) screenFramebuffer);
+        presentOutput (viewWidth, viewHeight, (GLuint) screenFramebuffer);
 
         if (sending)
             syphon.publish (outputTarget.texture, width, height);
@@ -2491,6 +2638,45 @@ void VisualizerComponent::renderOpenGL()
     if (autoScaleOn)
         endGpuTiming (frameRateLimit > 0.0 ? frameRateLimit : 60.0, now);
     lastViewSize = { viewWidth, viewHeight };
+}
+
+// The finished picture to the screen: through the corner pin on a mapped stage, otherwise
+// fitted to the view.
+void VisualizerComponent::presentOutput (int viewWidth, int viewHeight, GLuint screenFramebuffer)
+{
+    if (! stageView || ! processor.mapEnabled.load() || warpShader == nullptr)
+    {
+        blitOutputToScreen (viewWidth, viewHeight, screenFramebuffer);
+        return;
+    }
+
+    glBindFramebuffer (GL_FRAMEBUFFER, screenFramebuffer);
+    glViewport (0, 0, viewWidth, viewHeight);
+    glClearColor (0.0f, 0.0f, 0.0f, 1.0f);
+    glClear (GL_COLOR_BUFFER_BIT);
+
+    // Corners in screen pixels, bottom-up as OpenGL counts, in the order the transform wants:
+    // the picture's bottom left, bottom right, top right, top left.
+    auto corner = [&] (int i)
+    {
+        return juce::Point<float> (processor.mapCorners[(size_t) i * 2].load() * (float) viewWidth,
+                                   (1.0f - processor.mapCorners[(size_t) i * 2 + 1].load()) * (float) viewHeight);
+    };
+    const juce::Point<float> square[4] { corner (3), corner (2), corner (1), corner (0) };
+    const auto toPicture = pictureFromScreen (square);
+
+    glActiveTexture (GL_TEXTURE0);
+    glBindTexture (GL_TEXTURE_2D, outputTarget.texture);
+    warpShader->use();
+    warpShader->setUniform ("uImage", 0);
+    warpShader->setUniformMat3 ("uToPicture", toPicture.data(), 1, GL_TRUE);
+    const GLfloat handles[8] { corner (0).x, corner (0).y, corner (1).x, corner (1).y,
+                               corner (2).x, corner (2).y, corner (3).x, corner (3).y };
+    glUniform2fv (glGetUniformLocation (warpShader->getProgramID(), "uCorners"), 4, handles);
+    warpShader->setUniform ("uEditing", processor.mapEditing.load() ? 1.0f : 0.0f);
+    warpShader->setUniform ("uSelected", (GLfloat) processor.mapSelected.load());
+    drawQuad();
+    glBindTexture (GL_TEXTURE_2D, 0);
 }
 
 // Copies the finished picture to the screen, fitted to the view and keeping its shape.
@@ -2531,7 +2717,7 @@ bool VisualizerComponent::showLastFrame()
 
     GLint screenFramebuffer = 0;
     glGetIntegerv (GL_FRAMEBUFFER_BINDING, &screenFramebuffer);
-    blitOutputToScreen (viewSize.x, viewSize.y, (GLuint) screenFramebuffer);
+    presentOutput (viewSize.x, viewSize.y, (GLuint) screenFramebuffer);
     return true;
 }
 

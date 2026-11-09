@@ -204,6 +204,29 @@ juce::WebBrowserComponent::Options LumenEditor::createWebOptions()
         return statusState();
     });
 
+    add ("mapSetEnabled", [this] (auto& a)
+    {
+        processor.mapEnabled.store ((bool) a[0]);
+        if (! (bool) a[0])
+            processor.mapEditing.store (false);
+        return statusState();
+    });
+
+    add ("mapEdit", [this] (auto& a)
+    {
+        const auto on = (bool) a[0];
+        if (on)
+        {
+            processor.mapEnabled.store (true);
+            if (popOutWindow == nullptr)   // corners are set on the stage window
+                togglePopOut();
+        }
+        processor.mapEditing.store (on);
+        return statusState();
+    });
+
+    add ("mapReset", [this] (auto&) { processor.resetMapCorners(); return statusState(); });
+
     add ("setFrameRate", [this] (auto& a)
     {
         processor.frameRateIndex.store (juce::jlimit (0, LumenProcessor::frameRateNames.size() - 1, (int) a[0]));
@@ -431,6 +454,11 @@ juce::var LumenEditor::statusState() const
     render->setProperty ("scale",  processor.renderScaleIndex.load());
     render->setProperty ("frameRate", processor.frameRateIndex.load());
     render->setProperty ("auto", processor.renderAutoPercent.load());
+
+    auto* mapping = new juce::DynamicObject();
+    mapping->setProperty ("enabled", processor.mapEnabled.load());
+    mapping->setProperty ("editing", processor.mapEditing.load());
+    state->setProperty ("mapping", juce::var (mapping));
     render->setProperty ("width",  processor.renderWidth.load());
     render->setProperty ("height", processor.renderHeight.load());
     render->setProperty ("fps",    juce::roundToInt (processor.renderFps.load()));

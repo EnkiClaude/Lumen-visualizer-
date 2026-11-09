@@ -15,7 +15,7 @@ const native = Object.fromEntries(
    "presetLoad", "presetStep", "presetSave", "presetDelete", "presetRefresh", "presetReveal",
    "clipAdd", "clipAddCurrent", "clipPlay", "clipStep", "clipRemove", "clipMove", "clipClear",
    "setSyphon", "cueSetEnabled", "cueSetTarget", "recordToggle", "recordSettings", "recordReveal", "setRenderScale", "setFrameRate",
-   "previewToggle", "mutate", "deckSetPreset", "deckGrab", "crossfadeGo", "logoChoose", "logoClear", "overlaySetText", "routeAdd", "mediaRecenter"]
+   "previewToggle", "mutate", "deckSetPreset", "deckGrab", "crossfadeGo", "mapSetEnabled", "mapEdit", "mapReset", "logoChoose", "logoClear", "overlaySetText", "routeAdd", "mediaRecenter"]
     .map((name) => [name, Juce.getNativeFunction(name)]));
 
 // Shorter labels than the host-facing parameter names, where those are long.
@@ -972,6 +972,11 @@ function buildDisplay() {
   const select = $("#render-scale");
   select.replaceChildren(...info.renderScales.map((name, i) => new Option(name, i)));
   select.addEventListener("change", () => native.setRenderScale(Number(select.value)).then(applyStatus));
+  const mapSwitch = $("#map-enabled");
+  mapSwitch.onclick = () => native.mapSetEnabled(!mapSwitch.classList.contains("on")).then(applyStatus);
+  $("#map-edit").onclick = () => native.mapEdit(!$("#map-edit").classList.contains("on")).then(applyStatus);
+  $("#map-reset").onclick = () => native.mapReset().then(applyStatus);
+
   const rate = $("#frame-rate");
   rate.replaceChildren(...info.frameRates.map((name, i) => new Option(name, i)));
   rate.addEventListener("change", () => native.setFrameRate(Number(rate.value)).then(applyStatus));
@@ -1392,6 +1397,12 @@ function applyStatus(status) {
   if (status.cues) applyCueStatus(status.cues);
   if (status.render) applyRenderStatus(status.render, status.popOut);
   if (status.decks) applyDeckStatus(status);
+  if (status.mapping) {
+    $("#map-enabled").classList.toggle("on", status.mapping.enabled);
+    $("#map-enabled").setAttribute("aria-checked", String(status.mapping.enabled));
+    $("#map-edit").classList.toggle("on", status.mapping.editing);
+    $("#map-edit").textContent = status.mapping.editing ? "Done" : "Edit corners";
+  }
   if (status.overlay) applyOverlayStatus(status.overlay, status.previewPaused);
 }
 

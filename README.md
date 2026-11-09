@@ -428,7 +428,21 @@ last picture again, which costs next to nothing. On a 60 Hz screen 60 fps change
 a 120 Hz screen it halves the work, and 30 fps halves it again, which helps when Live and Lumen
 share a laptop. Recordings and Syphon follow the limit.
 
+### Projection mapping
+To project onto an angled screen, a wall or a box, turn on **Corner pin** under
+**Projection mapping** on the **Output** tab, then click **Edit corners**. The stage window
+opens (if it isn't already) with a grid and a handle at each corner of the picture. Drag
+each corner to where it should land on the surface; or click near one to select it (it turns
+amber) and nudge it with the arrow keys, Shift for bigger steps, Tab for the next corner.
+Press Return on the stage, or click **Done**, to finish. The picture is reshaped with true
+perspective, so straight lines stay straight, and everything outside it is black. Corners
+may go a little past the window's edges. **Reset corners** puts them back.
+
+Only the stage window is reshaped: the preview, Syphon and recordings stay rectangular (other
+mapping software expects a plain picture). The corners are saved with the project.
+
 ## Roadmap ideas
 - User scenes loaded from `.frag` files at runtime
+- Set lists: ordered cues of presets, clips and transitions
 - A Metal renderer (Apple has deprecated OpenGL on macOS; it still works, including on Apple Silicon)
 - 14-bit MIDI CC support

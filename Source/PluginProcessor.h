@@ -104,6 +104,19 @@ public:
     std::atomic<const void*> outputOwner { nullptr };
     std::atomic<bool> outputOwnerIsPreferred { false };
 
+    // Projection mapping (corner pin) for the stage window: where the picture's corners land,
+    // as fractions of the stage window (x, then y downward): top left, top right, bottom
+    // right, bottom left. Editing shows a grid and handles on the stage.
+    std::array<std::atomic<float>, 8> mapCorners;
+    std::atomic<bool> mapEnabled { false }, mapEditing { false };
+    std::atomic<int> mapSelected { 0 };
+    void resetMapCorners()
+    {
+        const float square[] { 0.0f, 0.0f, 1.0f, 0.0f, 1.0f, 1.0f, 0.0f, 1.0f };
+        for (size_t i = 0; i < mapCorners.size(); ++i)
+            mapCorners[i].store (square[i]);
+    }
+
     // Render resolution, relative to the window's pixels: lower is faster, higher is sharper.
     // "Auto" lets each view find the resolution it can draw in time (see VisualizerComponent).
     static inline const juce::StringArray renderScaleNames { "25%", "50%", "75%", "100%", "150%", "200%", "Auto" };
