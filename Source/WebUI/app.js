@@ -179,7 +179,8 @@ function createSliderRow(id, { bipolar = false, label } = {}) {
   track.append(fill);
   slider.append(track, thumb);
 
-  // Live modulation: a band from the set value to where modulation has put it, and a dot there.
+  // Live modulation: the groove lit from the set value to where modulation has put it, and a
+  // marker there (styled in style.css).
   const modBand = el("div", "mod-band");
   const modDot = el("div", "mod-dot");
   track.append(modBand);
@@ -1241,6 +1242,7 @@ function applyModulation(values) {
     m.lastSet = set;
     m.band.style.left = `${Math.min(set, live) * 100}%`;
     m.band.style.width = `${Math.abs(live - set) * 100}%`;
+    m.band.classList.toggle("down", live < set);   // brightest toward the live value
     m.dot.style.left = `${live * 100}%`;
   }
 }

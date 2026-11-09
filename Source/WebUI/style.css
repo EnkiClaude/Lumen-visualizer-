@@ -954,30 +954,38 @@ h2.collapsed .chevron { transform: rotate(0deg); }
 .scene-tile.current .thumb { filter: none; box-shadow: 0 0 0 2px #fff, 0 0 16px var(--accent-glow); }
 .scene-tile.current .label { color: var(--label); font-weight: 600; }
 
-/* ---------- Live modulation on sliders ---------- */
+/* ---------- Live modulation on sliders ----------
+   The knob stays where it's set. While something modulates the setting, the groove lights
+   up between the knob and the live value (brightest at the live end), and a slim glowing
+   marker rides the groove at the live value, like a playhead. Both glide between updates
+   and fade in and out, and the value readout turns blue. */
 
-.slider .mod-band, .slider .mod-dot { display: none; pointer-events: none; }
-.slider-row.modulated .mod-band {
-  display: block;
+.slider .mod-band, .slider .mod-dot {
   position: absolute;
-  top: 0; bottom: 0;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.2s, left 45ms linear, width 45ms linear;
+}
+.slider .mod-band {
+  top: 0;
+  bottom: 0;
+  border-radius: 3px;
+  background: linear-gradient(90deg, rgba(190, 215, 255, 0.04), rgba(190, 215, 255, 0.34));
+}
+.slider .mod-band.down { background: linear-gradient(270deg, rgba(190, 215, 255, 0.04), rgba(190, 215, 255, 0.34)); }
+.slider .mod-dot {
+  top: 4px;
+  width: 3px;
+  height: 14px;
+  margin-left: -1.5px;
   border-radius: 2px;
-  background: var(--amber);
-  opacity: 0.85;
-  box-shadow: 0 0 6px rgba(255, 179, 64, 0.6);
+  background: #fff;
+  box-shadow: 0 0 0 1px rgba(8, 16, 32, 0.7), 0 0 6px rgba(106, 168, 255, 0.9), 0 0 12px rgba(61, 139, 255, 0.5);
 }
-.slider-row.modulated .mod-dot {
-  display: block;
-  position: absolute;
-  top: 50%;
-  width: 7px;
-  height: 7px;
-  margin: -3.5px 0 0 -3.5px;
-  border-radius: 50%;
-  background: var(--amber);
-  box-shadow: 0 0 0 1.5px #111, 0 0 8px rgba(255, 179, 64, 0.9);
-  z-index: 2;
-}
+.slider .thumb { z-index: 1; }   /* the knob sits over the marker when they meet */
+.slider-row.modulated .mod-band, .slider-row.modulated .mod-dot { opacity: 1; }
+.slider-row .value { transition: color 0.2s; }
+.slider-row.modulated .value { color: var(--accent-bright); }
 
 /* Filter toggles (Finish) */
 .filter-pills { display: flex; gap: 4px; }
