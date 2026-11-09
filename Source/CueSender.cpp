@@ -88,6 +88,15 @@ void CueSender::run()
                 send (juce::OSCMessage ("/lumen/trigger/onset", 1));
             lastOnset = onset;
 
+            // Kick, snare and hat, each as it's detected.
+            for (int d = 0; d < AudioAnalyzer::numDrums; ++d)
+            {
+                const auto hit = analyzer.getLastDrumTime (d);
+                if (std::abs (hit - lastDrumHits[(size_t) d]) > 0.5)   // a new hit (times are in ms)
+                    send (juce::OSCMessage (juce::String ("/lumen/trigger/") + drumNames[d], 1));
+                lastDrumHits[(size_t) d] = hit;
+            }
+
             // Beat and bar, from the host transport or the free-running clock.
             const auto beats = analyzer.getBeats();
             const auto perBar = juce::jmax (1, analyzer.getBeatsPerBar());

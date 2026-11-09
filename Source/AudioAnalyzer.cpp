@@ -159,6 +159,11 @@ void AudioAnalyzer::analyseSpectrum()
 
     float low = 0.0f, mid = 0.0f, high = 0.0f, flux = 0.0f, weighted = 0.0f, total = 0.0f;
 
+    // Drums: the same flux, summed in the bands where each one stands out. Kick: the thump
+    // (40-130 Hz). Snare: the crack (1.5-6 kHz). Hat: the sizzle (7-16 kHz).
+    std::array<float, numDrums> drumFlux {};
+    std::array<int, numDrums> drumBins {};
+
     for (int bin = 1; bin < numBins; ++bin)
     {
         const auto mag  = fftData[(size_t) bin] * norm;
@@ -171,8 +176,13 @@ void AudioAnalyzer::analyseSpectrum()
 
         // Spectral flux on a log-compressed spectrum: positive changes only.
         const auto compressed = std::log1p (mag * 100.0f);
-        flux += juce::jmax (0.0f, compressed - previousSpectrum[(size_t) bin]);
+        const auto rise = juce::jmax (0.0f, compressed - previousSpectrum[(size_t) bin]);
+        flux += rise;
         previousSpectrum[(size_t) bin] = compressed;
+
+        if (freq >= 40.0f && freq < 130.0f)            { drumFlux[kick] += rise; ++drumBins[kick]; }
+        if (freq >= 1500.0f && freq < 6000.0f)         { drumFlux[snare] += rise; ++drumBins[snare]; }
+        if (freq >= 7000.0f && freq < 16000.0f)        { drumFlux[hat] += rise; ++drumBins[hat]; }
 
         weighted += freq * mag;
         total    += mag;
@@ -193,6 +203,65 @@ void AudioAnalyzer::analyseSpectrum()
     }
 
     fluxMean += (flux - fluxMean) * (1.0f - std::exp (-dt / 0.5f));
+
+    // Each drum: a candidate when its band's flux jumps well above that band's own recent
+    // average. Drums spill into each other's bands, so the bands are then weighed against each
+    // other: a snare isn't much darker on top than in its own band, and doesn't count when a
+    // much stronger kick explains the jump; a hat is anything bright on top that isn't a snare,
+    // and with a kick at the same moment it has to stand out clearly, since kicks spill up there. A short gap
+    // stops one hit counting twice.
+    std::array<float, numDrums> bandFlux {}, strength {};
+    for (int d = 0; d < numDrums; ++d)
+    {
+        bandFlux[(size_t) d] = drumBins[(size_t) d] > 0 ? drumFlux[(size_t) d] / (float) drumBins[(size_t) d] : 0.0f;
+        const auto bandThreshold = drumFluxMean[(size_t) d] * (1.6f + 3.0f * (1.0f - sens)) + 0.015f;
+        strength[(size_t) d] = bandFlux[(size_t) d] / bandThreshold;
+    }
+
+    const auto isSnare = strength[snare] > 1.0f && strength[snare] > 0.5f * strength[kick] && bandFlux[hat] < 1.25f * bandFlux[snare];
+    const bool candidate[numDrums] {
+        strength[kick] > 1.0f,
+        isSnare,
+        strength[hat] > (strength[kick] > 1.0f ? 2.0f : 1.0f) && ! isSnare && bandFlux[hat] >= 0.9f * bandFlux[snare],
+    };
+
+    auto hit = [this] (int d, double time)
+    {
+        drumLastHit[(size_t) d] = time;
+        drumEnvelope[(size_t) d] = 1.0f;
+        drumTimeOut[(size_t) d].store (time);
+    };
+
+    // A snare under a kick is often only clear a moment after it starts, while its bright
+    // noise already looks like a hat. So a hat waits one analysis step, and is dropped if a
+    // snare turns up meanwhile.
+    if (pendingHat > 0.0 && (isSnare || now - pendingHat > 30.0))
+        pendingHat = 0.0;
+    else if (pendingHat > 0.0 && now > pendingHat)
+    {
+        hit (hat, pendingHat);
+        pendingHat = 0.0;
+    }
+
+    constexpr float minGapMs[numDrums] { 110.0f, 110.0f, 55.0f };
+    for (int d = 0; d < numDrums; ++d)
+    {
+        if (candidate[d] && now - drumLastHit[(size_t) d] > minGapMs[d] && level > 0.05f)
+        {
+            if (d == hat)
+            {
+                if (pendingHat <= 0.0)
+                    pendingHat = now;
+            }
+            else
+            {
+                hit (d, now);
+            }
+        }
+
+        auto& mean = drumFluxMean[(size_t) d];
+        mean += (bandFlux[(size_t) d] - mean) * (1.0f - std::exp (-dt / 0.4f));
+    }
 
     lowTarget  = bandToUnit (low);
     midTarget  = bandToUnit (mid);
@@ -222,6 +291,13 @@ void AudioAnalyzer::analyseFrame (float dt, bool newAudio)
 
     onsetEnvelope *= std::exp (-dt / 0.15f);
     const auto now = juce::Time::getMillisecondCounterHiRes();
+
+    constexpr float drumDecay[numDrums] { 0.2f, 0.17f, 0.08f };   // seconds; hats are short
+    for (int d = 0; d < numDrums; ++d)
+    {
+        drumEnvelope[(size_t) d] *= std::exp (-dt / drumDecay[d]);
+        drumOut[(size_t) d].store (drumEnvelope[(size_t) d], std::memory_order_relaxed);
+    }
 
     // --- Beat / bar ramps: host transport when playing, otherwise a free-running clock.
     double beats;

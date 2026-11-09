@@ -125,13 +125,17 @@ float Modulators::steps() const
 
 float Modulators::envelope() const
 {
-    // Seconds since the last trigger: a detected hit, or the start of each beat/bar.
-    const auto beatsPerTrigger = Params::envTriggerBeats[indexOf (envTrigger, Params::envTriggerBeats)];
+    // Seconds since the last trigger: a detected hit (any, or a kick, snare or hat), or the
+    // start of each beat/bar.
+    const auto trigger = indexOf (envTrigger, Params::envTriggerBeats);
+    const auto beatsPerTrigger = Params::envTriggerBeats[trigger];
     double seconds;
 
     if (beatsPerTrigger <= 0.0)
     {
-        seconds = (juce::Time::getMillisecondCounterHiRes() - analyzer.getLastOnsetTime()) * 0.001;
+        const auto lastHit = trigger >= Params::envTriggerFirstDrum ? analyzer.getLastDrumTime (trigger - Params::envTriggerFirstDrum)
+                                                                    : analyzer.getLastOnsetTime();
+        seconds = (juce::Time::getMillisecondCounterHiRes() - lastHit) * 0.001;
     }
     else
     {

@@ -272,6 +272,7 @@ this Mac; the default port is 9001). Lumen sends, 60 times a second:
 /lumen/cue/onset  /lumen/cue/brightness  /lumen/cue/beat  /lumen/cue/bar     float 0..1
 /lumen/cues            all eight floats in one message, in that order
 /lumen/trigger/onset   int 1, on each detected hit
+/lumen/trigger/kick    int 1, on each kick (likewise /snare and /hat)
 /lumen/trigger/beat    int, the beat in the bar (1, 2, 3, 4 in 4/4)
 /lumen/trigger/bar     int, the bar number
 ```
@@ -292,6 +293,12 @@ it's open. With several Lumen instances, each one is a separate Syphon source na
 ### Cues
 **Level, Low, Mid, High, Brightness** are smoothed by the Attack/Release settings.
 **Onset** jumps to 1 on each transient and then decays; *Onset Sens* sets the threshold.
+**Kick, Snare, Hat** do the same for each drum separately: the kick from the low thump
+(40-130 Hz), the snare from its crack (1.5-6 kHz), the hat from its sizzle (7-16 kHz),
+each weighed against the other bands so one drum doesn't set off another. When a hat and a
+snare land together, the snare wins. *Onset Sens* sets their thresholds too. They have their
+own meters on the right of the footer and work anywhere a source does: routes, effect
+layers' *React to*, and the Envelope's trigger.
 **Beat Ramp / Bar Ramp** are 0→1 sawtooth ramps locked to the host tempo. When the host
 is stopped, or in the standalone app, they run at *Free BPM*. The input settings (gain,
 attack/release, onset sensitivity, Free BPM, sidechain) are under **Audio Input** on the
@@ -306,7 +313,7 @@ each effect layer's amount. The **Modulators** tab adds sources that move things
 |---|---|
 | **LFO 1-3** | A repeating wave: Sine, Triangle, Saw Up, Saw Down, Square, Random (a new value each cycle) or Smooth Random (glides between random values). **Sync** locks it to the tempo (8 bars down to 1/16 notes); **Free** runs at 0.02-10 Hz. **Phase** offsets it, so two LFOs can move against each other. |
 | **Steps** | A step sequencer: draw up to 16 values by clicking or dragging across the bars, choose the length and note value, and add **Glide** to slide between steps. |
-| **Envelope** | Jumps up and fades away on each detected hit (onset), every beat, 2 beats, bar or 2 bars, with its own **Attack** and **Decay** times. |
+| **Envelope** | Jumps up and fades away on each detected hit (onset), each kick, snare or hat, every beat, 2 beats, bar or 2 bars, with its own **Attack** and **Decay** times. |
 | **Macro 1-2** | Plain knobs. Send one to several settings, then MIDI-learn it, and a single knob on your controller sweeps them all together. |
 
 Each modulator shows its live output. Use **Send to...** on its card to route it to a

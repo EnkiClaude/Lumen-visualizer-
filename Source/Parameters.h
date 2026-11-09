@@ -94,16 +94,20 @@ namespace Params
 
     //==============================================================================
     // Modulation sources, all 0..1: the analyser's audio cues, then the modulators (LFOs, a step
-    // sequencer, an envelope and two macro knobs; see Modulators.h). Only ever append, so
-    // saved routes keep their sources.
+    // sequencer, an envelope and two macro knobs; see Modulators.h), then the analyser's drum
+    // hits. Only ever append, so saved routes keep their sources.
     enum Source { srcNone, srcLevel, srcLow, srcMid, srcHigh, srcOnset, srcBrightness, srcBeat, srcBar,
                   numAudioSources,
                   srcLfo1 = numAudioSources, srcLfo2, srcLfo3, srcSteps, srcEnvelope, srcMacro1, srcMacro2,
+                  srcKick, srcSnare, srcHat,
                   numSources };
+
+    inline bool isDrumSource (int source) { return source >= srcKick && source <= srcHat; }
 
     inline const juce::StringArray sourceNames { "None", "Level", "Low", "Mid", "High",
                                                  "Onset", "Brightness", "Beat Ramp", "Bar Ramp",
-                                                 "LFO 1", "LFO 2", "LFO 3", "Steps", "Envelope", "Macro 1", "Macro 2" };
+                                                 "LFO 1", "LFO 2", "LFO 3", "Steps", "Envelope", "Macro 1", "Macro 2",
+                                                 "Kick", "Snare", "Hat" };
 
     //==============================================================================
     // Modulators
@@ -132,8 +136,10 @@ namespace Params
 
     // Each modulator's Depth scales everything it drives: 1 = full, 0 = off. On a route set to
     // swing both ways, it shrinks the swing toward the middle.
-    inline const juce::StringArray envTriggerNames { "Each hit (onset)", "Every beat", "Every 2 beats", "Every bar", "Every 2 bars" };
-    inline constexpr double envTriggerBeats[] { 0.0, 1.0, 2.0, 4.0, 8.0 };   // 0: on each detected hit
+    inline const juce::StringArray envTriggerNames { "Each hit (onset)", "Every beat", "Every 2 beats", "Every bar", "Every 2 bars",
+                                                     "Each kick", "Each snare", "Each hat" };
+    inline constexpr double envTriggerBeats[] { 0.0, 1.0, 2.0, 4.0, 8.0, 0.0, 0.0, 0.0 };   // 0: on a detected hit
+    inline constexpr int envTriggerFirstDrum = 5;   // Each kick, snare, hat
 
     inline const juce::String macro1 { "macro1" }, macro2 { "macro2" };
 

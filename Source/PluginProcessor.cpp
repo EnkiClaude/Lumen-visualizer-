@@ -140,10 +140,11 @@ void LumenProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiB
 
 float LumenProcessor::getSourceValue (int source, bool bothWays) const
 {
-    if (source >= Params::numAudioSources)
+    if (source >= Params::numAudioSources && ! Params::isDrumSource (source))
         return modulators.getValue (source, bothWays);
 
-    const auto value = analyzer.getSource (source);
+    const auto value = Params::isDrumSource (source) ? analyzer.getDrum (source - Params::srcKick)
+                                                     : analyzer.getSource (source);
     return bothWays ? value * 2.0f - 1.0f : value;
 }
 

@@ -4,7 +4,8 @@
 #include <juce_dsp/juce_dsp.h>
 #include "Parameters.h"
 
-// Turns incoming audio into smoothed 0..1 cues (level, bands, onsets, brightness, beat ramps).
+// Turns incoming audio into smoothed 0..1 cues (level, bands, onsets, brightness, beat ramps),
+// plus separate kick, snare and hat hits.
 //
 // The audio thread only copies samples into a lock-free FIFO; FFT and smoothing run on
 // this class's own background thread, so analysis never costs audio-thread time.
@@ -53,6 +54,17 @@ public:
     // When the last onset (hit) was detected, on the Time::getMillisecondCounterHiRes() clock.
     double getLastOnsetTime() const noexcept { return lastOnsetOut.load(); }
 
+    // Drums, found separately: each jumps to 1 on a hit and decays (kick, snare, hat).
+    enum Drum { kick, snare, hat, numDrums };
+    float getDrum (int drum) const noexcept
+    {
+        return juce::isPositiveAndBelow (drum, (int) numDrums) ? drumOut[(size_t) drum].load (std::memory_order_relaxed) : 0.0f;
+    }
+    double getLastDrumTime (int drum) const noexcept
+    {
+        return juce::isPositiveAndBelow (drum, (int) numDrums) ? drumTimeOut[(size_t) drum].load() : -1.0e9;
+    }
+
 private:
     void run() override;
     void analyseFrame (float dtSeconds, bool newAudio);
@@ -92,6 +104,13 @@ private:
     std::array<std::atomic<float>, waveformSize> waveform {};
     std::atomic<double> beatsOut { 0.0 }, beatsStampOut { 0.0 }, bpmOut { 120.0 }, lastOnsetOut { -1.0e9 };
     std::atomic<int> beatsPerBarOut { 4 };
+
+    // Drum detection: per band, the flux's running average, the last hit and its envelope.
+    std::array<float, numDrums> drumFluxMean {}, drumEnvelope {};
+    std::array<double, numDrums> drumLastHit { -1.0e9, -1.0e9, -1.0e9 };
+    double pendingHat = 0.0;   // a hat waiting one step, in case it's really a snare
+    std::array<std::atomic<float>, numDrums> drumOut {};
+    std::array<std::atomic<double>, numDrums> drumTimeOut {};
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (AudioAnalyzer)
 };

@@ -31,6 +31,7 @@ public:
 
     static constexpr int defaultPort = 9001;
     static inline const char* const cueNames[] { "level", "low", "mid", "high", "onset", "brightness", "beat", "bar" };
+    static inline const char* const drumNames[] { "kick", "snare", "hat" };
 
 private:
     void run() override;
@@ -48,6 +49,7 @@ private:
     // Sender-thread state for the triggers
     float lastOnset = 0.0f;
     juce::int64 lastBeat = -1, lastBar = -1;
+    std::array<double, 3> lastDrumHits { -1.0e9, -1.0e9, -1.0e9 };
 
     JUCE_DECLARE_NON_COPYABLE (CueSender)
 };

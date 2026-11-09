@@ -1351,17 +1351,24 @@ function applyModulation(values) {
   }
 }
 
+// Eleven meters share the footer, so their labels are short; the full name is the tooltip.
+const meterLabels = { Level: "Lvl", Onset: "Hit", Brightness: "Brt", Snare: "Snr" };
+
 function buildMeters() {
   const footer = $("#meters");
-  const levels = info.sources.slice(1, info.numAudioSources).map((name) => {
-    const meter = el("div", "meter");
+  // The audio cues, then the drums (whose levels sit further along the meters event).
+  const shown = [...info.sources.slice(1, info.numAudioSources).map((name, i) => [name, i]),
+                 ...info.sources.slice(info.firstDrumSource).map((name, i) => [name, info.firstDrumSource - 1 + i])];
+  const levels = [];
+  shown.forEach(([name, index], n) => {
+    const meter = el("div", "meter" + (n === info.numAudioSources - 1 ? " first-drum" : ""));
     const bar = el("div", "bar");
     const level = el("div", "level");
     bar.append(level);
-    meter.append(bar, el("div", "label", name.replace(" Ramp", "").replace("Brightness", "Bright")));
+    meter.append(bar, el("div", "label", meterLabels[name] ?? name.replace(" Ramp", "")));
     meter.title = name;
     footer.append(meter);
-    return level;
+    levels[index] = level;
   });
 
   backend.addEventListener("meters", (values) => {

@@ -292,6 +292,7 @@ juce::var LumenEditor::describeForPage() const
     result->setProperty ("params", params);
     result->setProperty ("sources", sources);
     result->setProperty ("numAudioSources", (int) Params::numAudioSources);
+    result->setProperty ("firstDrumSource", (int) Params::srcKick);
 
     juce::Array<juce::var> modulatedIds;   // the order of the "modulation" event's values
     for (auto& id : Params::visualIds)
