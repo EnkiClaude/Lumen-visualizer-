@@ -430,6 +430,7 @@ juce::var LumenEditor::statusState() const
     auto* render = new juce::DynamicObject();
     render->setProperty ("scale",  processor.renderScaleIndex.load());
     render->setProperty ("frameRate", processor.frameRateIndex.load());
+    render->setProperty ("auto", processor.renderAutoPercent.load());
     render->setProperty ("width",  processor.renderWidth.load());
     render->setProperty ("height", processor.renderHeight.load());
     render->setProperty ("fps",    juce::roundToInt (processor.renderFps.load()));

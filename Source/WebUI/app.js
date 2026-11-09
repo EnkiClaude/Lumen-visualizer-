@@ -983,7 +983,7 @@ function applyRenderStatus(render, popOut) {
   if (document.activeElement !== select) select.value = String(render.scale);
   if (document.activeElement !== $("#frame-rate")) $("#frame-rate").value = String(render.frameRate);
   $("#render-status").textContent = render.width > 0
-    ? `${render.width} \u00d7 ${render.height}, ${render.fps} fps${popOut ? " (stage window)" : ""}`
+    ? `${render.auto > 0 ? `Auto ${render.auto}%: ` : ""}${render.width} \u00d7 ${render.height}, ${render.fps} fps${popOut ? " (stage window)" : ""}`
     : "Visuals not on screen";
   $("#stage-button").innerHTML = `${icons.popout}<span>${popOut ? "Close Stage Window" : "Open Stage Window"}</span>`;
 }

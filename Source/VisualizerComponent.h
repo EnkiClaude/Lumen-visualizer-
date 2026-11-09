@@ -51,7 +51,9 @@ private:
     void timerCallback() override;
 
     void updateTransitions (float dt);
+    struct Target { juce::uint32 framebuffer = 0, texture = 0; };
     void ensureTargets (int width, int height);
+    void resizeTarget (Target&, int width, int height, int oldWidth, int oldHeight, float clearAlpha);
     void ensureMediaTargets (int width, int height);
     void releaseMediaTargets();
     void releaseTargets();
@@ -90,7 +92,6 @@ private:
     juce::uint32 vao = 0, vbo = 0;
 
     // Ping-pong offscreen buffers for the feedback trails
-    struct Target { juce::uint32 framebuffer = 0, texture = 0; };
     std::array<Target, 2> targets;
     int targetWidth = 0, targetHeight = 0, currentTarget = 0;
 
@@ -129,6 +130,15 @@ private:
     float punchLevel = 0.0f, flashLevel = 0.0f, blackoutLevel = 0.0f, strobeDark = 0.0f;
     juce::uint32 lastFinalTexture = 0;   // the last finished picture, held by Freeze
     juce::Point<int> lastFinalSize;
+    // Auto resolution (see beginGpuTiming)
+    void beginGpuTiming();
+    void endGpuTiming (double targetFps, double now);
+    std::array<juce::uint32, 3> gpuQueries {};
+    std::array<bool, 3> gpuQueryPending {};
+    int gpuQueryIndex = 0;
+    bool gpuQueryActive = false, gpuTimingWorks = true;
+    float gpuMs = 0.0f, autoScale = 0.75f;
+    double lastAutoAdjust = 0.0;
     double nextFrameDue = 0.0;           // under a frame rate limit
     bool lastFrameKept = false;          // the last frame is in outputTarget (see showLastFrame)
     juce::Point<int> lastViewSize;

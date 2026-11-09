@@ -1647,6 +1647,11 @@ void VisualizerComponent::openGLContextClosing()
 {
     releaseTargets();
 
+    if (gpuQueries[0] != 0)
+        glDeleteQueries ((GLsizei) gpuQueries.size(), gpuQueries.data());
+    gpuQueries = {};
+    gpuQueryPending = {};
+
     if (vbo != 0) glDeleteBuffers (1, &vbo);
     if (vao != 0) glDeleteVertexArrays (1, &vao);
     vbo = vao = 0;
@@ -1930,34 +1935,53 @@ void VisualizerComponent::updateMediaTexture()
     });
 }
 
+// A 16-bit float buffer (so long trails fade smoothly instead of leaving 8-bit "ghosts").
+// When it replaces one of another size, the old picture is scaled into it, so trails carry
+// on through a change of resolution instead of starting again from black.
+void VisualizerComponent::resizeTarget (Target& target, int width, int height, int oldWidth, int oldHeight, float clearAlpha)
+{
+    Target fresh;
+    glGenTextures (1, &fresh.texture);
+    glBindTexture (GL_TEXTURE_2D, fresh.texture);
+    glTexImage2D (GL_TEXTURE_2D, 0, GL_RGBA16F, width, height, 0, GL_RGBA, GL_FLOAT, nullptr);
+    glTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    glTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+
+    glGenFramebuffers (1, &fresh.framebuffer);
+    glBindFramebuffer (GL_FRAMEBUFFER, fresh.framebuffer);
+    glFramebufferTexture2D (GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, fresh.texture, 0);
+
+    if (target.framebuffer != 0 && oldWidth > 0 && oldHeight > 0)
+    {
+        glBindFramebuffer (GL_READ_FRAMEBUFFER, target.framebuffer);
+        glBindFramebuffer (GL_DRAW_FRAMEBUFFER, fresh.framebuffer);
+        glBlitFramebuffer (0, 0, oldWidth, oldHeight, 0, 0, width, height, GL_COLOR_BUFFER_BIT, GL_LINEAR);
+        glDeleteFramebuffers (1, &target.framebuffer);
+        glDeleteTextures (1, &target.texture);
+    }
+    else
+    {
+        glClearColor (0.0f, 0.0f, 0.0f, clearAlpha);
+        glClear (GL_COLOR_BUFFER_BIT);
+    }
+
+    target = fresh;
+    glBindTexture (GL_TEXTURE_2D, 0);
+}
+
 void VisualizerComponent::ensureTargets (int width, int height)
 {
     if (width == targetWidth && height == targetHeight && targets[0].framebuffer != 0)
         return;
 
-    releaseTargets();
+    for (auto& target : targets)
+        resizeTarget (target, width, height, targetWidth, targetHeight, 1.0f);
+
+    lastFinalTexture = 0;   // Freeze can't hold a picture that's gone
     targetWidth = width;
     targetHeight = height;
-
-    for (auto& target : targets)
-    {
-        // 16-bit float so long trails fade smoothly instead of leaving 8-bit "ghosts".
-        glGenTextures (1, &target.texture);
-        glBindTexture (GL_TEXTURE_2D, target.texture);
-        glTexImage2D (GL_TEXTURE_2D, 0, GL_RGBA16F, width, height, 0, GL_RGBA, GL_FLOAT, nullptr);
-        glTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-        glTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-        glTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-        glTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-
-        glGenFramebuffers (1, &target.framebuffer);
-        glBindFramebuffer (GL_FRAMEBUFFER, target.framebuffer);
-        glFramebufferTexture2D (GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, target.texture, 0);
-        glClearColor (0.0f, 0.0f, 0.0f, 1.0f);
-        glClear (GL_COLOR_BUFFER_BIT);
-    }
-
-    glBindTexture (GL_TEXTURE_2D, 0);
 }
 
 void VisualizerComponent::releaseTargets()
@@ -1979,28 +2003,12 @@ void VisualizerComponent::ensureMediaTargets (int width, int height)
     if (width == mediaTargetWidth && height == mediaTargetHeight && compositeTarget.framebuffer != 0)
         return;
 
-    releaseMediaTargets();
+    for (auto* target : { &mediaTargets[0], &mediaTargets[1], &compositeTarget })
+        resizeTarget (*target, width, height, mediaTargetWidth, mediaTargetHeight, 0.0f);   // transparent: no media yet
+
+    lastFinalTexture = 0;
     mediaTargetWidth = width;
     mediaTargetHeight = height;
-
-    for (auto* target : { &mediaTargets[0], &mediaTargets[1], &compositeTarget })
-    {
-        glGenTextures (1, &target->texture);
-        glBindTexture (GL_TEXTURE_2D, target->texture);
-        glTexImage2D (GL_TEXTURE_2D, 0, GL_RGBA16F, width, height, 0, GL_RGBA, GL_FLOAT, nullptr);
-        glTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-        glTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-        glTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-        glTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-
-        glGenFramebuffers (1, &target->framebuffer);
-        glBindFramebuffer (GL_FRAMEBUFFER, target->framebuffer);
-        glFramebufferTexture2D (GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, target->texture, 0);
-        glClearColor (0.0f, 0.0f, 0.0f, 0.0f);   // transparent: no media yet
-        glClear (GL_COLOR_BUFFER_BIT);
-    }
-
-    glBindTexture (GL_TEXTURE_2D, 0);
 }
 
 void VisualizerComponent::releaseMediaTargets()
@@ -2121,6 +2129,11 @@ void VisualizerComponent::renderOpenGL()
     const auto dt  = (float) juce::jlimit (0.0, 0.1, (now - lastFrameTime) * 0.001);
     lastFrameTime = now;
 
+    // Auto resolution: time this frame's drawing on the graphics chip.
+    const auto autoScaleOn = processor.isAutoRenderScale();
+    if (autoScaleOn)
+        beginGpuTiming();
+
     using namespace Params;
     const auto v = processor.getModulatedVisuals();
     auto& analyzer = processor.analyzer;
@@ -2180,7 +2193,8 @@ void VisualizerComponent::renderOpenGL()
     // screen's point size instead of every Retina pixel (a quarter of the work), leaving
     // the graphics chip to the stage.
     const auto monitorOnly  = ! stageView && ! ownsOutput && processor.outputOwnerIsPreferred.load();
-    const auto renderScale  = processor.getRenderScale() / (monitorOnly ? juce::jmax (1.0, scale) : 1.0);
+    const auto baseScale    = autoScaleOn ? (double) autoScale : (double) processor.getRenderScale();
+    const auto renderScale  = baseScale / (monitorOnly ? juce::jmax (1.0, scale) : 1.0);
     const auto scaledWidth  = juce::jlimit (16, 8192, juce::roundToInt (viewWidth  * renderScale));
     const auto scaledHeight = juce::jlimit (16, 8192, juce::roundToInt (viewHeight * renderScale));
 
@@ -2201,6 +2215,7 @@ void VisualizerComponent::renderOpenGL()
             processor.renderFps.store ((float) (framesCounted * 1000.0 / (now - fpsWindowStart)));
             processor.renderWidth.store (width);
             processor.renderHeight.store (height);
+            processor.renderAutoPercent.store (autoScaleOn ? juce::roundToInt (autoScale * 100.0f) : 0);
             framesCounted = 0;
             fpsWindowStart = now;
         }
@@ -2472,6 +2487,9 @@ void VisualizerComponent::renderOpenGL()
     if (! frozen)
         currentTarget = 1 - currentTarget;
     lastFrameKept = offscreen;
+
+    if (autoScaleOn)
+        endGpuTiming (frameRateLimit > 0.0 ? frameRateLimit : 60.0, now);
     lastViewSize = { viewWidth, viewHeight };
 }
 
@@ -2822,4 +2840,77 @@ void VisualizerComponent::releaseOutputTarget()
     if (outputTarget.texture != 0)     glDeleteTextures (1, &outputTarget.texture);
     outputTarget = {};
     outputWidth = outputHeight = 0;
+}
+
+//==============================================================================
+// Auto resolution. Each view times its frames on the graphics chip with timer queries (read
+// back a couple of frames later, so nothing waits) and steps its resolution: down when a frame
+// takes more than about 70% of its time at the frame rate limit, which leaves room for the
+// other view, the sidebar and Live; back up, toward the window's full size, when it takes
+// under 40%. Drawing time grows with the number of pixels, which is the square of the scale.
+void VisualizerComponent::beginGpuTiming()
+{
+    if (! gpuTimingWorks)
+        return;
+
+    if (gpuQueries[0] == 0)
+    {
+        glGenQueries ((GLsizei) gpuQueries.size(), gpuQueries.data());
+        if (gpuQueries[0] == 0)
+        {
+            gpuTimingWorks = false;   // no timer queries here: Auto stays where it is
+            return;
+        }
+    }
+
+    glBeginQuery (GL_TIME_ELAPSED, gpuQueries[(size_t) gpuQueryIndex]);
+    gpuQueryActive = true;
+}
+
+void VisualizerComponent::endGpuTiming (double targetFps, double now)
+{
+    if (! gpuQueryActive)
+        return;
+
+    glEndQuery (GL_TIME_ELAPSED);
+    gpuQueryActive = false;
+    gpuQueryPending[(size_t) gpuQueryIndex] = true;
+    gpuQueryIndex = (gpuQueryIndex + 1) % (int) gpuQueries.size();
+
+    // The oldest query has had a couple of frames to finish.
+    const auto query = gpuQueries[(size_t) gpuQueryIndex];
+    if (gpuQueryPending[(size_t) gpuQueryIndex])
+    {
+        GLint available = 0;
+        glGetQueryObjectiv (query, GL_QUERY_RESULT_AVAILABLE, &available);
+        if (available != 0)
+        {
+            GLuint64 nanoseconds = 0;
+            glGetQueryObjectui64v (query, GL_QUERY_RESULT, &nanoseconds);
+            const auto ms = (float) ((double) nanoseconds * 1.0e-6);
+            gpuMs = gpuMs <= 0.0f ? ms : gpuMs + (ms - gpuMs) * 0.15f;
+            gpuQueryPending[(size_t) gpuQueryIndex] = false;
+        }
+    }
+
+    if (gpuMs <= 0.0f || now - lastAutoAdjust < 700.0)
+        return;
+
+    lastAutoAdjust = now;
+    const auto budget = (float) (1000.0 / targetFps);
+    const auto load = gpuMs / budget;
+    auto next = autoScale;
+
+    if (load > 0.7f)
+        next = autoScale * juce::jlimit (0.75f, 0.95f, std::sqrt (0.6f / load));
+    else if (load < 0.4f)
+        next = autoScale * juce::jlimit (1.0f, 1.12f, std::sqrt (0.55f / load));
+
+    next = juce::jlimit (0.35f, 1.0f, std::round (next * 20.0f) / 20.0f);   // in 5% steps
+    if (std::abs (next - autoScale) > 0.001f)
+    {
+        autoScale = next;
+        gpuMs = 0.0f;   // measure afresh at the new size
+        gpuQueryPending = {};
+    }
 }

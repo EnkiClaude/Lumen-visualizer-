@@ -105,11 +105,15 @@ public:
     std::atomic<bool> outputOwnerIsPreferred { false };
 
     // Render resolution, relative to the window's pixels: lower is faster, higher is sharper.
-    static inline const juce::StringArray renderScaleNames { "25%", "50%", "75%", "100%", "150%", "200%" };
-    static constexpr float renderScales[] { 0.25f, 0.5f, 0.75f, 1.0f, 1.5f, 2.0f };
-    static constexpr int defaultRenderScale = 3;
+    // "Auto" lets each view find the resolution it can draw in time (see VisualizerComponent).
+    static inline const juce::StringArray renderScaleNames { "25%", "50%", "75%", "100%", "150%", "200%", "Auto" };
+    static constexpr float renderScales[] { 0.25f, 0.5f, 0.75f, 1.0f, 1.5f, 2.0f, 1.0f };
+    static constexpr int autoRenderScale = 6;
+    static constexpr int defaultRenderScale = autoRenderScale;
     std::atomic<int> renderScaleIndex { defaultRenderScale };
     float getRenderScale() const noexcept { return renderScales[juce::jlimit (0, renderScaleNames.size() - 1, renderScaleIndex.load())]; }
+    bool isAutoRenderScale() const noexcept { return renderScaleIndex.load() == autoRenderScale; }
+    std::atomic<int> renderAutoPercent { 0 };   // what Auto chose, for the readout (0 when not on Auto)
 
     // Frame rate limit: the visuals are drawn at most this often (0: every refresh of the
     // display). Lower takes less of the graphics chip; recordings and Syphon follow it.

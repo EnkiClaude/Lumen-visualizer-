@@ -415,6 +415,13 @@ screen on a big display); raise it above 100% for smoother edges on a fast Mac. 
 below it shows the size being drawn and the frame rate. A recording at 720p, 1080p or 4K
 always renders at exactly that size; Syphon sends the size being drawn.
 
+**Auto** (the default for new projects) picks the resolution for you. Each view times how
+long its frames take on the graphics chip and steps the resolution down, to as low as 35%,
+when a frame uses more than about 70% of its time at the frame rate limit, leaving room for
+the stage window, the sidebar and Live. When there's plenty of time spare it steps back up,
+to the window's full size at most. The readout shows what Auto chose. Trails carry on through
+each change instead of starting again. Pick a fixed percentage if you'd rather it stayed put.
+
 **Frame rate limit** (Output tab → Display) caps how often the visuals are drawn: *60 fps*
 (the default), *30 fps*, or *Every refresh* of the display. Between frames, Lumen shows the
 last picture again, which costs next to nothing. On a 60 Hz screen 60 fps changes nothing; on
