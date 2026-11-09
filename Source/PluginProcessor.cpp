@@ -38,7 +38,7 @@ LumenProcessor::LumenProcessor()
 
     setOscPort (defaultOscPort);
     osc.onCommand = [this] (const juce::String& command, const juce::OSCMessage& message) { handleOscCommand (command, message); };
-    startTimerHz (20);
+    startTimerHz (30);   // smooth enough for crossfader glides
 }
 
 LumenProcessor::~LumenProcessor()
@@ -413,6 +413,10 @@ void LumenProcessor::handleOscCommand (const juce::String& command, const juce::
     else if (command == "preset/load" && hasString) presets.load (message[0].getString());
     else if (command == "preset/load")              presets.loadIndex (number - 1);
     else if (command == "mutate")                   mutateLook();
+    else if (command == "crossfade/a")              crossfader.go (0);
+    else if (command == "crossfade/b")              crossfader.go (1);
+    else if (command == "crossfade/grab/a")         crossfader.grabDeck (0);
+    else if (command == "crossfade/grab/b")         crossfader.grabDeck (1);
     else if (command == "preset/next")              presets.step (1);
     else if (command == "preset/prev")              presets.step (-1);
     else if (command == "overlay/text" && hasString)
@@ -539,6 +543,8 @@ void LumenProcessor::setOverlayText (Overlays::TextStyle style)
 
 void LumenProcessor::timerCallback()
 {
+    crossfader.update();
+
     if (const auto& style = overlays.getTextStyle();
         style.align != (int) state.getRawParameterValue (Params::textPosition)->load() % 3 - 1)
         setOverlayText (style);
@@ -619,6 +625,8 @@ void LumenProcessor::getStateInformation (juce::MemoryBlock& destData)
 
     tree.removeChild (tree.getChildWithName (MidiLearn::treeType), nullptr);
     tree.appendChild (midiLearn.toValueTree(), nullptr);
+    tree.removeChild (tree.getChildWithName (Crossfader::treeType), nullptr);
+    tree.appendChild (crossfader.toValueTree(), nullptr);
     tree.setProperty ("mediaPath", media.hasMedia() ? media.getFile().getFullPathName() : juce::String(), nullptr);
     tree.setProperty ("preset", presets.getCurrentName(), nullptr);
     tree.setProperty ("syphon", syphonEnabled.load(), nullptr);
@@ -662,7 +670,10 @@ void LumenProcessor::setStateInformation (const void* data, int sizeInBytes)
 
     auto tree = juce::ValueTree::fromXml (*xml);
     midiLearn.fromValueTree (tree.getChildWithName (MidiLearn::treeType));
+    const auto decks = tree.getChildWithName (Crossfader::treeType).createCopy();
+    tree.removeChild (tree.getChildWithName (Crossfader::treeType), nullptr);   // not parameters
     state.replaceState (tree);
+    crossfader.fromValueTree (decks);   // after the settings, so the project's own values stand
 
     // Saved before routes had their own "both ways": take it from the LFOs, as it was then.
     auto saved = [&tree] (const juce::String& id) { return tree.getChildWithProperty ("id", id); };

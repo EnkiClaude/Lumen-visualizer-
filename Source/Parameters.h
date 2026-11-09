@@ -221,13 +221,15 @@ namespace Params
     inline const juce::String perfStrobe { "perfStrobe" }, perfInvert { "perfInvert" }, perfPunch { "perfPunch" },
                               perfFreeze { "perfFreeze" }, perfFlash { "perfFlash" };
     inline const juce::String strobeRate { "strobeRate" }, blackout { "blackout" }, blackoutFade { "blackoutFade" },
-                              crossfade { "crossfade" };
+                              crossfade { "crossfade" }, crossfadeTime { "crossfadeTime" };
+    inline const juce::StringArray crossfadeTimeNames { "Instant", "1 beat", "1 bar", "2 bars", "4 bars", "8 bars" };
+    inline constexpr double crossfadeTimeBeats[] { 0.0, 1.0, -1.0, -2.0, -4.0, -8.0 };   // negative: bars
     inline const juce::StringArray strobeRateNames { "1/4", "1/8", "1/16", "1/32" };
     inline constexpr double strobeRatePerBeat[] { 1.0, 2.0, 4.0, 8.0 };
 
     inline bool isPerformParameter (const juce::String& id)
     {
-        return id.startsWith ("perf") || id == strobeRate || id == blackout || id == blackoutFade || id == crossfade;
+        return id.startsWith ("perf") || id == strobeRate || id == blackout || id == blackoutFade || id.startsWith ("crossfade");
     }
 
     //==============================================================================
@@ -480,6 +482,7 @@ namespace Params
                                                                             .withStringFromValueFunction ([] (float v, int) { return juce::String (v, 1) + " s"; })));
         perform->addChild (std::make_unique<juce::AudioParameterFloat> (juce::ParameterID { crossfade, 1 }, "Crossfade",
                                                                         juce::NormalisableRange<float> (0.0f, 1.0f), 0.0f, twoDecimals()));
+        perform->addChild (std::make_unique<juce::AudioParameterChoice> (juce::ParameterID { crossfadeTime, 1 }, "Crossfade Time", crossfadeTimeNames, 2));
         layout.add (std::move (perform));
 
         return layout;

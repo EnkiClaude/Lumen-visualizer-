@@ -335,6 +335,8 @@ The **Perform** tab is for playing the visuals live.
 - **Pads**, on while held: **Strobe** cuts to black in time with the beat (at the **Strobe rate**: 1/4 to 1/32 notes), **Invert** flips the colours, **Punch** pushes in quickly and eases back out when released, **Freeze** holds the picture (the other pads and Blackout still work over it), and **Flash** goes white and fades back. They act on the finished picture, so scene, media and trails all react. Shift-click a pad to latch it on. MIDI-learn them to a pad controller.
 - **Mutate** makes a nearby variation of the current look: it nudges the shape and colour settings a little and now and then picks a new palette, keeping the scene. Press **M** on the visuals, or send `/lumen/mutate` over OSC.
 
+- **Crossfader**: put a preset on deck **A** and another on deck **B** (or **Grab** the look on screen into either), then move the fader to morph between them. Sliders blend smoothly; the scene, palette and other choices switch at the halfway point, where their own transitions take over. Settings both decks share are left alone, and nothing changes while the fader is still, so you can tweak freely between moves. **Go A** / **Go B** glide the fader there over the **Glide** time (instant, a beat, or 1 to 8 bars at the current tempo); moving the fader yourself stops a glide. MIDI-learn the fader to a knob or slider. The decks are saved with the project.
+
 Pads, Blackout and the crossfader belong to the performance, so presets, Randomise and Mutate leave them as they are.
 
 ### MIDI
@@ -371,6 +373,9 @@ clips and presets:
 /lumen/record/start
 /lumen/record/stop
 /lumen/record/toggle
+/lumen/mutate
+/lumen/crossfade/a    glide the crossfader to deck A (or b), over the Glide time
+/lumen/crossfade/grab/a   put the current look on deck A (or b)
 ```
 
 If you run more than one instance, give each one its own port.

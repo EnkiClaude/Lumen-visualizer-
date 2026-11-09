@@ -161,6 +161,22 @@
       </div>
       <p class="note">Hold a pad to apply it; let go to stop. Shift-click to latch one on. MIDI-learn them to a pad controller: they follow your fingers.</p>
 
+      <h2><i class="dot-accent amber"></i>Crossfader</h2>
+      <div class="card">
+        <div class="xdecks">
+          <div class="xdeck" data-deck="0"><span class="xdeck-letter">A</span><select class="xdeck-select"></select><button class="push small xdeck-grab" title="Put the look on screen now into deck A">Grab</button></div>
+          <div class="xdeck" data-deck="1"><span class="xdeck-letter">B</span><select class="xdeck-select"></select><button class="push small xdeck-grab" title="Put the look on screen now into deck B">Grab</button></div>
+        </div>
+        <div class="xfader" id="xfader"></div>
+        <div class="row glide-row">
+          <span class="row-label">Glide</span>
+          <select id="crossfade-time"></select>
+          <button class="push small" id="go-a">Go A</button>
+          <button class="push small" id="go-b">Go B</button>
+        </div>
+      </div>
+      <p class="note">Put a preset on each deck, or <b>Grab</b> the look on screen, then move the fader to morph between them: sliders blend smoothly, while the scene, palette and other choices switch halfway. <b>Go A</b> and <b>Go B</b> glide there over the Glide time, in time with the music. MIDI-learn the fader to a knob or slider.</p>
+
       <h2><i class="dot-accent green"></i>Mutate</h2>
       <div class="card">
         <button class="push wide" id="mutate-button"></button>

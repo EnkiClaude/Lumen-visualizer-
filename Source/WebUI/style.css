@@ -1063,3 +1063,33 @@ h2.collapsed .chevron { transform: rotate(0deg); }
   box-shadow: inset 0 1px 0 rgba(255, 120, 110, 0.18), 0 0 0 1px rgba(255, 90, 82, 0.55), 0 0 20px rgba(255, 90, 82, 0.35);
 }
 .blackout.on .blackout-light { background: var(--red); box-shadow: 0 0 10px rgba(255, 90, 82, 0.9); }
+
+/* ---------- Perform: crossfader ---------- */
+
+.xdecks { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; padding: 10px 0 4px; }
+.xdeck { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.xdeck select { flex: 1; min-width: 0; }
+.xdeck-letter {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--groove);
+  box-shadow: var(--groove-shadow);
+  color: var(--tertiary);
+  font-size: 11px;
+  font-weight: 700;
+  transition: color 0.15s, box-shadow 0.15s;
+}
+.xdeck.loaded .xdeck-letter { color: var(--amber); box-shadow: var(--groove-shadow), 0 0 0 1px rgba(255, 179, 64, 0.45); }
+.xdeck .xdeck-grab { flex: none; padding: 0 9px; }
+
+.xfader .slider-row { grid-template-columns: 16px 1fr 16px; min-height: 40px; }
+.xfader .slider-row .value { display: none; }
+.xfader .slider-row .name, .xfade-end { justify-content: center; text-align: center; color: var(--secondary); font-weight: 700; font-size: 12px; }
+
+.glide-row { gap: 6px; }
+.glide-row .row-label { flex: 1; }
+.glide-row select { width: 96px; }

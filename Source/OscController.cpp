@@ -29,9 +29,11 @@ void OscController::oscMessageReceived (const juce::OSCMessage& message)
 {
     auto address = message.getAddressPattern().toString();
 
-    for (auto* group : { "media/", "clip/", "preset/", "record/", "overlay/" })
+    // Commands: these groups, and "mutate". "/raw" always means a setting (e.g. crossfade/raw).
+    for (auto* group : { "media/", "clip/", "preset/", "record/", "overlay/", "crossfade/", "mutate" })
     {
-        if (address.startsWith (addressPrefix + group))
+        const auto command = addressPrefix + group;
+        if (! address.endsWith ("/raw") && (address == command || (command.endsWith ("/") && address.startsWith (command))))
         {
             if (onCommand != nullptr)
                 onCommand (address.fromFirstOccurrenceOf (addressPrefix, false, false), message);

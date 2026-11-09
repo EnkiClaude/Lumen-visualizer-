@@ -39,12 +39,12 @@ public:
 
     static bool isLookParameter (const juce::String& paramID);
 
-private:
     using Values = std::map<juce::String, float>;   // parameter ID -> real (not 0..1) value
+    Values capture() const;                                             // the current look
+    std::optional<Values> valuesFor (const juce::String& name) const;   // a preset's look
 
-    Values capture() const;
+private:
     void apply (const Values&);
-    std::optional<Values> valuesFor (const juce::String& name) const;
     juce::File fileFor (const juce::String& name) const;
 
     juce::AudioProcessorValueTreeState& state;

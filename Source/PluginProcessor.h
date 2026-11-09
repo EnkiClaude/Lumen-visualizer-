@@ -2,6 +2,7 @@
 
 #include <juce_audio_processors/juce_audio_processors.h>
 #include "AudioAnalyzer.h"
+#include "Crossfader.h"
 #include "CueSender.h"
 #include "MediaCache.h"
 #include "MediaSource.h"
@@ -68,6 +69,7 @@ public:
     MediaSource media;
     MediaCache cache;
     PresetManager presets { state };
+    Crossfader crossfader { state, presets, analyzer };   // Perform tab: morph between two looks
     CueSender cues { analyzer };
     VideoRecorder recorder;
     Overlays overlays;

@@ -53,6 +53,7 @@ target_sources(Lumen PRIVATE
     Source/ModelLoader.cpp
     Source/MediaCache.cpp
     Source/PresetManager.cpp
+    Source/Crossfader.cpp
     Source/CueSender.cpp
     Source/VideoRecorder.cpp
     Source/Overlays.cpp

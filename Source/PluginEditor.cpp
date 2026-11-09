@@ -142,6 +142,9 @@ juce::WebBrowserComponent::Options LumenEditor::createWebOptions()
     add ("stepChoice",    [this] (auto& a) { processor.stepChoice (a[0].toString(), (int) a[1]); return juce::var(); });
     add ("randomise",     [this] (auto&)   { processor.randomiseLook(); return juce::var(); });
     add ("mutate",        [this] (auto&)   { processor.mutateLook(); return juce::var(); });
+    add ("deckSetPreset", [this] (auto& a) { processor.crossfader.setDeckPreset ((int) a[0], a[1].toString()); return statusState(); });
+    add ("deckGrab",      [this] (auto& a) { processor.crossfader.grabDeck ((int) a[0]); return statusState(); });
+    add ("crossfadeGo",   [this] (auto& a) { processor.crossfader.go ((int) a[0]); return statusState(); });
     add ("togglePopOut",  [this] (auto&)   { togglePopOut(); return juce::var(); });
     add ("setOscPort",    [this] (auto& a) { processor.setOscPort ((int) a[0]); return statusState(); });
     add ("learnStart",    [this] (auto& a) { processor.midiLearn.startLearning (a[0].toString()); return juce::var(); });
@@ -400,6 +403,12 @@ juce::var LumenEditor::statusState() const
     state->setProperty ("syphon", juce::var (syphon));
 
     state->setProperty ("previewPaused", processor.previewPaused.load());
+
+    // Crossfader decks
+    juce::Array<juce::var> decks;
+    decks.add (processor.crossfader.getDeckName (0));
+    decks.add (processor.crossfader.getDeckName (1));
+    state->setProperty ("decks", decks);
 
     // Overlays
     const auto& textStyle = processor.overlays.getTextStyle();
