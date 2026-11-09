@@ -271,7 +271,35 @@ juce::WebBrowserComponent::Options LumenEditor::createWebOptions()
         auto* state = new juce::DynamicObject();
         state->setProperty ("learn",  learnState());
         state->setProperty ("status", statusState());
+        state->setProperty ("gamepad", gamepadState());
         return juce::var (state);
+    });
+
+    // Game controller mappings
+    add ("gamepadEnable", [this] (auto& a) { processor.gamepad.enabled.store ((bool) a[0]); return gamepadState(); });
+    add ("gamepadAdd",    [this] (auto&)   { processor.gamepad.addMapping(); return gamepadState(); });
+    add ("gamepadRemove", [this] (auto& a) { processor.gamepad.removeMapping ((int) a[0]); return gamepadState(); });
+    add ("gamepadLearn",  [this] (auto& a) { processor.gamepad.learn ((int) a[0]); return gamepadState(); });
+    add ("gamepadReset",  [this] (auto&)   { processor.gamepad.resetToDefaults(); return gamepadState(); });
+    add ("gamepadSaveDefault", [this] (auto&)
+    {
+        juce::String error;
+        processor.gamepad.saveAsUserDefault (error);
+        return gamepadState (error.isEmpty() ? juce::String ("Saved: new projects start with this mapping") : error);
+    });
+    add ("gamepadSet", [this] (auto& a)
+    {
+        const auto& v = a[1];
+        Gamepad::Mapping m;
+        m.input  = juce::jlimit (0, Gamepad::numInputs - 1, (int) v["input"]);
+        m.target = v["target"].toString();
+        m.mode   = juce::jlimit (0, Gamepad::numModes - 1, (int) v["mode"]);
+        m.amount = juce::jlimit (0.0f, 1.0f, (float) (double) v["amount"]);
+        m.low    = juce::jlimit (0.0f, 1.0f, (float) (double) v["low"]);
+        m.high   = juce::jlimit (0.0f, 1.0f, (float) (double) v["high"]);
+        m.invert = (bool) v["invert"];
+        processor.gamepad.setMapping ((int) a[0], m);
+        return gamepadState();
     });
 
     return options;
@@ -317,6 +345,29 @@ juce::var LumenEditor::describeForPage() const
     result->setProperty ("numAudioSources", (int) Params::numAudioSources);
     result->setProperty ("firstDrumSource", (int) Params::srcKick);
 
+    // Game controller: input names (Xbox and PlayStation labels), modes and actions
+    juce::Array<juce::var> padInputs, padModes, padActions;
+    for (int i = 0; i < Gamepad::numInputs; ++i)
+    {
+        auto* input = new juce::DynamicObject();
+        input->setProperty ("xbox", Gamepad::inputNames[i].xbox);
+        input->setProperty ("ps", Gamepad::inputNames[i].playStation);
+        input->setProperty ("axis", Gamepad::isAxis (i));
+        input->setProperty ("stick", Gamepad::isStick (i));
+        padInputs.add (juce::var (input));
+    }
+    for (auto* mode : Gamepad::modeNames) padModes.add (mode);
+    for (auto* action = Gamepad::actions; action->id != nullptr; ++action)
+    {
+        auto* entry = new juce::DynamicObject();
+        entry->setProperty ("id", action->id);
+        entry->setProperty ("name", action->name);
+        padActions.add (juce::var (entry));
+    }
+    result->setProperty ("gamepadInputs", padInputs);
+    result->setProperty ("gamepadModes", padModes);
+    result->setProperty ("gamepadActions", padActions);
+
     juce::Array<juce::var> modulatedIds;   // the order of the "modulation" event's values
     for (auto& id : Params::visualIds)
         modulatedIds.add (id);
@@ -351,6 +402,38 @@ juce::var LumenEditor::describeForPage() const
     result->setProperty ("recordCodecs", recordCodecs);
     result->setProperty ("cueNames", cueNames);
     result->setProperty ("version", JucePlugin_VersionString);
+    return juce::var (result);
+}
+
+juce::var LumenEditor::gamepadState (const juce::String& message) const
+{
+    const auto& pad = processor.gamepad;
+    const auto state = pad.getState();
+
+    auto* result = new juce::DynamicObject();
+    result->setProperty ("enabled", pad.enabled.load());
+    result->setProperty ("connected", state.connected);
+    result->setProperty ("name", state.name);
+    result->setProperty ("family", state.family == Gamepad::playStation ? "playStation"
+                                 : state.family == Gamepad::xbox ? "xbox" : "other");
+    result->setProperty ("learning", pad.getLearning());
+    result->setProperty ("change", pad.getChangeCount());
+    result->setProperty ("message", message);
+
+    juce::Array<juce::var> mappings;
+    for (const auto& m : pad.getMappings())
+    {
+        auto* entry = new juce::DynamicObject();
+        entry->setProperty ("input", m.input);
+        entry->setProperty ("target", m.target);
+        entry->setProperty ("mode", m.mode);
+        entry->setProperty ("amount", m.amount);
+        entry->setProperty ("low", m.low);
+        entry->setProperty ("high", m.high);
+        entry->setProperty ("invert", m.invert);
+        mappings.add (juce::var (entry));
+    }
+    result->setProperty ("mappings", mappings);
     return juce::var (result);
 }
 
@@ -558,6 +641,25 @@ void LumenEditor::timerCallback()
     for (auto& layer : processor.getEffectLayers())
         modulated.add (layer.amount);
     browser->emitEventIfBrowserIsVisible ("modulation", modulated);
+
+    // Game controller: the mapping when it changes, and which inputs are active right now.
+    {
+        auto& pad = processor.gamepad;
+        const auto connected = pad.getState().connected;
+        if (pad.getChangeCount() != lastGamepadChange || connected != lastGamepadConnected)
+        {
+            lastGamepadChange = pad.getChangeCount();
+            lastGamepadConnected = connected;
+            browser->emitEventIfBrowserIsVisible ("gamepad", gamepadState());
+        }
+        if (connected)
+        {
+            juce::Array<juce::var> active;
+            for (auto input : pad.getActiveInputs())
+                active.add (input);
+            browser->emitEventIfBrowserIsVisible ("gamepadLive", active);
+        }
+    }
 
     if (const auto change = processor.midiLearn.getChangeCount(); change != lastLearnChange)
     {

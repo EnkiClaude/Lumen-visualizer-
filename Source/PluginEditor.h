@@ -33,6 +33,7 @@ private:
     std::optional<juce::WebBrowserComponent::Resource> getResource (const juce::String& url) const;
     juce::var describeForPage() const;
     juce::var learnState() const;
+    juce::var gamepadState (const juce::String& error = {}) const;
     juce::var statusState() const;
 
     LumenProcessor& processor;
@@ -49,7 +50,8 @@ private:
     std::unique_ptr<juce::DocumentWindow> popOutWindow;
     std::unique_ptr<juce::FileChooser> fileChooser;
     bool pageReady = false;
-    int lastLearnChange = -1, statusTicks = 0;
+    int lastLearnChange = -1, statusTicks = 0, lastGamepadChange = -1;
+    bool lastGamepadConnected = false;
     juce::String lastStatus, logoError;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (LumenEditor)

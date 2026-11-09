@@ -1101,3 +1101,84 @@ h2.collapsed .chevron { transform: rotate(0deg); }
 
 .map-buttons { justify-content: flex-end; gap: 8px; }
 #map-edit.on { background: var(--accent-soft); color: var(--accent-bright); box-shadow: inset 0 0 0 1px rgba(61, 139, 255, 0.55); }
+
+/* ---------- Control: game controller ---------- */
+
+.pad-head { display: flex; align-items: center; gap: 10px; min-height: 40px; }
+.pad-light { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--tertiary); }
+.pad-light.on { background: var(--green); box-shadow: 0 0 8px rgba(61, 220, 132, 0.7); }
+.pad-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--label); }
+
+.pad-monitor { display: flex; flex-wrap: wrap; gap: 4px; min-height: 4px; padding-bottom: 4px; }
+.pad-chip {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent-bright);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.pad-maps { display: flex; flex-direction: column; }
+.pad-map { padding: 7px 0; border-top: 1px solid var(--separator); transition: background 0.1s; border-radius: 6px; }
+.pad-map.live { background: rgba(61, 139, 255, 0.08); }
+.pad-map-head { display: flex; align-items: center; gap: 6px; }
+.pad-map-head .arrow { color: var(--tertiary); }
+.pad-target { flex: 1; min-width: 0; }
+.pad-input {
+  flex: none;
+  width: 108px;
+  height: 26px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 7px;
+  background: var(--groove);
+  box-shadow: var(--groove-shadow);
+  color: var(--label);
+  font-size: 11.5px;
+  font-weight: 600;
+  text-align: left;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pad-map.live .pad-input { color: #fff; box-shadow: var(--groove-shadow), 0 0 0 1px rgba(61, 139, 255, 0.6); }
+.pad-input.learning { color: var(--amber); box-shadow: var(--groove-shadow), 0 0 0 1px rgba(255, 179, 64, 0.6); animation: pulse 1s ease-in-out infinite; }
+.pad-remove { border: 0; background: none; color: var(--tertiary); font-size: 15px; padding: 0 2px; }
+.pad-remove:hover { color: var(--red); }
+
+.pad-map-opts { display: flex; align-items: center; gap: 6px; padding: 6px 0 0 0; }
+.pad-mode { width: 112px; }
+.pad-label { color: var(--tertiary); font-size: 11px; }
+.pad-amount { flex: 1; min-width: 0; accent-color: var(--accent); }
+.pad-number::-webkit-inner-spin-button, .pad-number::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+.pad-number {
+  -webkit-appearance: none;
+  appearance: textfield;
+  width: 50px;
+  text-align: center;
+  height: 24px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: 6px;
+  background: var(--groove);
+  box-shadow: var(--groove-shadow);
+  color: var(--label);
+  font: 500 11.5px var(--mono);
+}
+.pad-invert {
+  margin-left: auto;
+  height: 24px;
+  padding: 0 9px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--groove);
+  box-shadow: var(--groove-shadow);
+  color: var(--tertiary);
+  font-size: 11px;
+  font-weight: 600;
+}
+.pad-invert.on { background: var(--accent-soft); color: var(--accent-bright); box-shadow: inset 0 0 0 1px rgba(61, 139, 255, 0.55); }
+.pad-map-note { padding: 4px 0 0 114px; color: var(--tertiary); font-size: 11px; }
+
+.pad-buttons { display: flex; gap: 6px; justify-content: flex-end; padding: 10px 0 6px; border-top: 1px solid var(--separator); }

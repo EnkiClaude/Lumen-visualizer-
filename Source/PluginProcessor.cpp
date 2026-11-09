@@ -141,6 +141,12 @@ void LumenProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiB
 
 float LumenProcessor::getSourceValue (int source, bool bothWays) const
 {
+    if (Params::isGamepadSource (source))   // sticks rest in the middle: "both ways" swings around it
+    {
+        const auto value = gamepad.getAxisSource (source - Params::srcStickLX);
+        return bothWays ? value * 2.0f - 1.0f : value;
+    }
+
     if (source >= Params::numAudioSources && ! Params::isDrumSource (source))
         return modulators.getValue (source, bothWays);
 
@@ -507,6 +513,29 @@ void LumenProcessor::randomiseLook()
         setNormalised (Params::visualIds[visual], 0.15f + 0.7f * random.nextFloat());   // stay away from the extremes
 }
 
+void LumenProcessor::performAction (const juce::String& action)
+{
+    if      (action == "nextScene")     stepChoice (Params::scene, 1);
+    else if (action == "prevScene")     stepChoice (Params::scene, -1);
+    else if (action == "nextPalette")   stepChoice (Params::palette, 1);
+    else if (action == "prevPalette")   stepChoice (Params::palette, -1);
+    else if (action == "randomise")     randomiseLook();
+    else if (action == "mutate")        mutateLook();
+    else if (action == "nextPreset")    presets.step (1);
+    else if (action == "prevPreset")    presets.step (-1);
+    else if (action == "crossfadeA")    crossfader.go (0);
+    else if (action == "crossfadeB")    crossfader.go (1);
+    else if (action == "nextClip")      stepClip (1);
+    else if (action == "prevClip")      stepClip (-1);
+    else if (action == "recenterMedia") recenterMedia();
+    else if (action == "recordToggle")  recorder.isRecording() ? recorder.stop() : (void) recorder.start();
+    else if (action == "blackout")
+    {
+        if (auto* param = state.getParameter (Params::blackout))
+            setNormalised (Params::blackout, param->getValue() > 0.5f ? 0.0f : 1.0f);
+    }
+}
+
 void LumenProcessor::mutateLook()
 {
     using namespace Params;
@@ -629,6 +658,8 @@ void LumenProcessor::getStateInformation (juce::MemoryBlock& destData)
     tree.appendChild (midiLearn.toValueTree(), nullptr);
     tree.removeChild (tree.getChildWithName (Crossfader::treeType), nullptr);
     tree.appendChild (crossfader.toValueTree(), nullptr);
+    tree.removeChild (tree.getChildWithName (Gamepad::treeType), nullptr);
+    tree.appendChild (gamepad.toValueTree(), nullptr);
     tree.setProperty ("mediaPath", media.hasMedia() ? media.getFile().getFullPathName() : juce::String(), nullptr);
     tree.setProperty ("preset", presets.getCurrentName(), nullptr);
     tree.setProperty ("syphon", syphonEnabled.load(), nullptr);
@@ -680,6 +711,9 @@ void LumenProcessor::setStateInformation (const void* data, int sizeInBytes)
     midiLearn.fromValueTree (tree.getChildWithName (MidiLearn::treeType));
     const auto decks = tree.getChildWithName (Crossfader::treeType).createCopy();
     tree.removeChild (tree.getChildWithName (Crossfader::treeType), nullptr);   // not parameters
+    if (const auto controller = tree.getChildWithName (Gamepad::treeType); controller.isValid())
+        gamepad.fromValueTree (controller);   // older projects keep the default mapping
+    tree.removeChild (tree.getChildWithName (Gamepad::treeType), nullptr);
     state.replaceState (tree);
     crossfader.fromValueTree (decks);   // after the settings, so the project's own values stand
 

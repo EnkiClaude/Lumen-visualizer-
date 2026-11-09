@@ -3,6 +3,7 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 #include "AudioAnalyzer.h"
 #include "Crossfader.h"
+#include "Gamepad.h"
 #include "CueSender.h"
 #include "MediaCache.h"
 #include "MediaSource.h"
@@ -154,6 +155,12 @@ public:
     // lives in each view; they reset when this count changes).
     void recenterMedia();
     std::atomic<int> mediaRecenterCount { 0 };
+
+    // Message thread: a named action, from a game controller mapping (see Gamepad::actions).
+    void performAction (const juce::String& action);
+
+    // Game controllers: a programmable mapping to settings and actions (Control tab).
+    Gamepad gamepad { *this, [this] (const juce::String& action) { performAction (action); } };
 
 private:
     void timerCallback() override;

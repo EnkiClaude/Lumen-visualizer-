@@ -346,6 +346,24 @@
         <div id="mappings"></div>
       </div>
 
+      <h2><i class="dot-accent pink"></i>Game controller</h2>
+      <div class="card" id="pad-card">
+        <div class="pad-head">
+          <span class="pad-light" id="pad-light"></span>
+          <span class="pad-name" id="pad-name">No controller</span>
+          <button class="switch" id="pad-enabled" role="switch" title="Let the controller play Lumen"><span></span></button>
+        </div>
+        <div class="pad-monitor" id="pad-monitor"></div>
+        <div class="pad-maps" id="pad-maps"></div>
+        <div class="pad-buttons">
+          <button class="push small" id="pad-add">Add mapping</button>
+          <button class="push small" id="pad-reset" title="Back to your saved default, or Lumen's own">Reset</button>
+          <button class="push small" id="pad-save" title="New projects start with this mapping">Save as default</button>
+        </div>
+        <p class="note inset" id="pad-message" hidden></p>
+      </div>
+      <p class="note">Xbox and PlayStation controllers (and other standard gamepads) work over USB or Bluetooth. Each mapping sends a button, stick or trigger to a setting or an action. Click an input's name, then press or move what you want to use. Buttons can <b>Hold</b>, <b>Toggle</b>, <b>Set</b> or <b>Step</b>; sticks and triggers set a value <b>Absolute</b>ly or move it <b>Relative</b>ly. The sticks and triggers are also sources on the Routes tab.</p>
+
       <h2>OSC</h2>
       <div class="card">
         <div class="row">

@@ -15,7 +15,8 @@ const native = Object.fromEntries(
    "presetLoad", "presetStep", "presetSave", "presetDelete", "presetRefresh", "presetReveal",
    "clipAdd", "clipAddCurrent", "clipPlay", "clipStep", "clipRemove", "clipMove", "clipClear",
    "setSyphon", "cueSetEnabled", "cueSetTarget", "recordToggle", "recordSettings", "recordReveal", "setRenderScale", "setFrameRate",
-   "previewToggle", "mutate", "deckSetPreset", "deckGrab", "crossfadeGo", "mapSetEnabled", "mapEdit", "mapReset", "logoChoose", "logoClear", "overlaySetText", "routeAdd", "mediaRecenter"]
+   "previewToggle", "mutate", "deckSetPreset", "deckGrab", "crossfadeGo", "mapSetEnabled", "mapEdit", "mapReset",
+   "gamepadEnable", "gamepadAdd", "gamepadRemove", "gamepadLearn", "gamepadReset", "gamepadSaveDefault", "gamepadSet", "logoChoose", "logoClear", "overlaySetText", "routeAdd", "mediaRecenter"]
     .map((name) => [name, Juce.getNativeFunction(name)]));
 
 // Shorter labels than the host-facing parameter names, where those are long.
@@ -968,6 +969,160 @@ function applyDeckStatus(status) {
   }
 }
 
+// ---------------------------------------------------------------------------
+// Game controller: the mapping editor
+
+let padState = null;
+const padModesFor = (input) => (info.gamepadInputs[input]?.axis ? [5, 6] : [0, 1, 2, 3, 4]);   // axes: Absolute, Relative
+
+function padInputName(input) {
+  const names = info.gamepadInputs[input];
+  return padState?.family === "playStation" ? names.ps : names.xbox;
+}
+
+// The target menu, built once: actions, then every setting by group.
+let padTargetOptions = null;
+function padTargetMenu() {
+  if (!padTargetOptions) {
+    const groups = new Map([["Actions", info.gamepadActions.map((a) => [`action:${a.id}`, a.name])]]);
+    for (const p of info.params) {
+      if (/^lfo\dBipolar$/.test(p.id)) continue;
+      const group = groupOf(p.id);
+      if (!groups.has(group)) groups.set(group, []);
+      groups.get(group).push([p.id, p.name]);
+    }
+    padTargetOptions = groups;
+  }
+
+  const select = el("select", "pad-target");
+  select.append(new Option("Choose\u2026", ""));
+  for (const [group, entries] of padTargetOptions) {
+    const optgroup = document.createElement("optgroup");
+    optgroup.label = group;
+    entries.forEach(([value, label]) => optgroup.append(new Option(label, value)));
+    select.append(optgroup);
+  }
+  return select;
+}
+
+function padNumber(value, onChange, title) {
+  const input = el("input", "pad-number");
+  input.type = "number";
+  input.min = 0; input.max = 1; input.step = 0.05;
+  input.value = Number(value).toFixed(2);
+  input.title = title;
+  input.addEventListener("change", () => onChange(Math.min(1, Math.max(0, Number(input.value) || 0))));
+  return input;
+}
+
+function renderPadMappings() {
+  const list = $("#pad-maps");
+  list.replaceChildren();
+
+  padState.mappings.forEach((m, index) => {
+    const row = el("div", "pad-map");
+    row.dataset.input = m.input;
+    const send = (changes) => native.gamepadSet(index, { ...m, ...changes }).then(applyPadState);
+
+    // Line 1: input (click to learn) -> target, remove
+    const head = el("div", "pad-map-head");
+    const input = el("button", "pad-input", padState.learning === index ? "Press\u2026" : padInputName(m.input));
+    input.title = "Click, then press or move the button, stick or trigger to use";
+    input.classList.toggle("learning", padState.learning === index);
+    input.onclick = () => native.gamepadLearn(padState.learning === index ? -1 : index).then(applyPadState);
+
+    const target = padTargetMenu();
+    target.value = m.target;
+    target.addEventListener("change", () => send({ target: target.value }));
+
+    const remove = el("button", "pad-remove", "&times;");
+    remove.title = "Remove this mapping";
+    remove.onclick = () => native.gamepadRemove(index).then(applyPadState);
+    head.append(input, el("span", "arrow", "&rarr;"), target, remove);
+    row.append(head);
+
+    // Line 2: how it acts (actions just fire on a press)
+    const isAction = m.target.startsWith("action:");
+    const axis = info.gamepadInputs[m.input]?.axis;
+    if (m.target && !isAction) {
+      const opts = el("div", "pad-map-opts");
+      const mode = el("select", "pad-mode");
+      padModesFor(m.input).forEach((i) => mode.append(new Option(info.gamepadModes[i], i)));
+      if (axis) [0, 1, 2, 3, 4].forEach((i) => mode.append(new Option(`${info.gamepadModes[i]} (as a button)`, i)));
+      mode.value = String(m.mode);
+      mode.addEventListener("change", () => send({ mode: Number(mode.value) }));
+      opts.append(mode);
+
+      const relative = m.mode === 6, step = m.mode === 3 || m.mode === 4;
+      if (relative || step) {
+        const amount = el("input", "pad-amount");
+        amount.type = "range"; amount.min = 0; amount.max = 1; amount.step = 0.01;
+        amount.value = m.amount;
+        amount.title = relative ? "Speed" : "Step size (for sliders)";
+        amount.addEventListener("change", () => send({ amount: Number(amount.value) }));
+        opts.append(el("span", "pad-label", relative ? "Speed" : "Step"), amount);
+      } else {
+        opts.append(el("span", "pad-label", m.mode === 2 ? "To" : "Low"));
+        if (m.mode !== 2) opts.append(padNumber(m.low, (v) => send({ low: v }), "The value at rest / released"), el("span", "pad-label", "High"));
+        opts.append(padNumber(m.high, (v) => send({ high: v }), "The value when pressed / pushed all the way"));
+      }
+
+      if (axis && m.mode >= 5) {
+        const invert = el("button", "pad-invert", "Invert");
+        invert.classList.toggle("on", m.invert);
+        invert.title = "Reverse the direction";
+        invert.onclick = () => send({ invert: !m.invert });
+        opts.append(invert);
+      }
+      row.append(opts);
+    } else if (isAction) {
+      row.append(el("div", "pad-map-note", axis ? "Fires when pushed most of the way" : "Fires on each press"));
+    }
+
+    list.append(row);
+  });
+}
+
+function applyPadState(state) {
+  const first = padState === null;
+  const changed = first || state.change !== padState.change || state.family !== padState.family
+                  || state.learning !== padState.learning;
+  padState = state;
+
+  $("#pad-enabled").classList.toggle("on", state.enabled);
+  $("#pad-enabled").setAttribute("aria-checked", String(state.enabled));
+  $("#pad-light").classList.toggle("on", state.connected);
+  $("#pad-name").textContent = state.connected
+    ? `${state.name}${state.family === "playStation" ? " (PlayStation)" : state.family === "xbox" ? " (Xbox)" : ""}`
+    : "No controller connected";
+  if (!state.connected) $("#pad-monitor").replaceChildren();
+
+  const message = $("#pad-message");
+  message.hidden = !state.message;
+  message.textContent = state.message ?? "";
+
+  if (changed) renderPadMappings();
+}
+
+// Live: the inputs being pressed or moved, as chips, and their mappings lit.
+function applyPadLive(active) {
+  const set = new Set(active);
+  $("#pad-monitor").replaceChildren(...active.map((i) => el("span", "pad-chip", padInputName(i))));
+  for (const row of $$(".pad-map")) row.classList.toggle("live", set.has(Number(row.dataset.input)));
+}
+
+function buildGamepad() {
+  $("#pad-enabled").onclick = () => native.gamepadEnable(!padState?.enabled).then(applyPadState);
+  $("#pad-add").onclick = () => native.gamepadAdd().then((state) => {
+    applyPadState(state);
+    native.gamepadLearn(state.mappings.length - 1).then(applyPadState);   // ready for the new input
+  });
+  $("#pad-reset").onclick = () => native.gamepadReset().then(applyPadState);
+  $("#pad-save").onclick = () => native.gamepadSaveDefault().then(applyPadState);
+  backend.addEventListener("gamepad", applyPadState);
+  backend.addEventListener("gamepadLive", applyPadLive);
+}
+
 function buildDisplay() {
   const select = $("#render-scale");
   select.replaceChildren(...info.renderScales.map((name, i) => new Option(name, i)));
@@ -1363,7 +1518,7 @@ function buildMeters() {
   const footer = $("#meters");
   // The audio cues, then the drums (whose levels sit further along the meters event).
   const shown = [...info.sources.slice(1, info.numAudioSources).map((name, i) => [name, i]),
-                 ...info.sources.slice(info.firstDrumSource).map((name, i) => [name, info.firstDrumSource - 1 + i])];
+                 ...info.sources.slice(info.firstDrumSource, info.firstDrumSource + 3).map((name, i) => [name, info.firstDrumSource - 1 + i])];
   const levels = [];
   shown.forEach(([name, index], n) => {
     const meter = el("div", "meter" + (n === info.numAudioSources - 1 ? " first-drum" : ""));
@@ -1657,6 +1812,7 @@ function init() {
   buildRecording();
   buildDisplay();
   buildPerform();
+  buildGamepad();
   buildOverlays();
   buildCues();
   buildMeters();
@@ -1678,6 +1834,7 @@ function init() {
   native.requestState().then((state) => {
     applyLearnState(state.learn);
     applyStatus(state.status);
+    applyPadState(state.gamepad);
   });
 
   // No browser context menu ("Reload" etc.) inside a plugin.

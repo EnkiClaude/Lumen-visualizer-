@@ -356,6 +356,38 @@ In the standalone app, choose your MIDI device under **Options → Audio/MIDI Se
 In a DAW, route MIDI to the plugin. In Ableton, send a MIDI track's output to the Lumen
 device; in Logic, use the MIDI FX sidechain menu on the plugin header.
 
+### Game controllers
+Xbox and PlayStation controllers (DualShock 4 and DualSense), and other standard gamepads,
+can play Lumen over USB or Bluetooth (macOS's own controller support). Connect one and it
+shows under **Game controller** on the **Control** tab, with the buttons you press lit live.
+The switch beside its name turns it off for this instance.
+
+Every input is mapped to a setting or an action, and the mapping is yours to change:
+
+- Click an input's name, then press the button or move the stick or trigger you want.
+  **Add mapping** adds a row ready to learn. **x** removes one.
+- Pick the target: an **action** (next/previous scene, palette, preset or clip, Randomise,
+  Mutate, Blackout, crossfader Go A/B, Recenter, Record), or **any setting**.
+- Buttons can **Hold** (High while held, Low when let go: good for the Perform pads), **Toggle**
+  between Low and High, **Set** a value, or **Step** up or down through a menu (or nudge a slider).
+- Sticks and triggers can set a value **Absolute**ly between Low and High (a trigger that rests at
+  Low; a resting stick or trigger never takes over a setting until it's moved), or move it
+  **Relative**ly: push to move it, faster the further you push, and let go to leave it there.
+  **Invert** reverses the direction. They can also act as buttons.
+- The sticks and triggers are also modulation **sources** (Stick L X ... Trigger R) on the
+  Routes tab: with ± on, a route swings a setting around where it's set and springs back when
+  you let go.
+
+The built-in mapping: D-pad steps scenes and palettes, A holds Flash, X Strobe, B toggles
+Blackout, Y Mutates, LB/RB step presets, LT holds Freeze, RT morphs the crossfader, R3 Punch,
+View Invert, Menu Randomise; the sticks move Hue and Zoom (left) and Warp and Kaleido (right).
+The mapping is saved with each project; **Save as default** makes yours the start for new ones,
+and **Reset** goes back to it. Button names follow the controller (Cross, Circle... on a
+PlayStation pad).
+
+Steam controllers: macOS doesn't present the original Steam Controller as a gamepad by
+itself, so it isn't seen directly yet.
+
 ### OSC
 Lumen listens on UDP port **9000** by default; you can change this on the **Control** tab.
 

@@ -100,14 +100,17 @@ namespace Params
                   numAudioSources,
                   srcLfo1 = numAudioSources, srcLfo2, srcLfo3, srcSteps, srcEnvelope, srcMacro1, srcMacro2,
                   srcKick, srcSnare, srcHat,
+                  srcStickLX, srcStickLY, srcStickRX, srcStickRY, srcTriggerL, srcTriggerR,   // game controller
                   numSources };
 
-    inline bool isDrumSource (int source) { return source >= srcKick && source <= srcHat; }
+    inline bool isDrumSource (int source)    { return source >= srcKick && source <= srcHat; }
+    inline bool isGamepadSource (int source) { return source >= srcStickLX && source <= srcTriggerR; }
 
     inline const juce::StringArray sourceNames { "None", "Level", "Low", "Mid", "High",
                                                  "Onset", "Brightness", "Beat Ramp", "Bar Ramp",
                                                  "LFO 1", "LFO 2", "LFO 3", "Steps", "Envelope", "Macro 1", "Macro 2",
-                                                 "Kick", "Snare", "Hat" };
+                                                 "Kick", "Snare", "Hat",
+                                                 "Stick L X", "Stick L Y", "Stick R X", "Stick R Y", "Trigger L", "Trigger R" };
 
     //==============================================================================
     // Modulators
