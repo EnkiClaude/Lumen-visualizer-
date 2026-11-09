@@ -109,6 +109,14 @@ public:
     std::atomic<int> renderScaleIndex { defaultRenderScale };
     float getRenderScale() const noexcept { return renderScales[juce::jlimit (0, renderScaleNames.size() - 1, renderScaleIndex.load())]; }
 
+    // Frame rate limit: the visuals are drawn at most this often (0: every refresh of the
+    // display). Lower takes less of the graphics chip; recordings and Syphon follow it.
+    static inline const juce::StringArray frameRateNames { "Every refresh", "60 fps", "30 fps" };
+    static constexpr double frameRateLimits[] { 0.0, 60.0, 30.0 };
+    static constexpr int defaultFrameRate = 1;
+    std::atomic<int> frameRateIndex { defaultFrameRate };
+    double getFrameRateLimit() const noexcept { return frameRateLimits[juce::jlimit (0, frameRateNames.size() - 1, frameRateIndex.load())]; }
+
     // What the sending/recording view last rendered, for the sidebar's readout.
     std::atomic<int> renderWidth { 0 }, renderHeight { 0 };
     std::atomic<float> renderFps { 0.0f };

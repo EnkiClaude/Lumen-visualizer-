@@ -337,12 +337,16 @@
           <select id="render-scale"></select>
         </div>
         <div class="row">
+          <span class="row-label">Frame rate limit</span>
+          <select id="frame-rate"></select>
+        </div>
+        <div class="row">
           <span class="row-label">Rendering</span>
           <span class="status"><span id="render-status"></span></span>
         </div>
         <button class="push wide" id="stage-button"></button>
       </div>
-      <p class="note">Lower the resolution if the visuals stutter (the 3D scenes are the heaviest); raise it above 100% for extra-sharp edges on a fast Mac. The stage window shows only the visuals, for a projector or second screen: drag it there, then double-click it or press F for full screen, and Esc to leave. The pointer hides when it stops moving.</p>
+      <p class="note">Lower the resolution if the visuals stutter (the 3D scenes are the heaviest); raise it above 100% for extra-sharp edges on a fast Mac. A frame rate limit of 30 fps halves the work again, which helps when Live needs the Mac too; recordings and Syphon follow it. The stage window shows only the visuals, for a projector or second screen: drag it there, then double-click it or press F for full screen, and Esc to leave. The pointer hides when it stops moving.</p>
 
       <h2><i class="dot-accent pink"></i>Overlays</h2>
       <div class="card" id="overlay-card">

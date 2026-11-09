@@ -603,6 +603,7 @@ void LumenProcessor::getStateInformation (juce::MemoryBlock& destData)
     tree.setProperty ("clipIndex", currentClip, nullptr);
 
     tree.setProperty ("renderScale", renderScaleIndex.load(), nullptr);
+    tree.setProperty ("frameRate", frameRateIndex.load(), nullptr);
     tree.setProperty ("previewPaused", previewPaused.load(), nullptr);
 
     const auto& textStyle = overlays.getTextStyle();
@@ -658,6 +659,7 @@ void LumenProcessor::setStateInformation (const void* data, int sizeInBytes)
 
     syphonEnabled.store ((bool) tree.getProperty ("syphon", true));
     renderScaleIndex.store (juce::jlimit (0, renderScaleNames.size() - 1, (int) tree.getProperty ("renderScale", defaultRenderScale)));
+    frameRateIndex.store (juce::jlimit (0, frameRateNames.size() - 1, (int) tree.getProperty ("frameRate", defaultFrameRate)));
     previewPaused.store ((bool) tree.getProperty ("previewPaused", false));
 
     Overlays::TextStyle textStyle;

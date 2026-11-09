@@ -200,6 +200,12 @@ juce::WebBrowserComponent::Options LumenEditor::createWebOptions()
         return statusState();
     });
 
+    add ("setFrameRate", [this] (auto& a)
+    {
+        processor.frameRateIndex.store (juce::jlimit (0, LumenProcessor::frameRateNames.size() - 1, (int) a[0]));
+        return statusState();
+    });
+
     // OSC cue output
     add ("cueSetEnabled",  [this] (auto& a) { processor.cues.setEnabled ((bool) a[0]); return statusState(); });
     add ("cueSetTarget",   [this] (auto& a) { processor.cues.setTarget (a[0].toString(), (int) a[1]); return statusState(); });
@@ -310,6 +316,10 @@ juce::var LumenEditor::describeForPage() const
     juce::Array<juce::var> renderScales;
     for (auto& name : LumenProcessor::renderScaleNames) renderScales.add (name);
     result->setProperty ("renderScales", renderScales);
+
+    juce::Array<juce::var> frameRates;
+    for (auto& name : LumenProcessor::frameRateNames) frameRates.add (name);
+    result->setProperty ("frameRates", frameRates);
     result->setProperty ("recordCodecs", recordCodecs);
     result->setProperty ("cueNames", cueNames);
     result->setProperty ("version", JucePlugin_VersionString);
@@ -408,6 +418,7 @@ juce::var LumenEditor::statusState() const
     // Rendering
     auto* render = new juce::DynamicObject();
     render->setProperty ("scale",  processor.renderScaleIndex.load());
+    render->setProperty ("frameRate", processor.frameRateIndex.load());
     render->setProperty ("width",  processor.renderWidth.load());
     render->setProperty ("height", processor.renderHeight.load());
     render->setProperty ("fps",    juce::roundToInt (processor.renderFps.load()));

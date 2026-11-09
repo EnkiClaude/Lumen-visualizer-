@@ -392,6 +392,12 @@ screen on a big display); raise it above 100% for smoother edges on a fast Mac. 
 below it shows the size being drawn and the frame rate. A recording at 720p, 1080p or 4K
 always renders at exactly that size; Syphon sends the size being drawn.
 
+**Frame rate limit** (Output tab → Display) caps how often the visuals are drawn: *60 fps*
+(the default), *30 fps*, or *Every refresh* of the display. Between frames, Lumen shows the
+last picture again, which costs next to nothing. On a 60 Hz screen 60 fps changes nothing; on
+a 120 Hz screen it halves the work, and 30 fps halves it again, which helps when Live and Lumen
+share a laptop. Recordings and Syphon follow the limit.
+
 ## Roadmap ideas
 - User scenes loaded from `.frag` files at runtime
 - A Metal renderer (Apple has deprecated OpenGL on macOS; it still works, including on Apple Silicon)

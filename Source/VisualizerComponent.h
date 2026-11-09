@@ -125,6 +125,11 @@ private:
     SyphonOutput syphon;
     Target outputTarget;
     int outputWidth = 0, outputHeight = 0;
+    double nextFrameDue = 0.0;           // under a frame rate limit
+    bool lastFrameKept = false;          // the last frame is in outputTarget (see showLastFrame)
+    juce::Point<int> lastViewSize;
+    void blitOutputToScreen (int viewWidth, int viewHeight, juce::uint32 screenFramebuffer);
+    bool showLastFrame();
     const bool stageView;
     double lastMouseMove = 0.0;
     bool cursorHidden = false;

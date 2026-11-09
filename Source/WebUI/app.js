@@ -14,7 +14,7 @@ const native = Object.fromEntries(
    "learnCancel", "learnClear", "learnClearAll", "requestState", "chooseMedia", "clearMedia",
    "presetLoad", "presetStep", "presetSave", "presetDelete", "presetRefresh", "presetReveal",
    "clipAdd", "clipAddCurrent", "clipPlay", "clipStep", "clipRemove", "clipMove", "clipClear",
-   "setSyphon", "cueSetEnabled", "cueSetTarget", "recordToggle", "recordSettings", "recordReveal", "setRenderScale",
+   "setSyphon", "cueSetEnabled", "cueSetTarget", "recordToggle", "recordSettings", "recordReveal", "setRenderScale", "setFrameRate",
    "previewToggle", "logoChoose", "logoClear", "overlaySetText", "routeAdd", "mediaRecenter"]
     .map((name) => [name, Juce.getNativeFunction(name)]));
 
@@ -867,12 +867,16 @@ function buildDisplay() {
   const select = $("#render-scale");
   select.replaceChildren(...info.renderScales.map((name, i) => new Option(name, i)));
   select.addEventListener("change", () => native.setRenderScale(Number(select.value)).then(applyStatus));
+  const rate = $("#frame-rate");
+  rate.replaceChildren(...info.frameRates.map((name, i) => new Option(name, i)));
+  rate.addEventListener("change", () => native.setFrameRate(Number(rate.value)).then(applyStatus));
   $("#stage-button").onclick = () => native.togglePopOut();
 }
 
 function applyRenderStatus(render, popOut) {
   const select = $("#render-scale");
   if (document.activeElement !== select) select.value = String(render.scale);
+  if (document.activeElement !== $("#frame-rate")) $("#frame-rate").value = String(render.frameRate);
   $("#render-status").textContent = render.width > 0
     ? `${render.width} \u00d7 ${render.height}, ${render.fps} fps${popOut ? " (stage window)" : ""}`
     : "Visuals not on screen";

@@ -831,9 +831,10 @@ namespace
             col = max (mix (vec3 (lum), col, uMediaSaturation * 2.0), 0.0);
             col *= uMediaBrightness * 2.0;
 
-            // Its own trails, separate from the scene's
-            vec4 previous = texture2D (uPrev, gl_FragCoord.xy / uResolution);
-            previous = max (previous * (uMediaTrails * 0.96) - 0.003, 0.0);
+            // Its own trails, separate from the scene's (nothing to read with trails off)
+            vec4 previous = vec4 (0.0);
+            if (uMediaTrails > 0.001)
+                previous = max (texture2D (uPrev, gl_FragCoord.xy / uResolution) * (uMediaTrails * 0.96) - 0.003, 0.0);
 
             gl_FragColor = vec4 (max (col * alpha, previous.rgb), max (alpha, previous.a));
         }
@@ -952,37 +953,42 @@ namespace
             // Echo: the last frame, moved the way MilkDrop's warp mesh moves it (after projectM's
             // PresetWarpVertexShader): zoom with a curve, stretch about the centre, the warp
             // field, rotation about the centre, then drift. Then faded, behind the new frame.
-            vec2 st = gl_FragCoord.xy / uResolution;
-            vec2 aspect = vec2 (uResolution.x / uResolution.y, 1.0);
-            vec2 pos = st * 2.0 - 1.0;
-            vec2 centre = (uEchoCentre - 0.5) * aspect;
-
-            float rad = length (pos * aspect) / length (aspect);   // 0 in the middle, 1 in the corners
-            float zoom = 1.0 + (uEchoZoom - 0.5) * 0.06;
-            vec2 q = (st - 0.5) * aspect / pow (zoom, pow (uEchoCurve, rad * 2.0 - 1.0));
-
-            q = (q - centre) / uEchoStretch + centre;
-
-            vec4 f = uWarpFactors;
-            q.x += uEchoWarp * 0.0035 * sin (uWarpTime * 0.333 + uWarpScaleInverse * (pos.x * f.x - pos.y * f.w));
-            q.y += uEchoWarp * 0.0035 * cos (uWarpTime * 0.375 - uWarpScaleInverse * (pos.x * f.z + pos.y * f.y));
-            q.x += uEchoWarp * 0.0035 * cos (uWarpTime * 0.753 - uWarpScaleInverse * (pos.x * f.y - pos.y * f.z));
-            q.y += uEchoWarp * 0.0035 * sin (uWarpTime * 0.825 + uWarpScaleInverse * (pos.x * f.x + pos.y * f.w));
-
-            float tw = (uEchoTwist - 0.5) * 0.08;
-            q = mat2 (cos (tw), -sin (tw), sin (tw), cos (tw)) * (q - centre) + centre;
-            q -= uEchoDrift;
-            q += uWarp * 0.004 * vec2 (sin (st.y * 12.0 + uTime * 2.0), cos (st.x * 12.0 + uTime * 1.7));
-
-            vec3 previous = texture2D (uPrev, q / aspect + 0.5).rgb;
-            previous = max (previous * (uTrails * 0.96) - 0.003, 0.0);
-
-            // Darken Centre: a faint dark diamond in the middle each frame, so zooming in
-            // doesn't burn a bright spot there (MilkDrop's darken_center).
-            if (uDarkenCentre > 0.5)
+            // With trails off there's nothing to bring back, so all of it is skipped.
+            vec3 previous = vec3 (0.0);
+            if (uTrails > 0.001)
             {
-                vec2 d = abs ((st - 0.5) * aspect) / 0.035;
-                previous *= 1.0 - (3.0 / 32.0) * max (0.0, 1.0 - (d.x + d.y));
+                vec2 st = gl_FragCoord.xy / uResolution;
+                vec2 aspect = vec2 (uResolution.x / uResolution.y, 1.0);
+                vec2 pos = st * 2.0 - 1.0;
+                vec2 centre = (uEchoCentre - 0.5) * aspect;
+
+                float rad = length (pos * aspect) / length (aspect);   // 0 in the middle, 1 in the corners
+                float zoom = 1.0 + (uEchoZoom - 0.5) * 0.06;
+                vec2 q = (st - 0.5) * aspect / pow (zoom, pow (uEchoCurve, rad * 2.0 - 1.0));
+
+                q = (q - centre) / uEchoStretch + centre;
+
+                vec4 f = uWarpFactors;
+                q.x += uEchoWarp * 0.0035 * sin (uWarpTime * 0.333 + uWarpScaleInverse * (pos.x * f.x - pos.y * f.w));
+                q.y += uEchoWarp * 0.0035 * cos (uWarpTime * 0.375 - uWarpScaleInverse * (pos.x * f.z + pos.y * f.y));
+                q.x += uEchoWarp * 0.0035 * cos (uWarpTime * 0.753 - uWarpScaleInverse * (pos.x * f.y - pos.y * f.z));
+                q.y += uEchoWarp * 0.0035 * sin (uWarpTime * 0.825 + uWarpScaleInverse * (pos.x * f.x + pos.y * f.w));
+
+                float tw = (uEchoTwist - 0.5) * 0.08;
+                q = mat2 (cos (tw), -sin (tw), sin (tw), cos (tw)) * (q - centre) + centre;
+                q -= uEchoDrift;
+                q += uWarp * 0.004 * vec2 (sin (st.y * 12.0 + uTime * 2.0), cos (st.x * 12.0 + uTime * 1.7));
+
+                previous = texture2D (uPrev, q / aspect + 0.5).rgb;
+                previous = max (previous * (uTrails * 0.96) - 0.003, 0.0);
+
+                // Darken Centre: a faint dark diamond in the middle each frame, so zooming in
+                // doesn't burn a bright spot there (MilkDrop's darken_center).
+                if (uDarkenCentre > 0.5)
+                {
+                    vec2 d = abs ((st - 0.5) * aspect) / 0.035;
+                    previous *= 1.0 - (3.0 / 32.0) * max (0.0, 1.0 - (d.x + d.y));
+                }
             }
 
             gl_FragColor = vec4 (max (col, previous), 1.0);
@@ -2078,7 +2084,19 @@ void VisualizerComponent::renderOpenGL()
     glDisable (GL_SCISSOR_TEST);
     glDisable (GL_DEPTH_TEST);
 
+    // Frame rate limit: until the next frame is due, show the last one again (a single copy)
+    // instead of drawing a new one. Frames are due on a steady beat; a few ms of slack keeps
+    // the limit from dropping frames when the display already runs at it.
     const auto now = juce::Time::getMillisecondCounterHiRes();
+    const auto frameRateLimit = processor.getFrameRateLimit();
+    if (frameRateLimit > 0.0)
+    {
+        if (now < nextFrameDue - 4.0 && showLastFrame())
+            return;
+
+        nextFrameDue = juce::jmax (nextFrameDue + 1000.0 / frameRateLimit, now);   // no catching up after a stall
+    }
+
     const auto dt  = (float) juce::jlimit (0.0, 0.1, (now - lastFrameTime) * 0.001);
     lastFrameTime = now;
 
@@ -2342,7 +2360,8 @@ void VisualizerComponent::renderOpenGL()
     if (ownsOutput)
         processor.syphonHasClients.store (sending);
 
-    const auto offscreen = sending || recording || width != viewWidth || height != viewHeight;
+    // With a frame rate limit, the picture is kept so it can be shown again between frames.
+    const auto offscreen = sending || recording || frameRateLimit > 0.0 || width != viewWidth || height != viewHeight;
     if (offscreen)
         ensureOutputTarget (width, height);
 
@@ -2389,26 +2408,7 @@ void VisualizerComponent::renderOpenGL()
         if (recording)
             captureFrame (width, height);
 
-        // Fit the picture into the view, keeping its shape.
-        const auto fit = juce::jmin ((double) viewWidth / width, (double) viewHeight / height);
-        const auto shownWidth  = juce::roundToInt (width * fit), shownHeight = juce::roundToInt (height * fit);
-        const auto x = (viewWidth - shownWidth) / 2, y = (viewHeight - shownHeight) / 2;
-        const auto exact = shownWidth == width && shownHeight == height;
-
-        glBindFramebuffer (GL_FRAMEBUFFER, (GLuint) screenFramebuffer);
-        if (shownWidth != viewWidth || shownHeight != viewHeight)
-        {
-            glViewport (0, 0, viewWidth, viewHeight);
-            glClearColor (0.0f, 0.0f, 0.0f, 1.0f);
-            glClear (GL_COLOR_BUFFER_BIT);
-        }
-
-        glBindFramebuffer (GL_READ_FRAMEBUFFER, outputTarget.framebuffer);
-        glBindFramebuffer (GL_DRAW_FRAMEBUFFER, (GLuint) screenFramebuffer);
-        glBlitFramebuffer (0, 0, width, height, x, y, x + shownWidth, y + shownHeight,
-                           GL_COLOR_BUFFER_BIT, exact ? GL_NEAREST : GL_LINEAR);
-        glBindFramebuffer (GL_FRAMEBUFFER, (GLuint) screenFramebuffer);
-        glViewport (0, 0, viewWidth, viewHeight);
+        blitOutputToScreen (viewWidth, viewHeight, (GLuint) screenFramebuffer);
 
         if (sending)
             syphon.publish (outputTarget.texture, width, height);
@@ -2416,6 +2416,50 @@ void VisualizerComponent::renderOpenGL()
 
     glBindTexture (GL_TEXTURE_2D, 0);
     currentTarget = 1 - currentTarget;
+    lastFrameKept = offscreen;
+    lastViewSize = { viewWidth, viewHeight };
+}
+
+// Copies the finished picture to the screen, fitted to the view and keeping its shape.
+void VisualizerComponent::blitOutputToScreen (int viewWidth, int viewHeight, GLuint screenFramebuffer)
+{
+    const auto width = outputWidth, height = outputHeight;
+    const auto fit = juce::jmin ((double) viewWidth / width, (double) viewHeight / height);
+    const auto shownWidth  = juce::roundToInt (width * fit), shownHeight = juce::roundToInt (height * fit);
+    const auto x = (viewWidth - shownWidth) / 2, y = (viewHeight - shownHeight) / 2;
+    const auto exact = shownWidth == width && shownHeight == height;
+
+    glBindFramebuffer (GL_FRAMEBUFFER, screenFramebuffer);
+    if (shownWidth != viewWidth || shownHeight != viewHeight)
+    {
+        glViewport (0, 0, viewWidth, viewHeight);
+        glClearColor (0.0f, 0.0f, 0.0f, 1.0f);
+        glClear (GL_COLOR_BUFFER_BIT);
+    }
+
+    glBindFramebuffer (GL_READ_FRAMEBUFFER, outputTarget.framebuffer);
+    glBindFramebuffer (GL_DRAW_FRAMEBUFFER, screenFramebuffer);
+    glBlitFramebuffer (0, 0, width, height, x, y, x + shownWidth, y + shownHeight,
+                       GL_COLOR_BUFFER_BIT, exact ? GL_NEAREST : GL_LINEAR);
+    glBindFramebuffer (GL_FRAMEBUFFER, screenFramebuffer);
+    glViewport (0, 0, viewWidth, viewHeight);
+}
+
+// Between frames under a frame rate limit: the last picture again. False if there isn't one
+// to show (it went straight to the screen, or the view has changed size since).
+bool VisualizerComponent::showLastFrame()
+{
+    const auto scale = context.getRenderingScale();
+    const juce::Point<int> viewSize { juce::jmax (1, juce::roundToInt (scale * logicalWidth.load())),
+                                      juce::jmax (1, juce::roundToInt (scale * logicalHeight.load())) };
+
+    if (! lastFrameKept || outputTarget.framebuffer == 0 || viewSize != lastViewSize)
+        return false;
+
+    GLint screenFramebuffer = 0;
+    glGetIntegerv (GL_FRAMEBUFFER_BINDING, &screenFramebuffer);
+    blitOutputToScreen (viewSize.x, viewSize.y, (GLuint) screenFramebuffer);
+    return true;
 }
 
 // Only one view per plugin instance sends over Syphon and records: the first one that
