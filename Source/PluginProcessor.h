@@ -129,6 +129,7 @@ public:
     void stepChoice (const juce::String& paramID, int delta);
     void randomiseChoice (const juce::String& paramID);
     void randomiseLook();   // MilkDrop-style "random preset": scene, palette and shape controls
+    void mutateLook();      // a nearby variation: nudges the shape and colour controls, sometimes the palette
 
     // Message thread: puts the media back upright, centred and unzoomed (its angle from Spin
     // lives in each view; they reset when this count changes).

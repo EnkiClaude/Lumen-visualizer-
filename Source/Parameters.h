@@ -216,6 +216,21 @@ namespace Params
     inline const juce::String analyseBus  { "analyseBus" };
 
     //==============================================================================
+    // Perform: momentary pads, blackout and the A/B crossfader. These belong to the
+    // performance, not to a look, so presets, Randomise and Mutate leave them alone.
+    inline const juce::String perfStrobe { "perfStrobe" }, perfInvert { "perfInvert" }, perfPunch { "perfPunch" },
+                              perfFreeze { "perfFreeze" }, perfFlash { "perfFlash" };
+    inline const juce::String strobeRate { "strobeRate" }, blackout { "blackout" }, blackoutFade { "blackoutFade" },
+                              crossfade { "crossfade" };
+    inline const juce::StringArray strobeRateNames { "1/4", "1/8", "1/16", "1/32" };
+    inline constexpr double strobeRatePerBeat[] { 1.0, 2.0, 4.0, 8.0 };
+
+    inline bool isPerformParameter (const juce::String& id)
+    {
+        return id.startsWith ("perf") || id == strobeRate || id == blackout || id == blackoutFade || id == crossfade;
+    }
+
+    //==============================================================================
     // Modulation matrix: each slot routes one source to one visual parameter.
     inline constexpr int numModSlots = 12;
 
@@ -450,6 +465,22 @@ namespace Params
             mod->addChild (std::make_unique<juce::AudioParameterBool> (juce::ParameterID { slotBothWays (s), 1 },
                                                                        "Mod " + juce::String (s + 1) + " Both Ways", false));
         layout.add (std::move (mod));
+
+        auto perform = std::make_unique<juce::AudioProcessorParameterGroup> ("perform", "Perform", "|");
+        perform->addChild (std::make_unique<juce::AudioParameterBool> (juce::ParameterID { perfStrobe, 1 }, "Strobe", false));
+        perform->addChild (std::make_unique<juce::AudioParameterBool> (juce::ParameterID { perfInvert, 1 }, "Invert", false));
+        perform->addChild (std::make_unique<juce::AudioParameterBool> (juce::ParameterID { perfPunch, 1 }, "Zoom Punch", false));
+        perform->addChild (std::make_unique<juce::AudioParameterBool> (juce::ParameterID { perfFreeze, 1 }, "Freeze", false));
+        perform->addChild (std::make_unique<juce::AudioParameterBool> (juce::ParameterID { perfFlash, 1 }, "White Flash", false));
+        perform->addChild (std::make_unique<juce::AudioParameterChoice> (juce::ParameterID { strobeRate, 1 }, "Strobe Rate", strobeRateNames, 2));
+        perform->addChild (std::make_unique<juce::AudioParameterBool> (juce::ParameterID { blackout, 1 }, "Blackout", false));
+        perform->addChild (std::make_unique<juce::AudioParameterFloat> (juce::ParameterID { blackoutFade, 1 }, "Blackout Fade",
+                                                                        juce::NormalisableRange<float> (0.0f, 4.0f, 0.0f, 0.6f), 1.0f,
+                                                                        juce::AudioParameterFloatAttributes().withLabel ("s")
+                                                                            .withStringFromValueFunction ([] (float v, int) { return juce::String (v, 1) + " s"; })));
+        perform->addChild (std::make_unique<juce::AudioParameterFloat> (juce::ParameterID { crossfade, 1 }, "Crossfade",
+                                                                        juce::NormalisableRange<float> (0.0f, 1.0f), 0.0f, twoDecimals()));
+        layout.add (std::move (perform));
 
         return layout;
     }

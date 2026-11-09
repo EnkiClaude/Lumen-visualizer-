@@ -125,6 +125,10 @@ private:
     SyphonOutput syphon;
     Target outputTarget;
     int outputWidth = 0, outputHeight = 0;
+    // Perform pads and blackout (see renderOpenGL)
+    float punchLevel = 0.0f, flashLevel = 0.0f, blackoutLevel = 0.0f, strobeDark = 0.0f;
+    juce::uint32 lastFinalTexture = 0;   // the last finished picture, held by Freeze
+    juce::Point<int> lastFinalSize;
     double nextFrameDue = 0.0;           // under a frame rate limit
     bool lastFrameKept = false;          // the last frame is in outputTarget (see showLastFrame)
     juce::Point<int> lastViewSize;

@@ -1037,15 +1037,20 @@ namespace
         uniform float uCornerTint;
         uniform vec3  uShade[4];        // corner tints: top left, top right, bottom left, bottom right
         uniform vec4  uFilters;         // brighten, darken, solarize, invert (0 or 1)
+        uniform float uPunch;           // Perform pads: Zoom Punch 0..1
+        uniform float uInvert;          //   Invert 0 or 1
+        uniform float uWhite;           //   White Flash 0..1
+        uniform float uDark;            //   strobe and blackout: 1 = black
 
         void main()
         {
             vec2 st = gl_FragCoord.xy / uResolution;
-            vec3 col = texture2D (uImage, st).rgb;
+            vec2 uv = (st - 0.5) / (1.0 + uPunch * 0.35) + 0.5;   // Zoom Punch: a quick push in
+            vec3 col = texture2D (uImage, uv).rgb;
 
             if (uVideoEcho > 0.001)
             {
-                vec2 e = (st - 0.5) / uVideoEchoZoom + 0.5;
+                vec2 e = (uv - 0.5) / uVideoEchoZoom + 0.5;
                 if (mod (uVideoEchoOrient, 2.0) > 0.5) e.x = 1.0 - e.x;
                 if (uVideoEchoOrient > 1.5)            e.y = 1.0 - e.y;
                 col = mix (col, texture2D (uImage, e).rgb, uVideoEcho);
@@ -1057,9 +1062,9 @@ namespace
                 col *= mix (vec3 (1.0), shade, uCornerTint);
             }
 
-            vec2 uv = st - 0.5;
-            uv.x *= uResolution.x / uResolution.y;
-            col *= 1.0 - 0.5 * dot (uv, uv);
+            vec2 vig = st - 0.5;
+            vig.x *= uResolution.x / uResolution.y;
+            col *= 1.0 - 0.5 * dot (vig, vig);
             col = col * (1.0 + uFlash * 1.5) + uFlash * 0.12;   // brighten what's there, plus a little white
 
             // MilkDrop's filters, as its blend passes compute them
@@ -1071,6 +1076,10 @@ namespace
                 if (uFilters.z > 0.5) col = 2.0 * col * (1.0 - col);           // solarize
                 if (uFilters.w > 0.5) col = 1.0 - col;                         // invert
             }
+
+            col = mix (col, 1.0 - clamp (col, 0.0, 1.0), uInvert);
+            col = mix (col, vec3 (1.0), uWhite);
+            col *= 1.0 - uDark;
 
             gl_FragColor = vec4 (col, 1.0);
         }
@@ -1320,6 +1329,16 @@ bool VisualizerComponent::keyPressed (const juce::KeyPress& key)
     else if (code == juce::KeyPress::upKey   || ch == 'p')                     processor.stepChoice (Params::palette, 1);
     else if (code == juce::KeyPress::downKey)                                  processor.stepChoice (Params::palette, -1);
     else if (ch == 'r')                                                        processor.randomiseLook();
+    else if (ch == 'm')                                                        processor.mutateLook();
+    else if (ch == 'b')   // blackout on / off
+    {
+        if (auto* param = processor.state.getParameter (Params::blackout))
+        {
+            param->beginChangeGesture();
+            param->setValueNotifyingHost (param->getValue() > 0.5f ? 0.0f : 1.0f);
+            param->endChangeGesture();
+        }
+    }
     else if (ch == 'f' && onToggleFullScreen != nullptr)                       onToggleFullScreen();
     else if (code == juce::KeyPress::escapeKey && onExitFullScreen != nullptr) onExitFullScreen();
     else if (ch >= '0' && ch <= '9')   // 1-9 and 0: the first ten scenes
@@ -1943,6 +1962,7 @@ void VisualizerComponent::ensureTargets (int width, int height)
 
 void VisualizerComponent::releaseTargets()
 {
+    lastFinalTexture = 0;   // Freeze can't hold a picture that's gone
     for (auto& target : targets)
     {
         if (target.framebuffer != 0) glDeleteFramebuffers (1, &target.framebuffer);
@@ -1985,6 +2005,7 @@ void VisualizerComponent::ensureMediaTargets (int width, int height)
 
 void VisualizerComponent::releaseMediaTargets()
 {
+    lastFinalTexture = 0;   // Freeze can't hold a picture that's gone
     for (auto* target : { &mediaTargets[0], &mediaTargets[1], &compositeTarget })
     {
         if (target->framebuffer != 0) glDeleteFramebuffers (1, &target->framebuffer);
@@ -2125,6 +2146,24 @@ void VisualizerComponent::renderOpenGL()
     updateTransitions (dt);
     updateMediaTexture();
 
+    // Perform pads and blackout. The pads act on the finished picture, so they hit the scene,
+    // media and trails alike; Zoom Punch and White Flash ease off when released.
+    auto held = [this] (const juce::String& id) { return processor.state.getRawParameterValue (id)->load() > 0.5f; };
+    const auto punchHeld = held (perfPunch);
+    punchLevel += ((punchHeld ? 1.0f : 0.0f) - punchLevel) * (1.0f - std::exp (-dt / (punchHeld ? 0.035f : 0.18f)));
+    flashLevel  = held (perfFlash) ? 1.0f : flashLevel * std::exp (-dt / 0.12f);
+
+    const auto fadeTime = processor.state.getRawParameterValue (blackoutFade)->load();
+    const auto blackoutTarget = held (blackout) ? 1.0f : 0.0f;
+    blackoutLevel = fadeTime < 0.01f ? blackoutTarget
+                                     : blackoutLevel + juce::jlimit (-dt / fadeTime, dt / fadeTime, blackoutTarget - blackoutLevel);
+
+    // Strobe: black on the off half of each step, in time with the beat.
+    const auto strobeIndex = juce::jlimit (0, (int) std::size (strobeRatePerBeat) - 1,
+                                           (int) processor.state.getRawParameterValue (strobeRate)->load());
+    const auto strobePhase = analyzer.getBeatsNow() * strobeRatePerBeat[strobeIndex];
+    strobeDark = held (perfStrobe) && strobePhase - std::floor (strobePhase) >= 0.5 ? 1.0f : 0.0f;
+
     const auto scale      = context.getRenderingScale();   // 2.0 on Retina displays
     const auto viewWidth  = juce::jmax (1, juce::roundToInt (scale * logicalWidth.load()));
     const auto viewHeight = juce::jmax (1, juce::roundToInt (scale * logicalHeight.load()));
@@ -2174,183 +2213,194 @@ void VisualizerComponent::renderOpenGL()
     const auto& source = targets[(size_t) (1 - currentTarget)];
     const auto& dest   = targets[(size_t) currentTarget];
 
-    // --- Pass 0: a loaded 3D model is drawn first and used as the media picture
-    const auto showModel = processor.media.isModel() && modelIndexCount > 0 && modelShader != nullptr;
-    if (showModel)
-        renderModel (width, height, v, dt);
+    // Freeze: hold the last picture (the pads, blackout and overlays still work over it).
+    // A resize while frozen draws afresh, since the held picture went with the old buffers.
+    const auto frozen = held (perfFreeze) && lastFinalTexture != 0 && lastFinalSize == juce::Point<int> { width, height };
+    auto finalTexture = lastFinalTexture;
 
-    // --- Pass 0b: the Particle Fluid scene runs its simulation and draws its own image
-    constexpr int particleSceneIndex = 13;
-    juce::uint32 particleTexture = 0;
-    const auto paletteStops = paletteStopsFlat();
-
-    if (sceneTo == particleSceneIndex || (sceneMix < 0.999f && sceneFrom == particleSceneIndex))
+    if (! frozen)
     {
-        ParticleSystem::Settings ps;
-        const auto countIndex = juce::jlimit (0, (int) std::size (Params::particleTextureSizes) - 1,
-                                              (int) processor.state.getRawParameterValue (Params::particleCount)->load());
-        ps.textureSize  = Params::particleTextureSizes[countIndex];
-        ps.gravity      = (v[particleGravity] - 0.5f) * 2.0f;
-        ps.flow         = v[particleFlow];
-        ps.viscosity    = v[particleViscosity];
-        ps.size         = v[particleSize];
-        ps.push         = v[particlePush];
-        ps.speed        = 0.4f + v[speed] * 2.0f;
-        ps.complexity   = v[complexity];
-        ps.low          = analyzer.getSource (srcLow);
-        ps.mid          = analyzer.getSource (srcMid);
-        ps.high         = analyzer.getSource (srcHigh);
-        ps.onset        = analyzer.getSource (srcOnset);
-        ps.hueOffset    = v[hue] + hueDrift;
-        ps.paletteStops = paletteStops.data();
-        particleTexture = particles.render (context, ps, width, height, dt);
-        if (particleTexture == 0 && particles.getError().isNotEmpty())
-            setShaderError ("Particle Fluid: " + particles.getError());
-    }
+        // --- Pass 0: a loaded 3D model is drawn first and used as the media picture
+        const auto showModel = processor.media.isModel() && modelIndexCount > 0 && modelShader != nullptr;
+        if (showModel)
+            renderModel (width, height, v, dt);
 
-    // The media channel's inputs: the picture, video frame or model, and its proportions.
-    const auto mediaMode = (int) processor.state.getRawParameterValue (Params::mediaMode)->load();
-    const auto rotate = (int) processor.state.getRawParameterValue (Params::mediaRotate)->load();
-    const auto turns = ((showModel ? 0 : mediaFileTurns) + rotate) % 4;
-    const auto hasFrame = showModel || (processor.media.hasMedia() && mediaWidth > 0);
-    const auto showMedia = hasFrame && mediaMode != mediaOff && mediaShader != nullptr && compositeShader != nullptr;
-    const auto showScene = ! showMedia || mediaMode == mediaOverScene;
+        // --- Pass 0b: the Particle Fluid scene runs its simulation and draws its own image
+        constexpr int particleSceneIndex = 13;
+        juce::uint32 particleTexture = 0;
+        const auto paletteStops = paletteStopsFlat();
 
-    // The model's buffer is exactly the view's size; pictures keep their own proportions,
-    // less any black bars baked into the file (when Auto-Crop is on).
-    const auto pictureWidth  = showModel ? (float) width  : (float) mediaWidth;
-    const auto pictureHeight = showModel ? (float) height : (float) mediaHeight;
-    const auto autoCrop = processor.state.getRawParameterValue (Params::mediaAutoCrop)->load() > 0.5f;
-    const auto crop = (showModel || ! autoCrop) ? juce::Rectangle<float> (0.0f, 0.0f, 1.0f, 1.0f) : mediaContent;
-    const auto croppedWidth  = pictureWidth  * crop.getWidth();
-    const auto croppedHeight = juce::jmax (1.0f, pictureHeight * crop.getHeight());
+        if (sceneTo == particleSceneIndex || (sceneMix < 0.999f && sceneFrom == particleSceneIndex))
+        {
+            ParticleSystem::Settings ps;
+            const auto countIndex = juce::jlimit (0, (int) std::size (Params::particleTextureSizes) - 1,
+                                                  (int) processor.state.getRawParameterValue (Params::particleCount)->load());
+            ps.textureSize  = Params::particleTextureSizes[countIndex];
+            ps.gravity      = (v[particleGravity] - 0.5f) * 2.0f;
+            ps.flow         = v[particleFlow];
+            ps.viscosity    = v[particleViscosity];
+            ps.size         = v[particleSize];
+            ps.push         = v[particlePush];
+            ps.speed        = 0.4f + v[speed] * 2.0f;
+            ps.complexity   = v[complexity];
+            ps.low          = analyzer.getSource (srcLow);
+            ps.mid          = analyzer.getSource (srcMid);
+            ps.high         = analyzer.getSource (srcHigh);
+            ps.onset        = analyzer.getSource (srcOnset);
+            ps.hueOffset    = v[hue] + hueDrift;
+            ps.paletteStops = paletteStops.data();
+            particleTexture = particles.render (context, ps, width, height, dt);
+            if (particleTexture == 0 && particles.getError().isNotEmpty())
+                setShaderError ("Particle Fluid: " + particles.getError());
+        }
 
-    const auto layers = processor.getEffectLayers();
-    std::array<GLfloat, Params::numEffectLayers> layerTypes, layerAmounts;
-    for (size_t l = 0; l < layers.size(); ++l)
-    {
-        layerTypes[l]   = (GLfloat) layers[l].type;
-        layerAmounts[l] = layers[l].amount;
-    }
+        // The media channel's inputs: the picture, video frame or model, and its proportions.
+        const auto mediaMode = (int) processor.state.getRawParameterValue (Params::mediaMode)->load();
+        const auto rotate = (int) processor.state.getRawParameterValue (Params::mediaRotate)->load();
+        const auto turns = ((showModel ? 0 : mediaFileTurns) + rotate) % 4;
+        const auto hasFrame = showModel || (processor.media.hasMedia() && mediaWidth > 0);
+        const auto showMedia = hasFrame && mediaMode != mediaOff && mediaShader != nullptr && compositeShader != nullptr;
+        const auto showScene = ! showMedia || mediaMode == mediaOverScene;
 
-    std::array<float, AudioAnalyzer::waveformSize> waveform;
-    analyzer.getWaveform (waveform.data());
+        // The model's buffer is exactly the view's size; pictures keep their own proportions,
+        // less any black bars baked into the file (when Auto-Crop is on).
+        const auto pictureWidth  = showModel ? (float) width  : (float) mediaWidth;
+        const auto pictureHeight = showModel ? (float) height : (float) mediaHeight;
+        const auto autoCrop = processor.state.getRawParameterValue (Params::mediaAutoCrop)->load() > 0.5f;
+        const auto crop = (showModel || ! autoCrop) ? juce::Rectangle<float> (0.0f, 0.0f, 1.0f, 1.0f) : mediaContent;
+        const auto croppedWidth  = pictureWidth  * crop.getWidth();
+        const auto croppedHeight = juce::jmax (1.0f, pictureHeight * crop.getHeight());
 
-    // Uniforms both channels use: time, palette, waveform and audio.
-    auto setShared = [&] (juce::OpenGLShaderProgram& shader)
-    {
-        shader.setUniform ("uResolution", (GLfloat) width, (GLfloat) height);
-        shader.setUniform ("uTime",       time);
-        shader.setUniform ("uHueOffset",  v[hue] + hueDrift);
-        shader.setUniform ("uLow",        analyzer.getSource (srcLow));
-        shader.setUniform ("uMid",        analyzer.getSource (srcMid));
-        shader.setUniform ("uHigh",       analyzer.getSource (srcHigh));
-        shader.setUniform ("uLevel",      analyzer.getSource (srcLevel));
-        shader.setUniform ("uWave", waveform.data(), (GLsizei) waveform.size());
-        glUniform3fv (glGetUniformLocation (shader.getProgramID(), "uStops"), Palettes::numStops, paletteStops.data());
-    };
+        const auto layers = processor.getEffectLayers();
+        std::array<GLfloat, Params::numEffectLayers> layerTypes, layerAmounts;
+        for (size_t l = 0; l < layers.size(); ++l)
+        {
+            layerTypes[l]   = (GLfloat) layers[l].type;
+            layerAmounts[l] = layers[l].amount;
+        }
 
-    // --- Pass 1: the scene channel, with its echo, into the offscreen buffer
-    if (showScene)
-    {
-        glBindFramebuffer (GL_FRAMEBUFFER, dest.framebuffer);
-        glViewport (0, 0, width, height);
-        glActiveTexture (GL_TEXTURE2);
-        glBindTexture (GL_TEXTURE_2D, particleTexture);
-        glActiveTexture (GL_TEXTURE0);
-        glBindTexture (GL_TEXTURE_2D, source.texture);
+        std::array<float, AudioAnalyzer::waveformSize> waveform;
+        analyzer.getWaveform (waveform.data());
 
-        sceneShader->use();
-        setShared (*sceneShader);
-        sceneShader->setUniform ("uPrev",       0);
-        sceneShader->setUniform ("uParticles",  2);
-        sceneShader->setUniform ("uAngle",      angle);
-        sceneShader->setUniform ("uZoom",       v[zoom]);
-        sceneShader->setUniform ("uWarp",       v[warp]);
-        sceneShader->setUniform ("uSegments",   std::round (1.0f + v[kaleido] * 11.0f));
-        sceneShader->setUniform ("uSaturation", v[saturation]);
-        sceneShader->setUniform ("uBrightness", v[brightness]);
-        sceneShader->setUniform ("uComplexity", v[complexity]);
-        sceneShader->setUniform ("uTrails",     v[trails]);
-        sceneShader->setUniform ("uEchoZoom",   v[echoZoom]);
-        sceneShader->setUniform ("uEchoTwist",  v[echoTwist]);
-        sceneShader->setUniform ("uWaveAmount", v[wave]);
-        sceneShader->setUniform ("uSceneA",     (GLfloat) sceneFrom);
-        sceneShader->setUniform ("uSceneB",     (GLfloat) sceneTo);
-        sceneShader->setUniform ("uSceneMix",   sceneMix);
-        sceneShader->setUniform ("uTransitionStyle", (GLfloat) transitionStyle);
-        sceneShader->setUniform ("uTransitionSeed",  transitionSeed.x, transitionSeed.y);
-        sceneShader->setUniform ("uWaveShape",  processor.state.getRawParameterValue (Params::waveShape)->load());
+        // Uniforms both channels use: time, palette, waveform and audio.
+        auto setShared = [&] (juce::OpenGLShaderProgram& shader)
+        {
+            shader.setUniform ("uResolution", (GLfloat) width, (GLfloat) height);
+            shader.setUniform ("uTime",       time);
+            shader.setUniform ("uHueOffset",  v[hue] + hueDrift);
+            shader.setUniform ("uLow",        analyzer.getSource (srcLow));
+            shader.setUniform ("uMid",        analyzer.getSource (srcMid));
+            shader.setUniform ("uHigh",       analyzer.getSource (srcHigh));
+            shader.setUniform ("uLevel",      analyzer.getSource (srcLevel));
+            shader.setUniform ("uWave", waveform.data(), (GLsizei) waveform.size());
+            glUniform3fv (glGetUniformLocation (shader.getProgramID(), "uStops"), Palettes::numStops, paletteStops.data());
+        };
 
-        // The MilkDrop motion controls, mapped to MilkDrop's own ranges (0.5 = neutral)
-        sceneShader->setUniform ("uEchoCurve",   std::pow (2.0f, (v[echoCurve] - 0.5f) * 4.0f));
-        sceneShader->setUniform ("uEchoStretch", 1.0f + (v[echoStretchX] - 0.5f) * 0.1f, 1.0f + (v[echoStretchY] - 0.5f) * 0.1f);
-        sceneShader->setUniform ("uEchoCentre",  v[echoCentreX], v[echoCentreY]);
-        sceneShader->setUniform ("uEchoDrift",   (v[echoDriftX] - 0.5f) * 0.03f, (v[echoDriftY] - 0.5f) * 0.03f);
-        sceneShader->setUniform ("uEchoWarp",    v[echoWarp] * 6.0f);
-        sceneShader->setUniform ("uWarpTime",    warpTime);
-        sceneShader->setUniform ("uWarpScaleInverse", 1.0f / std::pow (4.0f, (v[echoWarpSize] - 0.5f) * 2.0f));
-        sceneShader->setUniform ("uWarpFactors", 11.68f + 4.0f * std::cos (warpTime * 1.413f + 10.0f),
-                                                 8.77f  + 3.0f * std::cos (warpTime * 1.113f + 7.0f),
-                                                 10.54f + 3.0f * std::cos (warpTime * 1.233f + 3.0f),
-                                                 11.49f + 4.0f * std::cos (warpTime * 0.933f + 5.0f));
-        sceneShader->setUniform ("uDarkenCentre", processor.state.getRawParameterValue (Params::darkenCentre)->load());
-        drawQuad();
-    }
+        // --- Pass 1: the scene channel, with its echo, into the offscreen buffer
+        if (showScene)
+        {
+            glBindFramebuffer (GL_FRAMEBUFFER, dest.framebuffer);
+            glViewport (0, 0, width, height);
+            glActiveTexture (GL_TEXTURE2);
+            glBindTexture (GL_TEXTURE_2D, particleTexture);
+            glActiveTexture (GL_TEXTURE0);
+            glBindTexture (GL_TEXTURE_2D, source.texture);
 
-    auto finalTexture = dest.texture;
+            sceneShader->use();
+            setShared (*sceneShader);
+            sceneShader->setUniform ("uPrev",       0);
+            sceneShader->setUniform ("uParticles",  2);
+            sceneShader->setUniform ("uAngle",      angle);
+            sceneShader->setUniform ("uZoom",       v[zoom]);
+            sceneShader->setUniform ("uWarp",       v[warp]);
+            sceneShader->setUniform ("uSegments",   std::round (1.0f + v[kaleido] * 11.0f));
+            sceneShader->setUniform ("uSaturation", v[saturation]);
+            sceneShader->setUniform ("uBrightness", v[brightness]);
+            sceneShader->setUniform ("uComplexity", v[complexity]);
+            sceneShader->setUniform ("uTrails",     v[trails]);
+            sceneShader->setUniform ("uEchoZoom",   v[echoZoom]);
+            sceneShader->setUniform ("uEchoTwist",  v[echoTwist]);
+            sceneShader->setUniform ("uWaveAmount", v[wave]);
+            sceneShader->setUniform ("uSceneA",     (GLfloat) sceneFrom);
+            sceneShader->setUniform ("uSceneB",     (GLfloat) sceneTo);
+            sceneShader->setUniform ("uSceneMix",   sceneMix);
+            sceneShader->setUniform ("uTransitionStyle", (GLfloat) transitionStyle);
+            sceneShader->setUniform ("uTransitionSeed",  transitionSeed.x, transitionSeed.y);
+            sceneShader->setUniform ("uWaveShape",  processor.state.getRawParameterValue (Params::waveShape)->load());
 
-    if (showMedia)
-    {
-        // --- Pass 1b: the media channel: effect layers, its own transform, colour and trails
-        ensureMediaTargets (width, height);
-        const auto& mediaSource = mediaTargets[(size_t) (1 - currentMediaTarget)];
-        const auto& mediaDest   = mediaTargets[(size_t) currentMediaTarget];
+            // The MilkDrop motion controls, mapped to MilkDrop's own ranges (0.5 = neutral)
+            sceneShader->setUniform ("uEchoCurve",   std::pow (2.0f, (v[echoCurve] - 0.5f) * 4.0f));
+            sceneShader->setUniform ("uEchoStretch", 1.0f + (v[echoStretchX] - 0.5f) * 0.1f, 1.0f + (v[echoStretchY] - 0.5f) * 0.1f);
+            sceneShader->setUniform ("uEchoCentre",  v[echoCentreX], v[echoCentreY]);
+            sceneShader->setUniform ("uEchoDrift",   (v[echoDriftX] - 0.5f) * 0.03f, (v[echoDriftY] - 0.5f) * 0.03f);
+            sceneShader->setUniform ("uEchoWarp",    v[echoWarp] * 6.0f);
+            sceneShader->setUniform ("uWarpTime",    warpTime);
+            sceneShader->setUniform ("uWarpScaleInverse", 1.0f / std::pow (4.0f, (v[echoWarpSize] - 0.5f) * 2.0f));
+            sceneShader->setUniform ("uWarpFactors", 11.68f + 4.0f * std::cos (warpTime * 1.413f + 10.0f),
+                                                     8.77f  + 3.0f * std::cos (warpTime * 1.113f + 7.0f),
+                                                     10.54f + 3.0f * std::cos (warpTime * 1.233f + 3.0f),
+                                                     11.49f + 4.0f * std::cos (warpTime * 0.933f + 5.0f));
+            sceneShader->setUniform ("uDarkenCentre", processor.state.getRawParameterValue (Params::darkenCentre)->load());
+            drawQuad();
+        }
 
-        glBindFramebuffer (GL_FRAMEBUFFER, mediaDest.framebuffer);
-        glViewport (0, 0, width, height);
-        glActiveTexture (GL_TEXTURE1);
-        glBindTexture (GL_TEXTURE_2D, showModel ? modelTarget.texture : mediaTexture);
-        glActiveTexture (GL_TEXTURE0);
-        glBindTexture (GL_TEXTURE_2D, mediaSource.texture);
+        finalTexture = dest.texture;
 
-        mediaShader->use();
-        setShared (*mediaShader);
-        mediaShader->setUniform ("uPrev",            0);
-        mediaShader->setUniform ("uMedia",           1);
-        mediaShader->setUniform ("uMediaTurns",      (GLfloat) turns);
-        mediaShader->setUniform ("uMediaAspect",     turns % 2 == 0 ? croppedWidth / croppedHeight : croppedHeight / croppedWidth);
-        mediaShader->setUniform ("uMediaFit",        processor.state.getRawParameterValue (Params::mediaFit)->load());
-        mediaShader->setUniform ("uMediaEdges",      processor.state.getRawParameterValue (Params::mediaEdges)->load());
-        mediaShader->setUniform ("uMediaCrop",       crop.getX(), crop.getY(), crop.getRight(), crop.getBottom());
-        mediaShader->setUniform ("uMediaZoom",       v[mediaZoom]);
-        mediaShader->setUniform ("uMediaAngle",      mediaAngle);
-        mediaShader->setUniform ("uMediaOffset",     v[mediaX] - 0.5f, v[mediaY] - 0.5f);
-        mediaShader->setUniform ("uMediaWarp",       v[mediaWarp]);
-        mediaShader->setUniform ("uMediaTrails",     v[mediaTrails]);
-        mediaShader->setUniform ("uMediaBrightness", v[mediaBrightness]);
-        mediaShader->setUniform ("uMediaSaturation", v[mediaSaturation]);
-        mediaShader->setUniform ("uFxType",   layerTypes.data(),   (GLsizei) layerTypes.size());
-        mediaShader->setUniform ("uFxAmount", layerAmounts.data(), (GLsizei) layerAmounts.size());
-        drawQuad();
-        currentMediaTarget = 1 - currentMediaTarget;
+        if (showMedia)
+        {
+            // --- Pass 1b: the media channel: effect layers, its own transform, colour and trails
+            ensureMediaTargets (width, height);
+            const auto& mediaSource = mediaTargets[(size_t) (1 - currentMediaTarget)];
+            const auto& mediaDest   = mediaTargets[(size_t) currentMediaTarget];
 
-        // --- Pass 1c: lay the media over the scene with its blend mode and opacity
-        glBindFramebuffer (GL_FRAMEBUFFER, compositeTarget.framebuffer);
-        glActiveTexture (GL_TEXTURE1);
-        glBindTexture (GL_TEXTURE_2D, mediaDest.texture);
-        glActiveTexture (GL_TEXTURE0);
-        glBindTexture (GL_TEXTURE_2D, dest.texture);
+            glBindFramebuffer (GL_FRAMEBUFFER, mediaDest.framebuffer);
+            glViewport (0, 0, width, height);
+            glActiveTexture (GL_TEXTURE1);
+            glBindTexture (GL_TEXTURE_2D, showModel ? modelTarget.texture : mediaTexture);
+            glActiveTexture (GL_TEXTURE0);
+            glBindTexture (GL_TEXTURE_2D, mediaSource.texture);
 
-        compositeShader->use();
-        compositeShader->setUniform ("uScene",      0);
-        compositeShader->setUniform ("uMediaImage", 1);
-        compositeShader->setUniform ("uResolution", (GLfloat) width, (GLfloat) height);
-        compositeShader->setUniform ("uSceneOn",    showScene ? 1.0f : 0.0f);
-        compositeShader->setUniform ("uOpacity",    v[mediaOpacity]);
-        compositeShader->setUniform ("uBlend",      processor.state.getRawParameterValue (Params::mediaBlend)->load());
-        drawQuad();
-        finalTexture = compositeTarget.texture;
+            mediaShader->use();
+            setShared (*mediaShader);
+            mediaShader->setUniform ("uPrev",            0);
+            mediaShader->setUniform ("uMedia",           1);
+            mediaShader->setUniform ("uMediaTurns",      (GLfloat) turns);
+            mediaShader->setUniform ("uMediaAspect",     turns % 2 == 0 ? croppedWidth / croppedHeight : croppedHeight / croppedWidth);
+            mediaShader->setUniform ("uMediaFit",        processor.state.getRawParameterValue (Params::mediaFit)->load());
+            mediaShader->setUniform ("uMediaEdges",      processor.state.getRawParameterValue (Params::mediaEdges)->load());
+            mediaShader->setUniform ("uMediaCrop",       crop.getX(), crop.getY(), crop.getRight(), crop.getBottom());
+            mediaShader->setUniform ("uMediaZoom",       v[mediaZoom]);
+            mediaShader->setUniform ("uMediaAngle",      mediaAngle);
+            mediaShader->setUniform ("uMediaOffset",     v[mediaX] - 0.5f, v[mediaY] - 0.5f);
+            mediaShader->setUniform ("uMediaWarp",       v[mediaWarp]);
+            mediaShader->setUniform ("uMediaTrails",     v[mediaTrails]);
+            mediaShader->setUniform ("uMediaBrightness", v[mediaBrightness]);
+            mediaShader->setUniform ("uMediaSaturation", v[mediaSaturation]);
+            mediaShader->setUniform ("uFxType",   layerTypes.data(),   (GLsizei) layerTypes.size());
+            mediaShader->setUniform ("uFxAmount", layerAmounts.data(), (GLsizei) layerAmounts.size());
+            drawQuad();
+            currentMediaTarget = 1 - currentMediaTarget;
+
+            // --- Pass 1c: lay the media over the scene with its blend mode and opacity
+            glBindFramebuffer (GL_FRAMEBUFFER, compositeTarget.framebuffer);
+            glActiveTexture (GL_TEXTURE1);
+            glBindTexture (GL_TEXTURE_2D, mediaDest.texture);
+            glActiveTexture (GL_TEXTURE0);
+            glBindTexture (GL_TEXTURE_2D, dest.texture);
+
+            compositeShader->use();
+            compositeShader->setUniform ("uScene",      0);
+            compositeShader->setUniform ("uMediaImage", 1);
+            compositeShader->setUniform ("uResolution", (GLfloat) width, (GLfloat) height);
+            compositeShader->setUniform ("uSceneOn",    showScene ? 1.0f : 0.0f);
+            compositeShader->setUniform ("uOpacity",    v[mediaOpacity]);
+            compositeShader->setUniform ("uBlend",      processor.state.getRawParameterValue (Params::mediaBlend)->load());
+            drawQuad();
+            finalTexture = compositeTarget.texture;
+        }
+
+        lastFinalTexture = finalTexture;
+        lastFinalSize = { width, height };
     }
 
     // --- Pass 2: offscreen buffer to the screen. While an app is receiving over Syphon or a
@@ -2378,6 +2428,10 @@ void VisualizerComponent::renderOpenGL()
     presentShader->setUniform ("uVideoEchoZoom",   1.0f + v[videoEchoZoom] * 2.0f);   // 1x to 3x, 2x in the middle (MilkDrop's default)
     presentShader->setUniform ("uVideoEchoOrient", processor.state.getRawParameterValue (Params::videoEchoOrient)->load());
     presentShader->setUniform ("uCornerTint",      v[cornerTint]);
+    presentShader->setUniform ("uPunch",    punchLevel);
+    presentShader->setUniform ("uInvert",   held (perfInvert) ? 1.0f : 0.0f);
+    presentShader->setUniform ("uWhite",    flashLevel);
+    presentShader->setUniform ("uDark",     1.0f - (1.0f - strobeDark) * (1.0f - blackoutLevel));   // strobe and blackout
     presentShader->setUniform ("uFilters", processor.state.getRawParameterValue (Params::filterBrighten)->load(),
                                            processor.state.getRawParameterValue (Params::filterDarken)->load(),
                                            processor.state.getRawParameterValue (Params::filterSolarize)->load(),
@@ -2415,7 +2469,8 @@ void VisualizerComponent::renderOpenGL()
     }
 
     glBindTexture (GL_TEXTURE_2D, 0);
-    currentTarget = 1 - currentTarget;
+    if (! frozen)
+        currentTarget = 1 - currentTarget;
     lastFrameKept = offscreen;
     lastViewSize = { viewWidth, viewHeight };
 }
@@ -2613,6 +2668,10 @@ void VisualizerComponent::drawOverlays (int width, int height, float dt)
     if (logoFade <= 0.0f && textFade <= 0.0f)
         return;
 
+    const auto visible = (1.0f - strobeDark) * (1.0f - blackoutLevel);   // blackout and strobe cover them too
+    if (visible <= 0.0f)
+        return;
+
     auto upload = [] (juce::uint32& texture, juce::uint32& textureId, juce::uint32 id, const Overlays::Picture* picture)
     {
         if (textureId == id)
@@ -2720,8 +2779,8 @@ void VisualizerComponent::drawOverlays (int width, int height, float dt)
         drawQuad();
     };
 
-    if (snapshot.logo != nullptr) draw (logoTexture, logoRect, logoFade * param (Params::logoOpacity));
-    if (snapshot.text != nullptr) draw (textTexture, textRect, textFade * param (Params::textOpacity));
+    if (snapshot.logo != nullptr) draw (logoTexture, logoRect, visible * logoFade * param (Params::logoOpacity));
+    if (snapshot.text != nullptr) draw (textTexture, textRect, visible * textFade * param (Params::textOpacity));
 
     glDisable (GL_BLEND);
 }

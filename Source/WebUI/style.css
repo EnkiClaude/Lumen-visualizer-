@@ -841,7 +841,7 @@ input[type="color"]::-webkit-color-swatch-wrapper { padding: 0; }
 input[type="color"]::-webkit-color-swatch { border: 0; border-radius: 999px; }
 
 /* Seven tabs: each as wide as its label, sharing what's left */
-.tabs button { flex: 1 0 auto; padding: 6px 4px; font-size: 11.5px; text-overflow: clip; }
+.tabs button { flex: 1 0 auto; padding: 6px 2px; font-size: 11px; text-overflow: clip; }   /* eight tabs across */
 
 /* ---------- Modulators ---------- */
 
@@ -1001,3 +1001,65 @@ h2.collapsed .chevron { transform: rotate(0deg); }
 }
 .filter-pill:hover { color: var(--label); }
 .filter-pill.on { background: linear-gradient(180deg, var(--pill-top), var(--pill-bottom)); box-shadow: var(--raised-shadow); color: #111114; font-weight: 600; }
+
+/* ---------- Perform: pads and blackout ---------- */
+
+.pads { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; padding: 10px 0 8px; }
+.pad {
+  position: relative;
+  height: 54px;
+  border: 0;
+  border-radius: 10px;
+  background: linear-gradient(180deg, #232327, #19191c);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07), 0 1px 0 rgba(0, 0, 0, 0.8), 0 4px 10px rgba(0, 0, 0, 0.45);
+  color: var(--secondary);
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  touch-action: none;
+  transition: background 0.08s, box-shadow 0.08s, color 0.08s, transform 0.08s;
+}
+.pad:hover { color: var(--label); }
+.pad.on {
+  color: #fff;
+  background: linear-gradient(180deg, #3d8bff, #2563d6);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35), 0 0 0 1px rgba(106, 168, 255, 0.6), 0 0 18px var(--accent-glow);
+  transform: translateY(1px);
+}
+.pad .badge, .blackout .badge { position: absolute; right: 5px; bottom: 4px; font-size: 9px; }
+.pad.armed, .blackout.armed { animation: pulse 1s ease-in-out infinite; }
+.learning .pad, .learning .blackout { outline: 1px dashed rgba(61, 139, 255, 0.45); outline-offset: -1px; cursor: crosshair; }
+
+.blackout {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  width: 100%;
+  height: 48px;
+  margin: 10px 0 6px;
+  border: 0;
+  border-radius: 12px;
+  background: linear-gradient(180deg, #232327, #19191c);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07), 0 1px 0 rgba(0, 0, 0, 0.8), 0 4px 10px rgba(0, 0, 0, 0.45);
+  color: var(--label);
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  transition: background 0.15s, box-shadow 0.15s;
+}
+.blackout-light {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: #3a1513;
+  box-shadow: inset 0 1px 1px rgba(0, 0, 0, 0.8);
+  transition: background 0.15s, box-shadow 0.15s;
+}
+.blackout.on {
+  background: linear-gradient(180deg, #3a1210, #240a09);
+  box-shadow: inset 0 1px 0 rgba(255, 120, 110, 0.18), 0 0 0 1px rgba(255, 90, 82, 0.55), 0 0 20px rgba(255, 90, 82, 0.35);
+}
+.blackout.on .blackout-light { background: var(--red); box-shadow: 0 0 10px rgba(255, 90, 82, 0.9); }

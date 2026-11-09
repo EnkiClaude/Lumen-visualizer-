@@ -141,6 +141,7 @@ juce::WebBrowserComponent::Options LumenEditor::createWebOptions()
 
     add ("stepChoice",    [this] (auto& a) { processor.stepChoice (a[0].toString(), (int) a[1]); return juce::var(); });
     add ("randomise",     [this] (auto&)   { processor.randomiseLook(); return juce::var(); });
+    add ("mutate",        [this] (auto&)   { processor.mutateLook(); return juce::var(); });
     add ("togglePopOut",  [this] (auto&)   { togglePopOut(); return juce::var(); });
     add ("setOscPort",    [this] (auto& a) { processor.setOscPort ((int) a[0]); return statusState(); });
     add ("learnStart",    [this] (auto& a) { processor.midiLearn.startLearning (a[0].toString()); return juce::var(); });

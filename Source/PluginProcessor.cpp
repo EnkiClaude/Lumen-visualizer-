@@ -412,6 +412,7 @@ void LumenProcessor::handleOscCommand (const juce::String& command, const juce::
     else if (command == "clip/add" && hasString)    addClips ({ juce::File (message[0].getString()) });
     else if (command == "preset/load" && hasString) presets.load (message[0].getString());
     else if (command == "preset/load")              presets.loadIndex (number - 1);
+    else if (command == "mutate")                   mutateLook();
     else if (command == "preset/next")              presets.step (1);
     else if (command == "preset/prev")              presets.step (-1);
     else if (command == "overlay/text" && hasString)
@@ -498,6 +499,27 @@ void LumenProcessor::randomiseLook()
 
     for (auto visual : Params::randomisable)
         setNormalised (Params::visualIds[visual], 0.15f + 0.7f * random.nextFloat());   // stay away from the extremes
+}
+
+void LumenProcessor::mutateLook()
+{
+    using namespace Params;
+
+    // Small moves, mostly: the sum of two randoms leans toward the middle of the range.
+    auto nudge = [this] (float range) { return (random.nextFloat() + random.nextFloat() - 1.0f) * range; };
+
+    for (auto visual : { zoom, warp, kaleido, complexity, trails, echoZoom, echoTwist, wave, saturation, echoWarp, echoCurve })
+    {
+        const auto current = state.getParameter (visualIds[visual])->getValue();
+        setNormalised (visualIds[visual], juce::jlimit (0.05f, 0.95f, current + nudge (0.14f)));
+    }
+
+    // Hue goes round the colour wheel, so it wraps instead of stopping at the ends.
+    const auto hueNow = state.getParameter (visualIds[hue])->getValue() + nudge (0.1f);
+    setNormalised (visualIds[hue], hueNow - std::floor (hueNow));
+
+    if (random.nextFloat() < 0.25f)
+        randomiseChoice (palette);
 }
 
 // Which N-bar block the music is in; changes exactly on the bar line.

@@ -15,7 +15,7 @@ const native = Object.fromEntries(
    "presetLoad", "presetStep", "presetSave", "presetDelete", "presetRefresh", "presetReveal",
    "clipAdd", "clipAddCurrent", "clipPlay", "clipStep", "clipRemove", "clipMove", "clipClear",
    "setSyphon", "cueSetEnabled", "cueSetTarget", "recordToggle", "recordSettings", "recordReveal", "setRenderScale", "setFrameRate",
-   "previewToggle", "logoChoose", "logoClear", "overlaySetText", "routeAdd", "mediaRecenter"]
+   "previewToggle", "mutate", "logoChoose", "logoClear", "overlaySetText", "routeAdd", "mediaRecenter"]
     .map((name) => [name, Juce.getNativeFunction(name)]));
 
 // Shorter labels than the host-facing parameter names, where those are long.
@@ -864,6 +864,70 @@ function applyRecordStatus(record) {
   $("#record-folder").textContent = record.folder;
 }
 
+// ---------------------------------------------------------------------------
+// Perform: pads, blackout and Mutate
+
+const padDefs = [
+  ["perfStrobe", "Strobe"], ["perfInvert", "Invert"], ["perfPunch", "Punch"],
+  ["perfFreeze", "Freeze"], ["perfFlash", "Flash"],
+];
+
+// A button bound to an on/off setting. Momentary: on while pressed (Shift-click latches).
+// Otherwise a toggle. It lights whenever the setting is on, however it was turned on.
+function bindPerformButton(button, id, { momentary }) {
+  const state = Juce.getSliderState(id);
+  const set = (on) => {
+    state.sliderDragStarted();
+    state.setNormalisedValue(on ? 1 : 0);
+    state.sliderDragEnded();
+  };
+  const render = () => button.classList.toggle("on", state.getNormalisedValue() > 0.5);
+  state.valueChangedEvent.addListener(render);
+  render();
+
+  let latched = false, pressed = false;
+  button.addEventListener("pointerdown", (event) => {
+    if (event.button !== 0) return;
+    if (learning) { native.learnStart(id); return; }
+    button.setPointerCapture(event.pointerId);
+    if (!momentary) { set(state.getNormalisedValue() <= 0.5); return; }
+    if (event.shiftKey) { latched = !latched; set(latched); return; }
+    latched = false;
+    pressed = true;
+    set(true);
+  });
+  const release = () => {
+    if (momentary && pressed && !latched) set(false);
+    pressed = false;
+  };
+  button.addEventListener("pointerup", release);
+  button.addEventListener("pointercancel", release);
+  button.addEventListener("contextmenu", () => { if (learning) native.learnClear(id); });
+
+  // Learn badges and the armed state come with the slider rows.
+  if (!sliderRows.has(id)) sliderRows.set(id, []);
+  sliderRows.get(id).push(button);
+}
+
+function buildPerform() {
+  const pads = $("#pads");
+  for (const [id, label] of padDefs) {
+    const pad = el("button", "pad");
+    pad.dataset.param = id;
+    pad.append(el("span", "pad-label", label), el("span", "badge"));
+    $(".badge", pad).hidden = true;
+    pads.append(pad);
+    bindPerformButton(pad, id, { momentary: true });
+  }
+  bindSegmented($("#strobe-rate"), "strobeRate");
+
+  bindPerformButton($("#blackout"), "blackout", { momentary: false });
+  $("#blackout-fade").append(createSliderRow("blackoutFade", { label: "Fade" }));
+
+  $("#mutate-button").innerHTML = `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M2 11.5c3 0 4.2-7 7.5-7H13M11 2.5l2 2-2 2M2 4.5c1.4 0 2.4 1 3.2 2.3M8.3 9.2c.8 1.4 1.8 2.3 4.7 2.3M11 9.5l2 2-2 2"/></svg><span>Mutate</span>`;
+  $("#mutate-button").onclick = () => native.mutate();
+}
+
 function buildDisplay() {
   const select = $("#render-scale");
   select.replaceChildren(...info.renderScales.map((name, i) => new Option(name, i)));
@@ -1304,6 +1368,7 @@ function buildOscAddresses() {
 const choiceIds = new Set(window.__JUCE__.initialisationData.__juce__comboBoxes ?? []);
 
 function groupOf(id) {
+  if (/^perf|^blackout|^strobeRate|^crossfade/.test(id)) return "Perform";
   if (/^mod\d/.test(id)) return "Routes";
   if (/^(lfo|step|env|macro)/.test(id)) return "Modulators";
   if (/^fx\d/.test(id) || id.startsWith("media") || id.startsWith("model")) return "Media";
@@ -1532,6 +1597,7 @@ function init() {
   buildSyphon();
   buildRecording();
   buildDisplay();
+  buildPerform();
   buildOverlays();
   buildCues();
   buildMeters();

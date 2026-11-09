@@ -29,6 +29,7 @@
 
   <nav class="pills tabs" id="tabs">
     <button data-page="visuals" class="selected">Visuals</button>
+    <button data-page="perform" title="Pads, blackout, crossfader and Mutate for playing live">Perform</button>
     <button data-page="media">Media</button>
     <button data-page="library">Library</button>
     <button data-page="modulators">Modulators</button>
@@ -144,6 +145,29 @@
     </section>
 
     <!-- Media -->
+    <!-- Perform: playing the visuals live -->
+    <section class="page" data-page="perform">
+      <h2><i class="dot-accent pink"></i>Blackout</h2>
+      <div class="card">
+        <button class="blackout" id="blackout" data-param="blackout"><span class="blackout-light"></span><span class="blackout-label">Blackout</span><span class="badge" hidden></span></button>
+        <div id="blackout-fade"></div>
+      </div>
+      <p class="note">Fades the stage, Syphon and recordings to black, logo and text included, and back again. Press <b>B</b> on the visuals, or MIDI-learn it: each press of a pad or button flips it.</p>
+
+      <h2><i class="dot-accent blue"></i>Pads</h2>
+      <div class="card">
+        <div class="pads" id="pads"></div>
+        <div class="row"><span class="row-label">Strobe rate</span><div class="segmented compact" id="strobe-rate"></div></div>
+      </div>
+      <p class="note">Hold a pad to apply it; let go to stop. Shift-click to latch one on. MIDI-learn them to a pad controller: they follow your fingers.</p>
+
+      <h2><i class="dot-accent green"></i>Mutate</h2>
+      <div class="card">
+        <button class="push wide" id="mutate-button"></button>
+      </div>
+      <p class="note">A nearby variation of the current look: nudges the shape and colour settings a little, and now and then picks a new palette. Keeps the scene. Press <b>M</b> on the visuals.</p>
+    </section>
+
     <section class="page" data-page="media">
       <h2>Source</h2>
       <div class="card">

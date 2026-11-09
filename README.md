@@ -143,6 +143,8 @@ Presets *Milk Flow*, *Mirror Burst* and *Solar Plasma* show these off.
 | ↑ / P | Next palette |
 | ↓ | Previous palette |
 | R | Random preset |
+| M | Mutate: a nearby variation of the current look |
+| B | Blackout on / off |
 | F | Full screen (pop-out window) |
 
 **Adding your own palette:** open `Source/Palettes.h` and add a line with a name and six hex colours. Rebuild, and it appears in the menu.
@@ -326,9 +328,18 @@ automated, MIDI-learned or sent over OSC like any other control.
 Enable the sidechain input in your DAW and choose *Sidechain* under **Audio Input** on the **Control** tab. The visuals
 then follow, say, the kick drum, while Lumen sits on another track.
 
+### Perform
+The **Perform** tab is for playing the visuals live.
+
+- **Blackout** fades the stage, Syphon and recordings to black (logo and text too) over the **Fade** time, and back again on the next press. Press **B** on the visuals, or MIDI-learn it to a pad or button.
+- **Pads**, on while held: **Strobe** cuts to black in time with the beat (at the **Strobe rate**: 1/4 to 1/32 notes), **Invert** flips the colours, **Punch** pushes in quickly and eases back out when released, **Freeze** holds the picture (the other pads and Blackout still work over it), and **Flash** goes white and fades back. They act on the finished picture, so scene, media and trails all react. Shift-click a pad to latch it on. MIDI-learn them to a pad controller.
+- **Mutate** makes a nearby variation of the current look: it nudges the shape and colour settings a little and now and then picks a new palette, keeping the scene. Press **M** on the visuals, or send `/lumen/mutate` over OSC.
+
+Pads, Blackout and the crossfader belong to the performance, so presets, Randomise and Mutate leave them as they are.
+
 ### MIDI
 1. Click the **MIDI Learn** button (top right of the sidebar) or *Start MIDI Learn* on the Control tab.
-2. Click a slider, then move a control on your controller. Its CC number appears next to the slider name.
+2. Click a slider (or a pad or the Blackout button on the Perform tab), then move a control or hit a pad on your controller. Its CC number or note appears next to the name. Pads follow your fingers (on while held); Blackout flips on each press; a slider mapped to a note takes the note's velocity.
 3. Right-click a slider while in learn mode to remove its mapping. The Control tab also lists every mapping.
 
 Mappings are saved with the project.
