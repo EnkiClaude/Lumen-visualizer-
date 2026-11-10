@@ -667,11 +667,16 @@ void LumenProcessor::getStateInformation (juce::MemoryBlock& destData)
 
     tree.setProperty ("renderScale", renderScaleIndex.load(), nullptr);
     tree.setProperty ("frameRate", frameRateIndex.load(), nullptr);
+    tree.setProperty ("sidebarWidth", sidebarWidth.load(), nullptr);
+    tree.setProperty ("sidebarZoom", sidebarZoom.load(), nullptr);
 
+    const auto map = getProjectionMap();
     juce::StringArray corners;
-    for (auto& c : mapCorners)
-        corners.add (juce::String (c.load(), 5));
+    for (auto& c : map.corners)
+        corners.add (juce::String (c.x, 5) + " " + juce::String (c.y, 5));
     tree.setProperty ("mapCorners", corners.joinIntoString (" "), nullptr);
+    tree.setProperty ("mapEdges", map.edgesToString(), nullptr);
+    tree.setProperty ("mapCurved", map.curved, nullptr);
     tree.setProperty ("mapEnabled", mapEnabled.load(), nullptr);
     tree.setProperty ("previewPaused", previewPaused.load(), nullptr);
 
@@ -735,12 +740,18 @@ void LumenProcessor::setStateInformation (const void* data, int sizeInBytes)
     syphonEnabled.store ((bool) tree.getProperty ("syphon", true));
     renderScaleIndex.store (juce::jlimit (0, renderScaleNames.size() - 1, (int) tree.getProperty ("renderScale", defaultRenderScale)));
     frameRateIndex.store (juce::jlimit (0, frameRateNames.size() - 1, (int) tree.getProperty ("frameRate", defaultFrameRate)));
+    sidebarWidth.store (juce::jlimit (minSidebarWidth, 1600, (int) tree.getProperty ("sidebarWidth", defaultSidebarWidth)));
+    sidebarZoom.store (juce::jlimit (80, 160, (int) tree.getProperty ("sidebarZoom", 100)));
 
-    resetMapCorners();
+    ProjectionMap map;
     const auto corners = juce::StringArray::fromTokens (tree.getProperty ("mapCorners").toString(), " ", "");
-    if (corners.size() == (int) mapCorners.size())
-        for (size_t i = 0; i < mapCorners.size(); ++i)
-            mapCorners[i].store (corners[(int) i].getFloatValue());
+    if (corners.size() == 8)
+        for (int i = 0; i < 4; ++i)
+            map.corners[(size_t) i] = { corners[i * 2].getFloatValue(), corners[i * 2 + 1].getFloatValue() };
+    map.edgesFromString (tree.getProperty ("mapEdges").toString());
+    map.curved = (bool) tree.getProperty ("mapCurved", true);
+    setProjectionMap (map);
+    mapSelected.store (0);
     mapEnabled.store ((bool) tree.getProperty ("mapEnabled", false));
     mapEditing.store (false);
     previewPaused.store ((bool) tree.getProperty ("previewPaused", false));

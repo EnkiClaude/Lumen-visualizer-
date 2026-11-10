@@ -55,6 +55,7 @@ target_sources(Lumen PRIVATE
     Source/PresetManager.cpp
     Source/Crossfader.cpp
     Source/Gamepad.cpp
+    Source/ProjectionMap.cpp
     Source/CueSender.cpp
     Source/VideoRecorder.cpp
     Source/Overlays.cpp

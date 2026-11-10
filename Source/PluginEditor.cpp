@@ -103,6 +103,12 @@ LumenEditor::LumenEditor (LumenProcessor& p)
             holder->getMuteInputValue().setValue (false);
    #endif
 
+    // Drag the edge between the visuals and the sidebar to resize the sidebar.
+    addAndMakeVisible (divider);
+    divider.onDragStart = [this] { widthAtDragStart = processor.sidebarWidth.load(); };
+    divider.onDrag = [this] (int moved) { setSidebarWidth (widthAtDragStart - moved); };
+    divider.onReset = [this] { setSidebarWidth (LumenProcessor::defaultSidebarWidth); };
+
     setResizable (true, true);
     setResizeLimits (860, 600, 3200, 2000);
     setSize (1200, 740);
@@ -227,6 +233,36 @@ juce::WebBrowserComponent::Options LumenEditor::createWebOptions()
 
     add ("mapReset", [this] (auto&) { processor.resetMapCorners(); return statusState(); });
 
+    // Edge points and curved or straight edges
+    add ("setSidebarZoom", [this] (auto& a)
+    {
+        processor.sidebarZoom.store (juce::jlimit (80, 160, (int) a[0]));
+        return juce::var (processor.sidebarZoom.load());
+    });
+
+    add ("mapSetCurved", [this] (auto& a)
+    {
+        auto map = processor.getProjectionMap();
+        map.curved = (bool) a[0];
+        processor.setProjectionMap (map);
+        return statusState();
+    });
+    add ("mapAddPoints", [this] (auto&)
+    {
+        auto map = processor.getProjectionMap();
+        map.addPointToEachEdge();
+        processor.setProjectionMap (map);
+        return statusState();
+    });
+    add ("mapClearPoints", [this] (auto&)
+    {
+        auto map = processor.getProjectionMap();
+        map.clearEdgePoints();
+        processor.setProjectionMap (map);
+        processor.mapSelected.store (0);
+        return statusState();
+    });
+
     add ("setFrameRate", [this] (auto& a)
     {
         processor.frameRateIndex.store (juce::jlimit (0, LumenProcessor::frameRateNames.size() - 1, (int) a[0]));
@@ -272,6 +308,7 @@ juce::WebBrowserComponent::Options LumenEditor::createWebOptions()
         state->setProperty ("learn",  learnState());
         state->setProperty ("status", statusState());
         state->setProperty ("gamepad", gamepadState());
+        state->setProperty ("sidebarZoom", processor.sidebarZoom.load());
         return juce::var (state);
     });
 
@@ -541,6 +578,11 @@ juce::var LumenEditor::statusState() const
     auto* mapping = new juce::DynamicObject();
     mapping->setProperty ("enabled", processor.mapEnabled.load());
     mapping->setProperty ("editing", processor.mapEditing.load());
+    {
+        const auto map = processor.getProjectionMap();
+        mapping->setProperty ("curved", map.curved);
+        mapping->setProperty ("points", map.numEdgePoints());
+    }
     state->setProperty ("mapping", juce::var (mapping));
     render->setProperty ("width",  processor.renderWidth.load());
     render->setProperty ("height", processor.renderHeight.load());
@@ -615,10 +657,54 @@ void LumenEditor::paint (juce::Graphics& g)
     g.drawRoundedRectangle (frame.expanded (1.5f), 7.0f, 1.0f);
 }
 
+void LumenEditor::setSidebarWidth (int width)
+{
+    processor.sidebarWidth.store (juce::jlimit (LumenProcessor::minSidebarWidth,
+                                                juce::jmax (LumenProcessor::minSidebarWidth, getWidth() - 320), width));
+    resized();
+    repaint();
+}
+
+LumenEditor::SidebarDivider::SidebarDivider()
+{
+    setMouseCursor (juce::MouseCursor::LeftRightResizeCursor);
+    setRepaintsOnMouseActivity (true);
+}
+
+void LumenEditor::SidebarDivider::paint (juce::Graphics& g)
+{
+    // A slim grip in the middle, lit while you're on it.
+    const auto active = isMouseOverOrDragging();
+    const auto grip = getLocalBounds().toFloat().withSizeKeepingCentre (3.0f, active ? 64.0f : 36.0f);
+    g.setColour (active ? juce::Colour (0xff3d8bff) : juce::Colours::white.withAlpha (0.12f));
+    g.fillRoundedRectangle (grip, 1.5f);
+}
+
+void LumenEditor::SidebarDivider::mouseDown (const juce::MouseEvent&)
+{
+    if (onDragStart)
+        onDragStart();
+}
+
+void LumenEditor::SidebarDivider::mouseDrag (const juce::MouseEvent& e)
+{
+    if (onDrag)
+        onDrag (e.getDistanceFromDragStartX());
+}
+
+void LumenEditor::SidebarDivider::mouseDoubleClick (const juce::MouseEvent&)
+{
+    if (onReset)
+        onReset();
+}
+
 void LumenEditor::resized()
 {
     auto area = getLocalBounds();
-    browser->setBounds (area.removeFromRight (sidebarWidth));
+    const auto sidebar = juce::jlimit (LumenProcessor::minSidebarWidth, juce::jmax (LumenProcessor::minSidebarWidth, getWidth() - 320),
+                                       processor.sidebarWidth.load());
+    browser->setBounds (area.removeFromRight (sidebar));
+    divider.setBounds (area.getRight() - bezel, 0, bezel, getHeight());   // over the frame's edge, beside the sidebar
     visualizer->setBounds (area.reduced (bezel));
 }
 

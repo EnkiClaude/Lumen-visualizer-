@@ -15,7 +15,7 @@ const native = Object.fromEntries(
    "presetLoad", "presetStep", "presetSave", "presetDelete", "presetRefresh", "presetReveal",
    "clipAdd", "clipAddCurrent", "clipPlay", "clipStep", "clipRemove", "clipMove", "clipClear",
    "setSyphon", "cueSetEnabled", "cueSetTarget", "recordToggle", "recordSettings", "recordReveal", "setRenderScale", "setFrameRate",
-   "previewToggle", "mutate", "deckSetPreset", "deckGrab", "crossfadeGo", "mapSetEnabled", "mapEdit", "mapReset",
+   "previewToggle", "mutate", "deckSetPreset", "deckGrab", "crossfadeGo", "setSidebarZoom", "mapSetEnabled", "mapEdit", "mapReset", "mapSetCurved", "mapAddPoints", "mapClearPoints",
    "gamepadEnable", "gamepadAdd", "gamepadRemove", "gamepadLearn", "gamepadReset", "gamepadSaveDefault", "gamepadSet", "logoChoose", "logoClear", "overlaySetText", "routeAdd", "mediaRecenter"]
     .map((name) => [name, Juce.getNativeFunction(name)]));
 
@@ -1123,6 +1123,49 @@ function buildGamepad() {
   backend.addEventListener("gamepadLive", applyPadLive);
 }
 
+// ---------------------------------------------------------------------------
+// Sidebar size: everything scaled, kept crisp (a transform, so clicks and drags still line up).
+
+const sidebarZooms = [90, 100, 115, 130, 150];
+let sidebarZoom = 100;
+
+function applySidebarZoom(percent) {
+  sidebarZoom = percent;
+  const z = percent / 100;
+  const body = document.body.style;
+  body.transformOrigin = "0 0";
+  body.transform = z === 1 ? "" : `scale(${z})`;
+  body.width = z === 1 ? "" : `${100 / z}%`;
+  body.height = z === 1 ? "" : `${100 / z}%`;
+  [...$("#sidebar-zoom").children].forEach((b) => b.classList.toggle("selected", Number(b.dataset.zoom) === percent));
+}
+
+function setSidebarZoom(percent) {
+  const clamped = Math.min(160, Math.max(80, percent));
+  applySidebarZoom(clamped);
+  native.setSidebarZoom(clamped);
+}
+
+function buildSidebarZoom() {
+  $("#sidebar-zoom").replaceChildren(...sidebarZooms.map((z) => {
+    const button = el("button", "", `${z}%`);
+    button.dataset.zoom = z;
+    button.onclick = () => setSidebarZoom(z);
+    return button;
+  }));
+
+  // Cmd/Ctrl + and - step through the sizes; 0 goes back to 100%.
+  document.addEventListener("keydown", (event) => {
+    if (!(event.metaKey || event.ctrlKey)) return;
+    const at = sidebarZooms.indexOf(sidebarZoom);
+    if (event.key === "=" || event.key === "+") setSidebarZoom(sidebarZooms[Math.min(sidebarZooms.length - 1, (at < 0 ? 1 : at) + 1)]);
+    else if (event.key === "-") setSidebarZoom(sidebarZooms[Math.max(0, (at < 0 ? 1 : at) - 1)]);
+    else if (event.key === "0") setSidebarZoom(100);
+    else return;
+    event.preventDefault();
+  });
+}
+
 function buildDisplay() {
   const select = $("#render-scale");
   select.replaceChildren(...info.renderScales.map((name, i) => new Option(name, i)));
@@ -1131,6 +1174,9 @@ function buildDisplay() {
   mapSwitch.onclick = () => native.mapSetEnabled(!mapSwitch.classList.contains("on")).then(applyStatus);
   $("#map-edit").onclick = () => native.mapEdit(!$("#map-edit").classList.contains("on")).then(applyStatus);
   $("#map-reset").onclick = () => native.mapReset().then(applyStatus);
+  $("#map-curved").onclick = () => native.mapSetCurved(!$("#map-curved").classList.contains("on")).then(applyStatus);
+  $("#map-add-points").onclick = () => native.mapAddPoints().then(applyStatus);
+  $("#map-clear-points").onclick = () => native.mapClearPoints().then(applyStatus);
 
   const rate = $("#frame-rate");
   rate.replaceChildren(...info.frameRates.map((name, i) => new Option(name, i)));
@@ -1557,6 +1603,9 @@ function applyStatus(status) {
     $("#map-enabled").setAttribute("aria-checked", String(status.mapping.enabled));
     $("#map-edit").classList.toggle("on", status.mapping.editing);
     $("#map-edit").textContent = status.mapping.editing ? "Done" : "Edit corners";
+    $("#map-curved").classList.toggle("on", status.mapping.curved);
+    $("#map-curved").setAttribute("aria-checked", String(status.mapping.curved));
+    $("#map-points").textContent = status.mapping.points ? `${status.mapping.points} edge point${status.mapping.points === 1 ? "" : "s"}` : "";
   }
   if (status.overlay) applyOverlayStatus(status.overlay, status.previewPaused);
 }
@@ -1812,6 +1861,7 @@ function init() {
   buildRecording();
   buildDisplay();
   buildPerform();
+  buildSidebarZoom();
   buildGamepad();
   buildOverlays();
   buildCues();
@@ -1835,6 +1885,7 @@ function init() {
     applyLearnState(state.learn);
     applyStatus(state.status);
     applyPadState(state.gamepad);
+    applySidebarZoom(state.sidebarZoom ?? 100);
   });
 
   // No browser context menu ("Reload" etc.) inside a plugin.

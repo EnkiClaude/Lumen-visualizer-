@@ -1100,6 +1100,7 @@ h2.collapsed .chevron { transform: rotate(0deg); }
 /* ---------- Output: projection mapping ---------- */
 
 .map-buttons { justify-content: flex-end; gap: 8px; }
+.map-points { margin-right: auto; color: var(--tertiary); font-size: 11.5px; }
 #map-edit.on { background: var(--accent-soft); color: var(--accent-bright); box-shadow: inset 0 0 0 1px rgba(61, 139, 255, 0.55); }
 
 /* ---------- Control: game controller ---------- */

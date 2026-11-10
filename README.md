@@ -461,17 +461,34 @@ a 120 Hz screen it halves the work, and 30 fps halves it again, which helps when
 share a laptop. Recordings and Syphon follow the limit.
 
 ### Projection mapping
-To project onto an angled screen, a wall or a box, turn on **Corner pin** under
-**Projection mapping** on the **Output** tab, then click **Edit corners**. The stage window
-opens (if it isn't already) with a grid and a handle at each corner of the picture. Drag
-each corner to where it should land on the surface; or click near one to select it (it turns
-amber) and nudge it with the arrow keys, Shift for bigger steps, Tab for the next corner.
-Press Return on the stage, or click **Done**, to finish. The picture is reshaped with true
-perspective, so straight lines stay straight, and everything outside it is black. Corners
-may go a little past the window's edges. **Reset corners** puts them back.
+To project onto an angled screen, a wall, a box or a shaped surface, turn on **Corner pin**
+under **Projection mapping** on the **Output** tab, then click **Edit corners**. The stage
+window opens (if it isn't already) with a grid and a handle at each corner of the picture.
+Drag each corner to where it should land on the surface. With just the corners, the picture is
+reshaped with true perspective, so straight lines stay straight.
+
+**Edge points** make other shapes. **Double-click an edge** on the stage to add a point there
+(or click **Add edge points** for one more on every edge, up to 8 per edge), then drag it: the
+edge bends through it and the picture follows smoothly inside. With **Curved edges** on, edges
+pass through their points in smooth curves, for round, arched or organic surfaces; off, they
+run straight from point to point, for polygons (a hexagon, a star-ish shape, a stage riser).
+Edge points move with the corners. **Straighten edges** removes them all; **Reset shape** puts
+everything back to the full window.
+
+Click a handle to select it (it turns amber) and nudge it with the arrow keys, Shift for bigger
+steps, Tab for the next handle; **Delete** removes a selected edge point. Press Return on the
+stage, or click **Done**, to finish. Everything outside the shape is black. Handles may go a
+little past the window's edges.
 
 Only the stage window is reshaped: the preview, Syphon and recordings stay rectangular (other
-mapping software expects a plain picture). The corners are saved with the project.
+mapping software expects a plain picture). The shape is saved with the project.
+
+### The sidebar
+Drag the edge between the visuals and the sidebar to make the sidebar wider (the controls
+spread out to fill it); double-click that edge for the usual width. **Size** under **Sidebar**
+on the **Control** tab makes everything in it bigger or smaller, from 90% to 150%, as do
+**Cmd +**, **Cmd −** and **Cmd 0** while the sidebar has focus. Both are remembered with the
+project.
 
 ## Roadmap ideas
 - User scenes loaded from `.frag` files at runtime

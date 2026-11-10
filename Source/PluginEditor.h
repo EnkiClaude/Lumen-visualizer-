@@ -20,9 +20,22 @@ public:
     void paint (juce::Graphics&) override;
     void resized() override;
 
-    static constexpr int sidebarWidth = 420;
-
 private:
+    // The handle between the visuals and the sidebar: drag it to make the sidebar wider or
+    // narrower; double-click it for the usual width.
+    class SidebarDivider : public juce::Component
+    {
+    public:
+        SidebarDivider();
+        void paint (juce::Graphics&) override;
+        void mouseDown (const juce::MouseEvent&) override;
+        void mouseDrag (const juce::MouseEvent&) override;
+        void mouseDoubleClick (const juce::MouseEvent&) override;
+
+        std::function<void()> onDragStart, onReset;
+        std::function<void (int)> onDrag;   // pixels moved since the drag started
+    };
+
     void timerCallback() override;
     void togglePopOut();
     void chooseMediaFile();
@@ -39,6 +52,9 @@ private:
     LumenProcessor& processor;
 
     std::unique_ptr<VisualizerComponent> visualizer;
+    SidebarDivider divider;
+    int widthAtDragStart = 0;
+    void setSidebarWidth (int width);
 
     // Order matters: relays must outlive the browser, and attachments are created last.
     std::vector<std::unique_ptr<juce::WebSliderRelay>> sliderRelays;

@@ -2,6 +2,7 @@
 
 #include <juce_opengl/juce_opengl.h>
 #include "PluginProcessor.h"
+#include "ProjectionMap.h"
 #include "ParticleSystem.h"
 #include "SyphonOutput.h"
 
@@ -33,6 +34,7 @@ public:
     void mouseMove (const juce::MouseEvent&) override;
     void mouseDoubleClick (const juce::MouseEvent&) override;
     void mouseDrag (const juce::MouseEvent&) override;
+    void mouseUp (const juce::MouseEvent&) override;
     bool keyPressed (const juce::KeyPress&) override;
 
     // Drop an image or video onto the visuals to load it.
@@ -79,7 +81,7 @@ private:
     LumenProcessor& processor;
     juce::OpenGLContext context;
 
-    std::unique_ptr<juce::OpenGLShaderProgram> sceneShader, presentShader, modelShader, overlayShader, warpShader;
+    std::unique_ptr<juce::OpenGLShaderProgram> sceneShader, presentShader, modelShader, overlayShader, mapShader, handleShader;
     std::unique_ptr<juce::OpenGLShaderProgram> mediaShader, compositeShader;   // the media channel
 
     ParticleSystem particles;   // the Particle Fluid scene (render thread)
@@ -148,9 +150,15 @@ private:
 
     // Projection mapping on the stage (corners live in the processor)
     bool isEditingMap() const;
-    juce::Point<float> cornerPosition (int corner) const;   // in this component's coordinates
-    void setCornerPosition (int corner, juce::Point<float>);
+    void moveMapHandle (int handle, juce::Point<float> position);   // in this component's coordinates
     juce::Point<float> dragOffset;
+    int dragHandle = -1;
+
+    // The mapped shape's mesh (stage window, GL thread)
+    juce::uint32 meshVao = 0, meshVbo = 0, meshIbo = 0;
+    int meshIndexCount = 0, meshVersion = -1;
+    juce::Point<int> meshSize;
+    std::vector<float> meshHandles;   // screen pixels, x y pairs
     bool showLastFrame();
     const bool stageView;
     double lastMouseMove = 0.0;

@@ -332,6 +332,12 @@
 
     <!-- Control -->
     <section class="page" data-page="control">
+      <h2><i class="dot-accent blue"></i>Sidebar</h2>
+      <div class="card">
+        <div class="row"><span class="row-label">Size</span><div class="segmented compact wide" id="sidebar-zoom"></div></div>
+      </div>
+      <p class="note">Makes everything in the sidebar bigger or smaller (also <b>Cmd +</b> and <b>Cmd &minus;</b>, and <b>Cmd 0</b> for 100%). To make the sidebar wider, drag the edge between it and the visuals; double-click that edge for the usual width.</p>
+
       <h2><i class="dot-accent green"></i>Audio Input</h2>
       <div class="card">
         <div class="segmented" id="analyse-bus"></div>
@@ -409,12 +415,18 @@
       <h2><i class="dot-accent green"></i>Projection mapping</h2>
       <div class="card">
         <div class="row"><span class="row-label">Corner pin</span><button class="switch" id="map-enabled" role="switch" title="Fit the stage window's picture to an angled screen, a wall or a box"><span></span></button></div>
+        <div class="row"><span class="row-label">Curved edges</span><button class="switch" id="map-curved" role="switch" title="Edges bend smoothly through their points; off, they run straight from point to point"><span></span></button></div>
+        <div class="row map-buttons">
+          <span class="map-points" id="map-points"></span>
+          <button class="push small" id="map-add-points" title="One more point on each edge">Add edge points</button>
+          <button class="push small" id="map-clear-points" title="Remove all edge points">Straighten edges</button>
+        </div>
         <div class="row map-buttons">
           <button class="push small" id="map-edit">Edit corners</button>
-          <button class="push small" id="map-reset">Reset corners</button>
+          <button class="push small" id="map-reset">Reset shape</button>
         </div>
       </div>
-      <p class="note">Fits the stage window's picture to the surface you're projecting on. <b>Edit corners</b> opens the stage window with a grid and four handles: drag each corner to where it should land, or click one and nudge it with the arrow keys (Shift for bigger steps, Tab for the next corner). Press Return or click <b>Done</b> to finish. Only the stage window is reshaped; the preview, Syphon and recordings stay rectangular.</p>
+      <p class="note">Fits the stage window's picture to the surface you're projecting on. <b>Edit corners</b> opens the stage window with a grid and handles: drag each corner to where it should land. For shapes other than four-sided ones, <b>double-click an edge</b> on the stage to add a point there (or use <b>Add edge points</b>) and drag it: the edge bends through it, smoothly or, with Curved edges off, in straight lines for polygons. Click a handle and nudge it with the arrow keys (Shift for bigger steps, Tab for the next one); Delete removes an edge point. Press Return or click <b>Done</b> to finish. Only the stage window is reshaped; the preview, Syphon and recordings stay rectangular.</p>
 
       <h2><i class="dot-accent pink"></i>Overlays</h2>
       <div class="card" id="overlay-card">

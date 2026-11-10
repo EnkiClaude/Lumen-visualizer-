@@ -1112,84 +1112,69 @@ namespace
     // from the GPU directly instead of converting each pixel (the same bytes on any Mac).
     constexpr GLenum bgraPixels = GL_UNSIGNED_INT_8_8_8_8_REV;
 
-    // Projection mapping: the finished picture drawn into the four-cornered shape set on the
-    // stage, perspective-correct. While editing, a grid and the corner handles show over it.
-    const char* warpFragmentShader = R"(
+    // Projection mapping: the finished picture drawn onto the mesh ProjectionMap builds (its
+    // corners and edge points). While editing, a grid shows over it.
+    const char* mapVertexShader = R"(
+        attribute vec4 position;   // xy: stage pixels (y downward); zw: place on the picture
+        uniform vec2 uView;
+        varying vec2 vUv;
+        void main()
+        {
+            vUv = position.zw;
+            gl_Position = vec4 (position.x / uView.x * 2.0 - 1.0, 1.0 - position.y / uView.y * 2.0, 0.0, 1.0);
+        }
+    )";
+
+    const char* mapFragmentShader = R"(
         uniform sampler2D uImage;
-        uniform mat3  uToPicture;   // screen pixel -> place on the picture (0..1): the corner pin, inverted
-        uniform vec2  uCorners[4];  // screen pixels: top left, top right, bottom right, bottom left
-        uniform float uEditing;     // 1: grid and handles
-        uniform float uSelected;    // the selected handle
+        uniform float uEditing;   // 1: the grid and border
+        varying vec2 vUv;
 
         void main()
         {
-            vec3 p = uToPicture * vec3 (gl_FragCoord.xy, 1.0);
-            vec2 uv = p.xy / p.z;
-            bool inside = p.z > 0.0 && uv.x >= 0.0 && uv.y >= 0.0 && uv.x <= 1.0 && uv.y <= 1.0;
-            vec3 col = inside ? texture2D (uImage, uv).rgb : vec3 (0.0);
+            vec3 col = texture2D (uImage, vUv).rgb;
 
             if (uEditing > 0.5)
             {
-                if (inside)
-                {
-                    vec2 cells = uv * 8.0;
-                    vec2 g = abs (fract (cells + 0.5) - 0.5) / max (fwidth (cells), vec2 (1.0e-4));
-                    float line = 1.0 - clamp (min (g.x, g.y), 0.0, 1.0);
-                    vec2 e = min (uv, 1.0 - uv) / max (fwidth (uv), vec2 (1.0e-6));
-                    float border = 1.0 - clamp (min (e.x, e.y) - 1.5, 0.0, 1.0);
-                    col = mix (col * 0.55, vec3 (0.24, 0.55, 1.0), max (line * 0.7, border));
-                }
-
-                for (int i = 0; i < 4; ++i)
-                {
-                    bool selected = abs (float (i) - uSelected) < 0.5;
-                    float r = selected ? 15.0 : 11.0;
-                    float d = length (gl_FragCoord.xy - uCorners[i]);
-                    col = mix (col, selected ? vec3 (1.0, 0.7, 0.25) : vec3 (1.0), smoothstep (r + 1.0, r, d));
-                    col = mix (col, vec3 (0.06), smoothstep (r - 3.0, r - 4.0, d));
-                }
+                vec2 cells = vUv * 8.0;
+                vec2 g = abs (fract (cells + 0.5) - 0.5) / max (fwidth (cells), vec2 (1.0e-4));
+                float line = 1.0 - clamp (min (g.x, g.y), 0.0, 1.0);
+                vec2 e = min (vUv, 1.0 - vUv) / max (fwidth (vUv), vec2 (1.0e-6));
+                float border = 1.0 - clamp (min (e.x, e.y) - 1.5, 0.0, 1.0);
+                col = mix (col * 0.55, vec3 (0.24, 0.55, 1.0), max (line * 0.7, border));
             }
 
             gl_FragColor = vec4 (col, 1.0);
         }
     )";
 
-    // The perspective transform taking the unit square to a four-cornered shape (after
-    // Heckbert, "Fundamentals of Texture Mapping"): (0,0), (1,0), (1,1), (0,1) go to p[0..3].
-    // Returned inverted, row by row: screen point -> place on the picture.
-    std::array<float, 9> pictureFromScreen (const juce::Point<float> p[4])
-    {
-        const double x0 = p[0].x, y0 = p[0].y, x1 = p[1].x, y1 = p[1].y, x2 = p[2].x, y2 = p[2].y, x3 = p[3].x, y3 = p[3].y;
-        const auto dx1 = x1 - x2, dx2 = x3 - x2, dx3 = x0 - x1 + x2 - x3;
-        const auto dy1 = y1 - y2, dy2 = y3 - y2, dy3 = y0 - y1 + y2 - y3;
+    // The handles over the stage while editing: corners white and larger, edge points pale
+    // blue, the selected one amber.
+    const char* handleFragmentShader = R"(
+        uniform vec2  uHandles[36];   // screen pixels (bottom-up): the corners, then the edge points
+        uniform float uCount;
+        uniform float uSelected;
 
-        double g = 0.0, h = 0.0;
-        if (std::abs (dx3) > 1.0e-9 || std::abs (dy3) > 1.0e-9)
+        void main()
         {
-            const auto det = dx1 * dy2 - dx2 * dy1;
-            if (std::abs (det) > 1.0e-12)
+            vec4 col = vec4 (0.0);
+            for (int i = 0; i < 36; ++i)
             {
-                g = (dx3 * dy2 - dx2 * dy3) / det;
-                h = (dx1 * dy3 - dx3 * dy1) / det;
+                if (float (i) >= uCount)
+                    break;
+
+                bool corner = i < 4;
+                bool selected = abs (float (i) - uSelected) < 0.5;
+                float r = corner ? (selected ? 15.0 : 11.0) : (selected ? 12.0 : 8.0);
+                float d = length (gl_FragCoord.xy - uHandles[i]);
+                vec3 tint = selected ? vec3 (1.0, 0.7, 0.25) : (corner ? vec3 (1.0) : vec3 (0.55, 0.8, 1.0));
+                float ring = smoothstep (r + 1.0, r, d);
+                float hole = smoothstep (r - 3.0, r - 4.0, d);
+                col = mix (col, vec4 (mix (tint, vec3 (0.06), hole), 1.0), ring);
             }
+            gl_FragColor = col;
         }
-
-        const double m[9] { x1 - x0 + g * x1, x3 - x0 + h * x3, x0,
-                            y1 - y0 + g * y1, y3 - y0 + h * y3, y0,
-                            g,                h,                1.0 };
-
-        // Inverse by the adjugate.
-        const double inv[9] { m[4] * m[8] - m[5] * m[7], m[2] * m[7] - m[1] * m[8], m[1] * m[5] - m[2] * m[4],
-                              m[5] * m[6] - m[3] * m[8], m[0] * m[8] - m[2] * m[6], m[2] * m[3] - m[0] * m[5],
-                              m[3] * m[7] - m[4] * m[6], m[1] * m[6] - m[0] * m[7], m[0] * m[4] - m[1] * m[3] };
-        const auto det = m[0] * inv[0] + m[1] * inv[3] + m[2] * inv[6];
-        const auto scale = std::abs (det) > 1.0e-12 ? 1.0 / det : 0.0;
-
-        std::array<float, 9> result;
-        for (size_t i = 0; i < 9; ++i)
-            result[i] = (float) (inv[i] * scale);
-        return result;
-    }
+    )";
 
     juce::Vector3D<float> toVector (juce::Colour c)
     {
@@ -1375,19 +1360,29 @@ void VisualizerComponent::mouseDown (const juce::MouseEvent& e)
     grabKeyboardFocus();
     mouseMove (e);
 
-    // Projection mapping: grab the nearest corner handle.
+    // Projection mapping: grab the nearest handle (corner or edge point).
     if (isEditingMap())
     {
-        const auto pos = e.position;
-        auto nearest = 0;
-        auto best = std::numeric_limits<float>::max();
-        for (int i = 0; i < 4; ++i)
+        const auto map = processor.getProjectionMap();
+        const juce::Point<float> size ((float) getWidth(), (float) getHeight());
+        auto best = 40.0f;   // pixels: further than this, nothing is grabbed
+        dragHandle = -1;
+
+        for (int i = 0; i < map.numHandles(); ++i)
         {
-            const auto distance = pos.getDistanceFrom (cornerPosition (i));
-            if (distance < best) { best = distance; nearest = i; }
+            const auto h = map.getHandle (i);
+            const juce::Point<float> at (h.x * size.x, h.y * size.y);
+            const auto distance = e.position.getDistanceFrom (at) - (ProjectionMap::isCorner (i) ? 4.0f : 0.0f);   // corners win ties
+            if (distance < best)
+            {
+                best = distance;
+                dragHandle = i;
+                dragOffset = at - e.position;
+            }
         }
-        processor.mapSelected.store (nearest);
-        dragOffset = cornerPosition (nearest) - pos;
+
+        if (dragHandle >= 0)
+            processor.mapSelected.store (dragHandle);
         return;
     }
 
@@ -1408,8 +1403,13 @@ void VisualizerComponent::mouseMove (const juce::MouseEvent&)
 
 void VisualizerComponent::mouseDrag (const juce::MouseEvent& e)
 {
-    if (isEditingMap())
-        setCornerPosition (processor.mapSelected.load(), e.position + dragOffset);
+    if (isEditingMap() && dragHandle >= 0)
+        moveMapHandle (dragHandle, e.position + dragOffset);
+}
+
+void VisualizerComponent::mouseUp (const juce::MouseEvent&)
+{
+    dragHandle = -1;
 }
 
 bool VisualizerComponent::isEditingMap() const
@@ -1417,23 +1417,32 @@ bool VisualizerComponent::isEditingMap() const
     return stageView && processor.mapEnabled.load() && processor.mapEditing.load();
 }
 
-juce::Point<float> VisualizerComponent::cornerPosition (int i) const
+// Moves a handle to a point in this component's coordinates.
+void VisualizerComponent::moveMapHandle (int handle, juce::Point<float> position)
 {
-    return { processor.mapCorners[(size_t) i * 2].load() * (float) getWidth(),
-             processor.mapCorners[(size_t) i * 2 + 1].load() * (float) getHeight() };
-}
-
-void VisualizerComponent::setCornerPosition (int i, juce::Point<float> position)
-{
-    // A little past the window's edges is allowed, for a picture that overhangs a surface.
-    processor.mapCorners[(size_t) i * 2].store (juce::jlimit (-0.5f, 1.5f, position.x / (float) juce::jmax (1, getWidth())));
-    processor.mapCorners[(size_t) i * 2 + 1].store (juce::jlimit (-0.5f, 1.5f, position.y / (float) juce::jmax (1, getHeight())));
-}
-
-void VisualizerComponent::mouseDoubleClick (const juce::MouseEvent&)
-{
-    if (isEditingMap())
+    auto map = processor.getProjectionMap();
+    if (! juce::isPositiveAndBelow (handle, map.numHandles()))
         return;
+
+    map.moveHandle (handle, { position.x / (float) juce::jmax (1, getWidth()), position.y / (float) juce::jmax (1, getHeight()) });
+    processor.setProjectionMap (map);
+}
+
+void VisualizerComponent::mouseDoubleClick (const juce::MouseEvent& e)
+{
+    // Projection mapping: double-click an edge to add a point there.
+    if (isEditingMap())
+    {
+        auto map = processor.getProjectionMap();
+        const auto width = (float) juce::jmax (1, getWidth()), height = (float) juce::jmax (1, getHeight());
+        const auto added = map.addPointNear ({ e.position.x / width, e.position.y / height }, 24.0f, width, height);
+        if (added >= 0)
+        {
+            processor.setProjectionMap (map);
+            processor.mapSelected.store (added);
+        }
+        return;
+    }
 
     if (onDoubleClick)
         onDoubleClick();
@@ -1446,24 +1455,35 @@ bool VisualizerComponent::keyPressed (const juce::KeyPress& key)
     const auto code = key.getKeyCode();
     const auto ch   = juce::CharacterFunctions::toLowerCase (key.getTextCharacter());
 
-    // Projection mapping: arrows nudge the selected corner (Shift: further), Tab picks the
-    // next one, Return finishes.
+    // Projection mapping: arrows nudge the selected handle (Shift: further), Tab picks the
+    // next one, Delete removes an edge point, Return finishes.
     if (isEditingMap())
     {
         const auto step = key.getModifiers().isShiftDown() ? 10.0f : 1.0f;
-        const auto selected = processor.mapSelected.load();
+        auto map = processor.getProjectionMap();
+        const auto selected = juce::jlimit (0, map.numHandles() - 1, processor.mapSelected.load());
         juce::Point<float> move;
 
         if      (code == juce::KeyPress::leftKey)   move = { -step, 0.0f };
         else if (code == juce::KeyPress::rightKey)  move = { step, 0.0f };
         else if (code == juce::KeyPress::upKey)     move = { 0.0f, -step };
         else if (code == juce::KeyPress::downKey)   move = { 0.0f, step };
-        else if (code == juce::KeyPress::tabKey)    { processor.mapSelected.store ((selected + 1) % 4); return true; }
+        else if (code == juce::KeyPress::tabKey)    { processor.mapSelected.store ((selected + 1) % map.numHandles()); return true; }
         else if (code == juce::KeyPress::returnKey) { processor.mapEditing.store (false); return true; }
+        else if (code == juce::KeyPress::deleteKey || code == juce::KeyPress::backspaceKey)
+        {
+            if (map.removeHandle (selected))
+            {
+                processor.setProjectionMap (map);
+                processor.mapSelected.store (selected - 1 >= 4 ? selected - 1 : 0);
+            }
+            return true;
+        }
 
         if (! move.isOrigin())
         {
-            setCornerPosition (selected, cornerPosition (selected) + move);
+            const auto h = map.getHandle (selected);
+            moveMapHandle (selected, juce::Point<float> (h.x * (float) getWidth(), h.y * (float) getHeight()) + move);
             return true;
         }
     }
@@ -1769,7 +1789,8 @@ void VisualizerComponent::newOpenGLContextCreated()
     presentShader = buildProgram (context, presentFragmentShader);
     modelShader   = buildModelProgram (context);
     overlayShader = buildProgram (context, overlayFragmentShader, overlayVertexShader);
-    warpShader    = buildProgram (context, warpFragmentShader);
+    mapShader     = buildProgram (context, mapFragmentShader, mapVertexShader);
+    handleShader  = buildProgram (context, handleFragmentShader);
     mediaShader   = buildProgram (context, (juce::String ("#define MEDIA_PASS 1\n") + sceneFragmentShader).toRawUTF8());
     compositeShader = buildProgram (context, compositeFragmentShader);
     setShaderError (shaderErrorLog);
@@ -1834,7 +1855,13 @@ void VisualizerComponent::openGLContextClosing()
     }
     logoTextureId = textTextureId = 0;
     overlayShader.reset();
-    warpShader.reset();
+    mapShader.reset();
+    handleShader.reset();
+    if (meshVao != 0) glDeleteVertexArrays (1, &meshVao);
+    if (meshVbo != 0) glDeleteBuffers (1, &meshVbo);
+    if (meshIbo != 0) glDeleteBuffers (1, &meshIbo);
+    meshVao = meshVbo = meshIbo = 0;
+    meshVersion = -1;
     mediaShader.reset();
     compositeShader.reset();
     releaseMediaTargets();
@@ -2572,7 +2599,7 @@ void VisualizerComponent::renderOpenGL()
         processor.syphonHasClients.store (sending);
 
     // With a frame rate limit, the picture is kept so it can be shown again between frames.
-    const auto mapped = stageView && processor.mapEnabled.load() && warpShader != nullptr;
+    const auto mapped = stageView && processor.mapEnabled.load() && mapShader != nullptr;
     const auto offscreen = sending || recording || mapped || frameRateLimit > 0.0 || width != viewWidth || height != viewHeight;
     if (offscreen)
         ensureOutputTarget (width, height);
@@ -2640,14 +2667,53 @@ void VisualizerComponent::renderOpenGL()
     lastViewSize = { viewWidth, viewHeight };
 }
 
-// The finished picture to the screen: through the corner pin on a mapped stage, otherwise
+// The finished picture to the screen: onto the mapped shape on a mapped stage, otherwise
 // fitted to the view.
 void VisualizerComponent::presentOutput (int viewWidth, int viewHeight, GLuint screenFramebuffer)
 {
-    if (! stageView || ! processor.mapEnabled.load() || warpShader == nullptr)
+    if (! stageView || ! processor.mapEnabled.load() || mapShader == nullptr)
     {
         blitOutputToScreen (viewWidth, viewHeight, screenFramebuffer);
         return;
+    }
+
+    // The mesh, rebuilt when the shape or the window changes.
+    if (const auto version = processor.mapVersion.load(); version != meshVersion || meshSize != juce::Point<int> (viewWidth, viewHeight))
+    {
+        meshVersion = version;
+        meshSize = { viewWidth, viewHeight };
+
+        const auto map = processor.getProjectionMap();
+        std::vector<ProjectionMap::Vertex> vertices;
+        std::vector<juce::uint32> indices;
+        map.buildMesh ((float) viewWidth, (float) viewHeight, 48, vertices, indices);
+
+        if (meshVao == 0)
+        {
+            glGenVertexArrays (1, &meshVao);
+            glGenBuffers (1, &meshVbo);
+            glGenBuffers (1, &meshIbo);
+        }
+
+        glBindVertexArray (meshVao);
+        glBindBuffer (GL_ARRAY_BUFFER, meshVbo);
+        glBufferData (GL_ARRAY_BUFFER, (GLsizeiptr) (vertices.size() * sizeof (ProjectionMap::Vertex)), vertices.data(), GL_DYNAMIC_DRAW);
+        glBindBuffer (GL_ELEMENT_ARRAY_BUFFER, meshIbo);
+        glBufferData (GL_ELEMENT_ARRAY_BUFFER, (GLsizeiptr) (indices.size() * sizeof (juce::uint32)), indices.data(), GL_DYNAMIC_DRAW);
+        glEnableVertexAttribArray (0);
+        glVertexAttribPointer (0, 4, GL_FLOAT, GL_FALSE, (GLsizei) sizeof (ProjectionMap::Vertex), nullptr);
+        glBindVertexArray (0);
+        glBindBuffer (GL_ARRAY_BUFFER, 0);
+        meshIndexCount = (int) indices.size();
+
+        // The handles, in screen pixels counted from the bottom as OpenGL does.
+        meshHandles.clear();
+        for (int i = 0; i < juce::jmin (map.numHandles(), ProjectionMap::maxHandles); ++i)
+        {
+            const auto h = map.getHandle (i);
+            meshHandles.push_back (h.x * (float) viewWidth);
+            meshHandles.push_back ((1.0f - h.y) * (float) viewHeight);
+        }
     }
 
     glBindFramebuffer (GL_FRAMEBUFFER, screenFramebuffer);
@@ -2655,28 +2721,30 @@ void VisualizerComponent::presentOutput (int viewWidth, int viewHeight, GLuint s
     glClearColor (0.0f, 0.0f, 0.0f, 1.0f);
     glClear (GL_COLOR_BUFFER_BIT);
 
-    // Corners in screen pixels, bottom-up as OpenGL counts, in the order the transform wants:
-    // the picture's bottom left, bottom right, top right, top left.
-    auto corner = [&] (int i)
-    {
-        return juce::Point<float> (processor.mapCorners[(size_t) i * 2].load() * (float) viewWidth,
-                                   (1.0f - processor.mapCorners[(size_t) i * 2 + 1].load()) * (float) viewHeight);
-    };
-    const juce::Point<float> square[4] { corner (3), corner (2), corner (1), corner (0) };
-    const auto toPicture = pictureFromScreen (square);
-
+    const auto editing = processor.mapEditing.load();
     glActiveTexture (GL_TEXTURE0);
     glBindTexture (GL_TEXTURE_2D, outputTarget.texture);
-    warpShader->use();
-    warpShader->setUniform ("uImage", 0);
-    warpShader->setUniformMat3 ("uToPicture", toPicture.data(), 1, GL_TRUE);
-    const GLfloat handles[8] { corner (0).x, corner (0).y, corner (1).x, corner (1).y,
-                               corner (2).x, corner (2).y, corner (3).x, corner (3).y };
-    glUniform2fv (glGetUniformLocation (warpShader->getProgramID(), "uCorners"), 4, handles);
-    warpShader->setUniform ("uEditing", processor.mapEditing.load() ? 1.0f : 0.0f);
-    warpShader->setUniform ("uSelected", (GLfloat) processor.mapSelected.load());
-    drawQuad();
+    mapShader->use();
+    mapShader->setUniform ("uImage", 0);
+    mapShader->setUniform ("uView", (GLfloat) viewWidth, (GLfloat) viewHeight);
+    mapShader->setUniform ("uEditing", editing ? 1.0f : 0.0f);
+    glBindVertexArray (meshVao);
+    glDrawElements (GL_TRIANGLES, meshIndexCount, GL_UNSIGNED_INT, nullptr);
+    glBindVertexArray (0);
     glBindTexture (GL_TEXTURE_2D, 0);
+
+    if (editing && handleShader != nullptr && ! meshHandles.empty())
+    {
+        glEnable (GL_BLEND);
+        glBlendFunc (GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+        handleShader->use();
+        glUniform2fv (glGetUniformLocation (handleShader->getProgramID(), "uHandles"),
+                      (GLsizei) (meshHandles.size() / 2), meshHandles.data());
+        handleShader->setUniform ("uCount", (GLfloat) (meshHandles.size() / 2));
+        handleShader->setUniform ("uSelected", (GLfloat) processor.mapSelected.load());
+        drawQuad();
+        glDisable (GL_BLEND);
+    }
 }
 
 // Copies the finished picture to the screen, fitted to the view and keeping its shape.

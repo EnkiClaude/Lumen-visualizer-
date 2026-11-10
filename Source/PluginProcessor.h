@@ -4,6 +4,7 @@
 #include "AudioAnalyzer.h"
 #include "Crossfader.h"
 #include "Gamepad.h"
+#include "ProjectionMap.h"
 #include "CueSender.h"
 #include "MediaCache.h"
 #include "MediaSource.h"
@@ -105,18 +106,25 @@ public:
     std::atomic<const void*> outputOwner { nullptr };
     std::atomic<bool> outputOwnerIsPreferred { false };
 
-    // Projection mapping (corner pin) for the stage window: where the picture's corners land,
-    // as fractions of the stage window (x, then y downward): top left, top right, bottom
-    // right, bottom left. Editing shows a grid and handles on the stage.
-    std::array<std::atomic<float>, 8> mapCorners;
-    std::atomic<bool> mapEnabled { false }, mapEditing { false };
-    std::atomic<int> mapSelected { 0 };
-    void resetMapCorners()
+    // Projection mapping for the stage window: the shape its picture is drawn onto (corners
+    // and edge points; see ProjectionMap). Edited on the message thread, read by the renderer,
+    // which rebuilds its mesh when the version changes. Editing shows a grid and handles.
+    ProjectionMap getProjectionMap() const
     {
-        const float square[] { 0.0f, 0.0f, 1.0f, 0.0f, 1.0f, 1.0f, 0.0f, 1.0f };
-        for (size_t i = 0; i < mapCorners.size(); ++i)
-            mapCorners[i].store (square[i]);
+        const juce::SpinLock::ScopedLockType lock (projectionMapLock);
+        return projectionMap;
     }
+    void setProjectionMap (const ProjectionMap& map)
+    {
+        {
+            const juce::SpinLock::ScopedLockType lock (projectionMapLock);
+            projectionMap = map;
+        }
+        ++mapVersion;
+    }
+    void resetMapCorners()   { setProjectionMap ({}); mapSelected.store (0); }
+    std::atomic<int> mapVersion { 0 }, mapSelected { 0 };   // selected: a handle (ProjectionMap::getHandle)
+    std::atomic<bool> mapEnabled { false }, mapEditing { false };
 
     // Render resolution, relative to the window's pixels: lower is faster, higher is sharper.
     // "Auto" lets each view find the resolution it can draw in time (see VisualizerComponent).
@@ -135,6 +143,11 @@ public:
     static constexpr double frameRateLimits[] { 0.0, 60.0, 30.0 };
     static constexpr int defaultFrameRate = 1;
     std::atomic<int> frameRateIndex { defaultFrameRate };
+
+    // The editor's sidebar: its width in pixels (drag its edge) and its size, as a percentage
+    // (everything in it scaled up or down). Remembered with the project.
+    static constexpr int defaultSidebarWidth = 420, minSidebarWidth = 340;
+    std::atomic<int> sidebarWidth { defaultSidebarWidth }, sidebarZoom { 100 };
     double getFrameRateLimit() const noexcept { return frameRateLimits[juce::jlimit (0, frameRateNames.size() - 1, frameRateIndex.load())]; }
 
     // What the sending/recording view last rendered, for the sidebar's readout.
@@ -163,6 +176,9 @@ public:
     Gamepad gamepad { *this, [this] (const juce::String& action) { performAction (action); } };
 
 private:
+    mutable juce::SpinLock projectionMapLock;
+    ProjectionMap projectionMap;
+
     void timerCallback() override;
     void handleAsyncUpdate() override;
     void handleOscCommand (const juce::String& command, const juce::OSCMessage&);
