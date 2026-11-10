@@ -1,0 +1,71 @@
+# Builds Lumen for macOS (universal: Apple Silicon and Intel) and attaches the VST3, AU and
+# standalone app as a download on the run's page.
+#
+# Runs when you start it from the Actions tab ("Run workflow"), or when a commit pushed to
+# main has "[mac build]" in its message. (macOS runners use GitHub minutes quickly, so it
+# doesn't run on every push.)
+
+name: Build macOS
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+jobs:
+  build:
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[mac build]')
+    runs-on: macos-14
+    timeout-minutes: 60
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure and build
+        run: |
+          # As build-mac.command does: with Syphon, or without it if Syphon won't build.
+          build() {
+            cmake -B build -DCMAKE_BUILD_TYPE=Release -DLUMEN_SYPHON="$1" &&
+            cmake --build build --config Release -j "$(sysctl -n hw.ncpu)"
+          }
+          if ! build ON; then
+            echo "::warning::Building with Syphon failed; building without it."
+            rm -rf build
+            build OFF
+          fi
+
+      - name: Sign (ad hoc)
+        run: |
+          # No developer certificate here, so the bundles are signed "ad hoc": enough for macOS
+          # and Ableton to load them once the download's quarantine flag is removed.
+          cd build/Lumen_artefacts/Release
+          for bundle in VST3/Lumen.vst3 AU/Lumen.component Standalone/Lumen.app; do
+            codesign --force --deep --sign - "$bundle"
+          done
+          lipo -info VST3/Lumen.vst3/Contents/MacOS/Lumen
+
+      - name: Validate the Audio Unit
+        continue-on-error: true
+        run: |
+          # The build copies the plug-ins into ~/Library/Audio/Plug-Ins, where auval looks.
+          killall -9 AudioComponentRegistrar 2>/dev/null || true
+          auval -v aumf Lumn Lmna | tee auval.log
+          grep -q "AU VALIDATION SUCCEEDED" auval.log
+
+      - name: Package
+        run: |
+          mkdir -p package
+          cd build/Lumen_artefacts/Release
+          ditto VST3/Lumen.vst3 "$GITHUB_WORKSPACE/package/Lumen.vst3"
+          ditto AU/Lumen.component "$GITHUB_WORKSPACE/package/Lumen.component"
+          ditto Standalone/Lumen.app "$GITHUB_WORKSPACE/package/Lumen.app"
+          cp "$GITHUB_WORKSPACE/tools/install-mac.command" "$GITHUB_WORKSPACE/package/"
+          cp "$GITHUB_WORKSPACE/auval.log" "$GITHUB_WORKSPACE/package/" 2>/dev/null || true
+          cd "$GITHUB_WORKSPACE"
+          ditto -c -k --keepParent package Lumen-macOS.zip
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Lumen-macOS
+          path: Lumen-macOS.zip
+          retention-days: 30
