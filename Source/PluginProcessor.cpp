@@ -670,13 +670,7 @@ void LumenProcessor::getStateInformation (juce::MemoryBlock& destData)
     tree.setProperty ("sidebarWidth", sidebarWidth.load(), nullptr);
     tree.setProperty ("sidebarZoom", sidebarZoom.load(), nullptr);
 
-    const auto map = getProjectionMap();
-    juce::StringArray corners;
-    for (auto& c : map.corners)
-        corners.add (juce::String (c.x, 5) + " " + juce::String (c.y, 5));
-    tree.setProperty ("mapCorners", corners.joinIntoString (" "), nullptr);
-    tree.setProperty ("mapEdges", map.edgesToString(), nullptr);
-    tree.setProperty ("mapCurved", map.curved, nullptr);
+    tree.setProperty ("mapLayout", getProjectionLayout().toString(), nullptr);
     tree.setProperty ("mapEnabled", mapEnabled.load(), nullptr);
     tree.setProperty ("previewPaused", previewPaused.load(), nullptr);
 
@@ -743,14 +737,24 @@ void LumenProcessor::setStateInformation (const void* data, int sizeInBytes)
     sidebarWidth.store (juce::jlimit (minSidebarWidth, 1600, (int) tree.getProperty ("sidebarWidth", defaultSidebarWidth)));
     sidebarZoom.store (juce::jlimit (80, 160, (int) tree.getProperty ("sidebarZoom", 100)));
 
-    ProjectionMap map;
-    const auto corners = juce::StringArray::fromTokens (tree.getProperty ("mapCorners").toString(), " ", "");
-    if (corners.size() == 8)
-        for (int i = 0; i < 4; ++i)
-            map.corners[(size_t) i] = { corners[i * 2].getFloatValue(), corners[i * 2 + 1].getFloatValue() };
-    map.edgesFromString (tree.getProperty ("mapEdges").toString());
-    map.curved = (bool) tree.getProperty ("mapCurved", true);
-    setProjectionMap (map);
+    if (tree.hasProperty ("mapLayout"))
+    {
+        setProjectionLayout (ProjectionLayout::fromString (tree.getProperty ("mapLayout").toString()));
+    }
+    else
+    {
+        // Saved with a single shape: it becomes the first (and only) surface.
+        ProjectionLayout layout;
+        auto& map = layout.surfaces[0].shape;
+        const auto corners = juce::StringArray::fromTokens (tree.getProperty ("mapCorners").toString(), " ", "");
+        if (corners.size() == 8)
+            for (int i = 0; i < 4; ++i)
+                map.corners[(size_t) i] = { corners[i * 2].getFloatValue(), corners[i * 2 + 1].getFloatValue() };
+        map.edgesFromString (tree.getProperty ("mapEdges").toString());
+        map.curved = (bool) tree.getProperty ("mapCurved", true);
+        setProjectionLayout (layout);
+    }
+    mapSurface.store (0);
     mapSelected.store (0);
     mapEnabled.store ((bool) tree.getProperty ("mapEnabled", false));
     mapEditing.store (false);

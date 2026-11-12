@@ -150,15 +150,18 @@ private:
 
     // Projection mapping on the stage (corners live in the processor)
     bool isEditingMap() const;
-    void moveMapHandle (int handle, juce::Point<float> position);   // in this component's coordinates
-    juce::Point<float> dragOffset;
-    int dragHandle = -1;
+    void moveMapHandle (int surface, int handle, juce::Point<float> position);   // in this component's coordinates
+    juce::Point<float> dragOffset, lastDragPosition;
+    int dragHandle = -1, dragSurface = -1;   // a handle, or -1 with a surface: the whole surface
 
     // The mapped shape's mesh (stage window, GL thread)
     juce::uint32 meshVao = 0, meshVbo = 0, meshIbo = 0;
     int meshIndexCount = 0, meshVersion = -1;
     juce::Point<int> meshSize;
-    std::vector<float> meshHandles;   // screen pixels, x y pairs
+    std::vector<float> meshHandles, meshHandleStyles;   // screen pixels (x y pairs), and how each is drawn
+    struct MeshPart { int first = 0, count = 0; bool visible = true; };
+    std::vector<MeshPart> meshParts;   // each surface's stretch of indices
+    int meshSelected = 0;
     bool showLastFrame();
     const bool stageView;
     double lastMouseMove = 0.0;

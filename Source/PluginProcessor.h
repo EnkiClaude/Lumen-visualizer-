@@ -106,25 +106,31 @@ public:
     std::atomic<const void*> outputOwner { nullptr };
     std::atomic<bool> outputOwnerIsPreferred { false };
 
-    // Projection mapping for the stage window: the shape its picture is drawn onto (corners
-    // and edge points; see ProjectionMap). Edited on the message thread, read by the renderer,
-    // which rebuilds its mesh when the version changes. Editing shows a grid and handles.
-    ProjectionMap getProjectionMap() const
+    // Projection mapping for the stage window: the surfaces its picture is drawn onto, each
+    // with its own shape and part of the picture (see ProjectionLayout). Edited on the message
+    // thread, read by the renderer, which rebuilds its meshes when the version changes.
+    // Editing shows grids and handles: the selected surface's, and the others' corners.
+    ProjectionLayout getProjectionLayout() const
     {
         const juce::SpinLock::ScopedLockType lock (projectionMapLock);
-        return projectionMap;
+        return projectionLayout;
     }
-    void setProjectionMap (const ProjectionMap& map)
+    void setProjectionLayout (const ProjectionLayout& layout)
     {
         {
             const juce::SpinLock::ScopedLockType lock (projectionMapLock);
-            projectionMap = map;
+            projectionLayout = layout;
         }
+        mapSurface.store (juce::jlimit (0, (int) layout.surfaces.size() - 1, mapSurface.load()));
         ++mapVersion;
     }
-    void resetMapCorners()   { setProjectionMap ({}); mapSelected.store (0); }
-    std::atomic<int> mapVersion { 0 }, mapSelected { 0 };   // selected: a handle (ProjectionMap::getHandle)
+    void resetMapCorners()   { setProjectionLayout ({}); mapSurface.store (0); mapSelected.store (0); }
+
+    // The selected surface, and the selected handle in it (ProjectionMap::getHandle; -1: none,
+    // the whole surface is moved).
+    std::atomic<int> mapVersion { 0 }, mapSurface { 0 }, mapSelected { 0 };
     std::atomic<bool> mapEnabled { false }, mapEditing { false };
+    std::atomic<float> stageAspect { 16.0f / 9.0f };   // the stage window's width / height, for new surfaces
 
     // Render resolution, relative to the window's pixels: lower is faster, higher is sharper.
     // "Auto" lets each view find the resolution it can draw in time (see VisualizerComponent).
@@ -177,7 +183,7 @@ public:
 
 private:
     mutable juce::SpinLock projectionMapLock;
-    ProjectionMap projectionMap;
+    ProjectionLayout projectionLayout;
 
     void timerCallback() override;
     void handleAsyncUpdate() override;

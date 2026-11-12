@@ -480,8 +480,23 @@ steps, Tab for the next handle; **Delete** removes a selected edge point. Press 
 stage, or click **Done**, to finish. Everything outside the shape is black. Handles may go a
 little past the window's edges.
 
+**Several surfaces.** Click **Add surface** for another shape on the stage, up to 8: separate
+screens, boxes, panels, the faces of a cube. Each one is a full shape of its own, with its own
+corners and edge points. New surfaces start as squares near the middle. On the stage, drag a
+surface by its middle to move it, and drag its handles to shape it; clicking a surface (or its
+name in the list) selects it, so its handles show, and the other surfaces' corners show small
+and grey. With no handle selected, the arrow keys move the whole surface; Shift-Tab steps to
+the next surface. Curved edges, Add edge points and Straighten edges apply to the selected one.
+
+Each surface shows the **whole picture** or **its own part** of it: a half, a quarter, or a
+custom area (left, top, width and height as percentages of the picture). **Split picture**
+shares the picture across them, each taking the next slice from left to right. Switch a
+surface **Off** to hide it without losing its shape (it shows dimmed while editing), and **x**
+removes it. **Reset shape** goes back to a single surface filling the window.
+
 Only the stage window is reshaped: the preview, Syphon and recordings stay rectangular (other
-mapping software expects a plain picture). The shape is saved with the project.
+mapping software expects a plain picture). The surfaces are saved with the project; projects
+saved with a single shape open with it as surface 1.
 
 ### The sidebar
 Drag the edge between the visuals and the sidebar to make the sidebar wider (the controls

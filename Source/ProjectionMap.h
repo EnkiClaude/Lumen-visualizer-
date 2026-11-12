@@ -51,6 +51,12 @@ struct ProjectionMap
     // A point on the outline, in stage fractions.
     juce::Point<float> outlinePoint (int edge, float t) const;
 
+    // The whole outline, clockwise from the top left corner, in stage fractions.
+    std::vector<juce::Point<float>> outline (int samplesPerEdge = 24) const;
+    bool contains (juce::Point<float> position) const;   // inside the outline
+
+    void translate (juce::Point<float> delta);   // the whole shape (edge points ride along)
+
     // The picture as a grid of cells x cells quads: each vertex's stage position in pixels
     // (y downward) and its place on the picture (u, v with v upward).
     struct Vertex { float x, y, u, v; };
@@ -64,4 +70,38 @@ struct ProjectionMap
 
 private:
     juce::Point<float> edgeCurve (int edge, float t) const;   // on the corner-pinned picture
+};
+
+//==============================================================================
+// Several shapes on one stage: each a surface with its own corners and edge points, showing
+// the whole picture or its own part of it (four boxes, the faces of a cube, a row of panels).
+struct ProjectionLayout
+{
+    struct Surface
+    {
+        ProjectionMap shape;
+        juce::Rectangle<float> source { 0.0f, 0.0f, 1.0f, 1.0f };   // the part of the picture shown: left, top, width, height (0..1, y down)
+        bool visible = true;
+    };
+
+    std::vector<Surface> surfaces { Surface {} };
+    static constexpr int maxSurfaces = 8;
+
+    // A new square near the middle (square on a stage of this width / height), each one a
+    // little further along so they don't stack up exactly. Returns its index, or -1 if there
+    // are already as many as allowed.
+    int addSurface (float stageAspect = 16.0f / 9.0f);
+    void removeSurface (int index);   // the last one can't go
+
+    // Each surface shows its own slice of the picture, left to right in their order.
+    void splitPicture();
+
+    // The surface at a point (the one on top, added last), or -1.
+    int surfaceAt (juce::Point<float> position) const;
+
+    int totalHandles() const;
+
+    // For saving with a project.
+    juce::String toString() const;
+    static ProjectionLayout fromString (const juce::String&);
 };

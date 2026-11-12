@@ -364,3 +364,131 @@ bool ProjectionMap::operator== (const ProjectionMap& other) const
     }
     return true;
 }
+
+//==============================================================================
+std::vector<juce::Point<float>> ProjectionMap::outline (int samplesPerEdge) const
+{
+    // Clockwise on the stage: along the top, down the right, back along the bottom, up the left.
+    std::vector<juce::Point<float>> points;
+    const auto n = juce::jmax (1, samplesPerEdge);
+    for (int k = 0; k < n; ++k) points.push_back (outlinePoint (top, (float) k / (float) n));
+    for (int k = 0; k < n; ++k) points.push_back (outlinePoint (right, 1.0f - (float) k / (float) n));
+    for (int k = 0; k < n; ++k) points.push_back (outlinePoint (bottom, 1.0f - (float) k / (float) n));
+    for (int k = 0; k < n; ++k) points.push_back (outlinePoint (left, (float) k / (float) n));
+    return points;
+}
+
+bool ProjectionMap::contains (juce::Point<float> position) const
+{
+    juce::Path path;
+    const auto points = outline();
+    path.startNewSubPath (points.front());
+    for (size_t k = 1; k < points.size(); ++k)
+        path.lineTo (points[k]);
+    path.closeSubPath();
+    return path.contains (position);
+}
+
+void ProjectionMap::translate (juce::Point<float> delta)
+{
+    for (auto& corner : corners)
+        corner += delta;
+}
+
+//==============================================================================
+int ProjectionLayout::addSurface (float stageAspect)
+{
+    if ((int) surfaces.size() >= maxSurfaces)
+        return -1;
+
+    Surface surface;
+    const auto step = 0.05f * (float) (surfaces.size() % 6);
+    const auto height = 0.4f, width = height / juce::jmax (0.1f, stageAspect);   // square on the stage
+    const auto x = 0.5f - width * 0.5f + step - 0.1f, y = 0.3f + step - 0.1f;
+    surface.shape.corners = { { { x, y }, { x + width, y }, { x + width, y + height }, { x, y + height } } };
+    surfaces.push_back (surface);
+    return (int) surfaces.size() - 1;
+}
+
+void ProjectionLayout::removeSurface (int index)
+{
+    if (surfaces.size() > 1 && juce::isPositiveAndBelow (index, (int) surfaces.size()))
+        surfaces.erase (surfaces.begin() + index);
+}
+
+void ProjectionLayout::splitPicture()
+{
+    const auto n = (float) surfaces.size();
+    for (size_t i = 0; i < surfaces.size(); ++i)
+        surfaces[i].source = { (float) i / n, 0.0f, 1.0f / n, 1.0f };
+}
+
+int ProjectionLayout::surfaceAt (juce::Point<float> position) const
+{
+    for (int i = (int) surfaces.size() - 1; i >= 0; --i)
+        if (surfaces[(size_t) i].shape.contains (position))
+            return i;
+    return -1;
+}
+
+int ProjectionLayout::totalHandles() const
+{
+    int count = 0;
+    for (const auto& surface : surfaces)
+        count += surface.shape.numHandles();
+    return count;
+}
+
+// Surfaces separated by "~"; within one: "corners;edges;curved;source;visible".
+juce::String ProjectionLayout::toString() const
+{
+    juce::StringArray all;
+    for (const auto& s : surfaces)
+    {
+        juce::StringArray corners;
+        for (const auto& c : s.shape.corners)
+            corners.add (juce::String (c.x, 5) + " " + juce::String (c.y, 5));
+
+        const auto& r = s.source;
+        all.add (corners.joinIntoString (" ") + ";" + s.shape.edgesToString() + ";" + (s.shape.curved ? "1" : "0") + ";"
+                 + juce::String (r.getX(), 5) + " " + juce::String (r.getY(), 5) + " " + juce::String (r.getWidth(), 5) + " "
+                 + juce::String (r.getHeight(), 5) + ";" + (s.visible ? "1" : "0"));
+    }
+    return all.joinIntoString ("~");
+}
+
+ProjectionLayout ProjectionLayout::fromString (const juce::String& text)
+{
+    ProjectionLayout layout;
+    layout.surfaces.clear();
+
+    for (const auto& entry : juce::StringArray::fromTokens (text, "~", ""))
+    {
+        const auto fields = juce::StringArray::fromTokens (entry, ";", "");
+        if (fields.size() < 5 || (int) layout.surfaces.size() >= maxSurfaces)
+            continue;
+
+        Surface s;
+        const auto corners = juce::StringArray::fromTokens (fields[0], " ", "");
+        if (corners.size() == 8)
+            for (int i = 0; i < 4; ++i)
+                s.shape.corners[(size_t) i] = { corners[i * 2].getFloatValue(), corners[i * 2 + 1].getFloatValue() };
+        s.shape.edgesFromString (fields[1]);
+        s.shape.curved = fields[2] != "0";
+
+        const auto source = juce::StringArray::fromTokens (fields[3], " ", "");
+        if (source.size() == 4)
+            s.source = juce::Rectangle<float> (source[0].getFloatValue(), source[1].getFloatValue(),
+                                               source[2].getFloatValue(), source[3].getFloatValue())
+                           .getIntersection ({ 0.0f, 0.0f, 1.0f, 1.0f });
+        if (s.source.isEmpty())
+            s.source = { 0.0f, 0.0f, 1.0f, 1.0f };
+
+        s.visible = fields[4] != "0";
+        layout.surfaces.push_back (s);
+    }
+
+    if (layout.surfaces.empty())
+        layout.surfaces.push_back ({});
+    return layout;
+}

@@ -240,26 +240,75 @@ juce::WebBrowserComponent::Options LumenEditor::createWebOptions()
         return juce::var (processor.sidebarZoom.load());
     });
 
-    add ("mapSetCurved", [this] (auto& a)
+    // Changes to the selected surface, or to the layout as a whole
+    auto editSurface = [this] (std::function<void (ProjectionLayout::Surface&)> change)
     {
-        auto map = processor.getProjectionMap();
-        map.curved = (bool) a[0];
-        processor.setProjectionMap (map);
+        auto layout = processor.getProjectionLayout();
+        const auto index = juce::jlimit (0, (int) layout.surfaces.size() - 1, processor.mapSurface.load());
+        change (layout.surfaces[(size_t) index]);
+        processor.setProjectionLayout (layout);
         return statusState();
-    });
-    add ("mapAddPoints", [this] (auto&)
+    };
+    add ("mapSetCurved",   [editSurface] (auto& a) { return editSurface ([on = (bool) a[0]] (auto& s) { s.shape.curved = on; }); });
+    add ("mapAddPoints",   [editSurface] (auto&)   { return editSurface ([] (auto& s) { s.shape.addPointToEachEdge(); }); });
+    add ("mapClearPoints", [this, editSurface] (auto&)
     {
-        auto map = processor.getProjectionMap();
-        map.addPointToEachEdge();
-        processor.setProjectionMap (map);
-        return statusState();
-    });
-    add ("mapClearPoints", [this] (auto&)
-    {
-        auto map = processor.getProjectionMap();
-        map.clearEdgePoints();
-        processor.setProjectionMap (map);
         processor.mapSelected.store (0);
+        return editSurface ([] (auto& s) { s.shape.clearEdgePoints(); });
+    });
+
+    add ("mapSurfaceSelect", [this] (auto& a)
+    {
+        processor.mapSurface.store (juce::jlimit (0, (int) processor.getProjectionLayout().surfaces.size() - 1, (int) a[0]));
+        processor.mapSelected.store (-1);
+        ++processor.mapVersion;   // redraw the handles
+        return statusState();
+    });
+    add ("mapSurfaceAdd", [this] (auto&)
+    {
+        auto layout = processor.getProjectionLayout();
+        if (const auto added = layout.addSurface (processor.stageAspect.load()); added >= 0)
+        {
+            processor.setProjectionLayout (layout);
+            processor.mapSurface.store (added);
+            processor.mapSelected.store (-1);
+        }
+        return statusState();
+    });
+    add ("mapSurfaceRemove", [this] (auto& a)
+    {
+        auto layout = processor.getProjectionLayout();
+        layout.removeSurface ((int) a[0]);
+        processor.setProjectionLayout (layout);
+        processor.mapSelected.store (-1);
+        return statusState();
+    });
+    add ("mapSurfaceSet", [this] (auto& a)
+    {
+        auto layout = processor.getProjectionLayout();
+        if (juce::isPositiveAndBelow ((int) a[0], (int) layout.surfaces.size()))
+        {
+            auto& surface = layout.surfaces[(size_t) (int) a[0]];
+            const auto& v = a[1];
+            if (v.hasProperty ("visible"))
+                surface.visible = (bool) v["visible"];
+            if (const auto* source = v["source"].getArray(); source != nullptr && source->size() == 4)
+            {
+                const juce::Rectangle<float> r ((float) (double) (*source)[0], (float) (double) (*source)[1],
+                                                (float) (double) (*source)[2], (float) (double) (*source)[3]);
+                const auto clipped = r.getIntersection ({ 0.0f, 0.0f, 1.0f, 1.0f });
+                if (clipped.getWidth() > 0.001f && clipped.getHeight() > 0.001f)
+                    surface.source = clipped;
+            }
+            processor.setProjectionLayout (layout);
+        }
+        return statusState();
+    });
+    add ("mapSplit", [this] (auto&)
+    {
+        auto layout = processor.getProjectionLayout();
+        layout.splitPicture();
+        processor.setProjectionLayout (layout);
         return statusState();
     });
 
@@ -579,9 +628,22 @@ juce::var LumenEditor::statusState() const
     mapping->setProperty ("enabled", processor.mapEnabled.load());
     mapping->setProperty ("editing", processor.mapEditing.load());
     {
-        const auto map = processor.getProjectionMap();
-        mapping->setProperty ("curved", map.curved);
-        mapping->setProperty ("points", map.numEdgePoints());
+        const auto layout = processor.getProjectionLayout();
+        const auto selected = juce::jlimit (0, (int) layout.surfaces.size() - 1, processor.mapSurface.load());
+        juce::Array<juce::var> surfaces;
+        for (const auto& s : layout.surfaces)
+        {
+            auto* entry = new juce::DynamicObject();
+            entry->setProperty ("source", juce::Array<juce::var> { s.source.getX(), s.source.getY(), s.source.getWidth(), s.source.getHeight() });
+            entry->setProperty ("visible", s.visible);
+            entry->setProperty ("points", s.shape.numEdgePoints());
+            surfaces.add (juce::var (entry));
+        }
+        mapping->setProperty ("surfaces", surfaces);
+        mapping->setProperty ("selected", selected);
+        mapping->setProperty ("curved", layout.surfaces[(size_t) selected].shape.curved);
+        mapping->setProperty ("points", layout.surfaces[(size_t) selected].shape.numEdgePoints());
+        mapping->setProperty ("max", ProjectionLayout::maxSurfaces);
     }
     state->setProperty ("mapping", juce::var (mapping));
     render->setProperty ("width",  processor.renderWidth.load());

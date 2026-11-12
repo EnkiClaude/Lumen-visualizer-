@@ -15,7 +15,7 @@ const native = Object.fromEntries(
    "presetLoad", "presetStep", "presetSave", "presetDelete", "presetRefresh", "presetReveal",
    "clipAdd", "clipAddCurrent", "clipPlay", "clipStep", "clipRemove", "clipMove", "clipClear",
    "setSyphon", "cueSetEnabled", "cueSetTarget", "recordToggle", "recordSettings", "recordReveal", "setRenderScale", "setFrameRate",
-   "previewToggle", "mutate", "deckSetPreset", "deckGrab", "crossfadeGo", "setSidebarZoom", "mapSetEnabled", "mapEdit", "mapReset", "mapSetCurved", "mapAddPoints", "mapClearPoints",
+   "previewToggle", "mutate", "deckSetPreset", "deckGrab", "crossfadeGo", "setSidebarZoom", "mapSurfaceSelect", "mapSurfaceAdd", "mapSurfaceRemove", "mapSurfaceSet", "mapSplit", "mapSetEnabled", "mapEdit", "mapReset", "mapSetCurved", "mapAddPoints", "mapClearPoints",
    "gamepadEnable", "gamepadAdd", "gamepadRemove", "gamepadLearn", "gamepadReset", "gamepadSaveDefault", "gamepadSet", "logoChoose", "logoClear", "overlaySetText", "routeAdd", "mediaRecenter"]
     .map((name) => [name, Juce.getNativeFunction(name)]));
 
@@ -1166,6 +1166,84 @@ function buildSidebarZoom() {
   });
 }
 
+// ---------------------------------------------------------------------------
+// Projection mapping surfaces: each shows the whole picture or a part of it.
+
+const mapParts = [
+  ["Whole picture", [0, 0, 1, 1]],
+  ["Left half", [0, 0, 0.5, 1]], ["Right half", [0.5, 0, 0.5, 1]],
+  ["Top half", [0, 0, 1, 0.5]], ["Bottom half", [0, 0.5, 1, 0.5]],
+  ["Top left quarter", [0, 0, 0.5, 0.5]], ["Top right quarter", [0.5, 0, 0.5, 0.5]],
+  ["Bottom left quarter", [0, 0.5, 0.5, 0.5]], ["Bottom right quarter", [0.5, 0.5, 0.5, 0.5]],
+];
+const sameArea = (a, b) => a.every((v, i) => Math.abs(v - b[i]) < 0.001);
+let mapSurfacesKey = "";
+let mapCustomOpen = -1;   // the surface whose custom area is being typed in
+
+function renderMapSurfaces(mapping) {
+  const key = JSON.stringify([mapping.surfaces, mapping.selected, mapCustomOpen]);
+  if (key === mapSurfacesKey) return;
+  mapSurfacesKey = key;
+
+  const list = $("#map-surfaces");
+  list.replaceChildren();
+  const several = mapping.surfaces.length > 1;
+
+  mapping.surfaces.forEach((surface, index) => {
+    const row = el("div", "map-surface" + (index === mapping.selected ? " selected" : "") + (surface.visible ? "" : " hidden-surface"));
+    const name = el("button", "map-surface-name", `Surface ${index + 1}`);
+    name.title = "Select this surface (its handles show on the stage)";
+    name.onclick = () => native.mapSurfaceSelect(index).then(applyStatus);
+
+    const shows = el("select", "map-surface-part");
+    const preset = mapParts.findIndex(([, area]) => sameArea(area, surface.source));
+    mapParts.forEach(([label], i) => shows.append(new Option(label, i)));
+    shows.append(new Option(preset < 0 ? "Custom area" : "Custom area\u2026", "custom"));
+    shows.value = preset >= 0 && mapCustomOpen !== index ? String(preset) : "custom";
+    shows.title = "Which part of the picture this surface shows";
+    shows.addEventListener("change", () => {
+      if (shows.value === "custom") { mapCustomOpen = index; mapSurfacesKey = ""; renderMapSurfaces(mapping); return; }
+      mapCustomOpen = -1;
+      native.mapSurfaceSet(index, { source: mapParts[Number(shows.value)][1] }).then(applyStatus);
+    });
+
+    const eye = el("button", "map-surface-eye" + (surface.visible ? " on" : ""), surface.visible ? "On" : "Off");
+    eye.title = surface.visible ? "Showing: click to switch this surface off" : "Off: click to show this surface";
+    eye.onclick = () => native.mapSurfaceSet(index, { visible: !surface.visible }).then(applyStatus);
+
+    const remove = el("button", "map-surface-remove", "&times;");
+    remove.title = "Remove this surface";
+    remove.disabled = !several;
+    remove.onclick = () => native.mapSurfaceRemove(index).then(applyStatus);
+
+    row.append(name, shows, eye, remove);
+    list.append(row);
+
+    // A custom area: left, top, width and height as percentages of the picture.
+    if (preset < 0 || mapCustomOpen === index) {
+      const area = el("div", "map-surface-area");
+      const labels = ["Left", "Top", "Width", "Height"];
+      const inputs = surface.source.map((v, i) => {
+        const input = el("input", "pad-number");
+        input.type = "number"; input.min = 0; input.max = 100; input.step = 1;
+        input.value = Math.round(v * 100);
+        input.title = `${labels[i]} (% of the picture)`;
+        input.addEventListener("change", () => {
+          const values = inputs.map((x) => Math.min(100, Math.max(0, Number(x.value) || 0)) / 100);
+          native.mapSurfaceSet(index, { source: values }).then(applyStatus);
+        });
+        area.append(el("span", "pad-label", labels[i]), input);
+        return input;
+      });
+      list.append(area);
+    }
+  });
+
+  $("#map-surface-add").disabled = mapping.surfaces.length >= mapping.max;
+  $("#map-split").disabled = !several;
+  $("#map-selected-label").textContent = several ? `Surface ${mapping.selected + 1}:` : "";
+}
+
 function buildDisplay() {
   const select = $("#render-scale");
   select.replaceChildren(...info.renderScales.map((name, i) => new Option(name, i)));
@@ -1174,6 +1252,8 @@ function buildDisplay() {
   mapSwitch.onclick = () => native.mapSetEnabled(!mapSwitch.classList.contains("on")).then(applyStatus);
   $("#map-edit").onclick = () => native.mapEdit(!$("#map-edit").classList.contains("on")).then(applyStatus);
   $("#map-reset").onclick = () => native.mapReset().then(applyStatus);
+  $("#map-surface-add").onclick = () => native.mapSurfaceAdd().then(applyStatus);
+  $("#map-split").onclick = () => native.mapSplit().then(applyStatus);
   $("#map-curved").onclick = () => native.mapSetCurved(!$("#map-curved").classList.contains("on")).then(applyStatus);
   $("#map-add-points").onclick = () => native.mapAddPoints().then(applyStatus);
   $("#map-clear-points").onclick = () => native.mapClearPoints().then(applyStatus);
@@ -1606,6 +1686,7 @@ function applyStatus(status) {
     $("#map-curved").classList.toggle("on", status.mapping.curved);
     $("#map-curved").setAttribute("aria-checked", String(status.mapping.curved));
     $("#map-points").textContent = status.mapping.points ? `${status.mapping.points} edge point${status.mapping.points === 1 ? "" : "s"}` : "";
+    renderMapSurfaces(status.mapping);
   }
   if (status.overlay) applyOverlayStatus(status.overlay, status.previewPaused);
 }

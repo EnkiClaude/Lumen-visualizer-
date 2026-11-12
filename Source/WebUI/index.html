@@ -415,6 +415,12 @@
       <h2><i class="dot-accent green"></i>Projection mapping</h2>
       <div class="card">
         <div class="row"><span class="row-label">Corner pin</span><button class="switch" id="map-enabled" role="switch" title="Fit the stage window's picture to an angled screen, a wall or a box"><span></span></button></div>
+        <div class="map-surfaces" id="map-surfaces"></div>
+        <div class="row map-buttons">
+          <button class="push small" id="map-surface-add" title="Another shape on the stage">Add surface</button>
+          <button class="push small" id="map-split" title="Each surface shows its own slice of the picture, left to right in their order">Split picture</button>
+        </div>
+        <div class="map-selected-label" id="map-selected-label"></div>
         <div class="row"><span class="row-label">Curved edges</span><button class="switch" id="map-curved" role="switch" title="Edges bend smoothly through their points; off, they run straight from point to point"><span></span></button></div>
         <div class="row map-buttons">
           <span class="map-points" id="map-points"></span>
@@ -426,7 +432,7 @@
           <button class="push small" id="map-reset">Reset shape</button>
         </div>
       </div>
-      <p class="note">Fits the stage window's picture to the surface you're projecting on. <b>Edit corners</b> opens the stage window with a grid and handles: drag each corner to where it should land. For shapes other than four-sided ones, <b>double-click an edge</b> on the stage to add a point there (or use <b>Add edge points</b>) and drag it: the edge bends through it, smoothly or, with Curved edges off, in straight lines for polygons. Click a handle and nudge it with the arrow keys (Shift for bigger steps, Tab for the next one); Delete removes an edge point. Press Return or click <b>Done</b> to finish. Only the stage window is reshaped; the preview, Syphon and recordings stay rectangular.</p>
+      <p class="note">Fits the stage window's picture to the surfaces you're projecting on. <b>Edit corners</b> opens the stage window with a grid and handles: drag each corner to where it should land. <b>Add surface</b> adds another shape (up to 8), for separate screens, boxes or panels: drag a surface by its middle to move it, and click one on the stage or in the list to select it. Each shows the <b>whole picture</b> or <b>its own part</b> (or click <b>Split picture</b> to share the picture across them). For shapes other than four-sided ones, <b>double-click an edge</b> on the stage to add a point there (or use <b>Add edge points</b>) and drag it: the edge bends through it, smoothly or, with Curved edges off, in straight lines. Click a handle and nudge it with the arrow keys (Shift for bigger steps); with no handle selected the arrows move the whole surface. Tab picks the next handle, Shift-Tab the next surface, Delete removes an edge point. Press Return or click <b>Done</b> to finish. Only the stage window is reshaped; the preview, Syphon and recordings stay rectangular.</p>
 
       <h2><i class="dot-accent pink"></i>Overlays</h2>
       <div class="card" id="overlay-card">

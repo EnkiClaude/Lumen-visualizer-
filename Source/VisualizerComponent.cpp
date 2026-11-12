@@ -1112,62 +1112,74 @@ namespace
     // from the GPU directly instead of converting each pixel (the same bytes on any Mac).
     constexpr GLenum bgraPixels = GL_UNSIGNED_INT_8_8_8_8_REV;
 
-    // Projection mapping: the finished picture drawn onto the mesh ProjectionMap builds (its
-    // corners and edge points). While editing, a grid shows over it.
+    // Projection mapping: the finished picture drawn onto each surface's mesh (ProjectionMap
+    // builds them), each showing its part of the picture. While editing, grids show over them:
+    // bright on the selected surface, faint on the others, and hidden surfaces dimmed.
     const char* mapVertexShader = R"(
         attribute vec4 position;   // xy: stage pixels (y downward); zw: place on the picture
+        attribute vec2 local;      // place on this surface (0..1), for its grid
         uniform vec2 uView;
         varying vec2 vUv;
+        varying vec2 vLocal;
         void main()
         {
             vUv = position.zw;
+            vLocal = local;
             gl_Position = vec4 (position.x / uView.x * 2.0 - 1.0, 1.0 - position.y / uView.y * 2.0, 0.0, 1.0);
         }
     )";
 
     const char* mapFragmentShader = R"(
         uniform sampler2D uImage;
-        uniform float uEditing;   // 1: the grid and border
+        uniform float uEditing;    // 1: grids and borders
+        uniform float uSelected;   // 1: this is the selected surface
+        uniform float uHidden;     // 1: switched off (only drawn while editing)
         varying vec2 vUv;
+        varying vec2 vLocal;
 
         void main()
         {
-            vec3 col = texture2D (uImage, vUv).rgb;
+            vec3 col = texture2D (uImage, vUv).rgb * (uHidden > 0.5 ? 0.15 : 1.0);
 
             if (uEditing > 0.5)
             {
-                vec2 cells = vUv * 8.0;
+                vec2 cells = vLocal * 8.0;
                 vec2 g = abs (fract (cells + 0.5) - 0.5) / max (fwidth (cells), vec2 (1.0e-4));
                 float line = 1.0 - clamp (min (g.x, g.y), 0.0, 1.0);
-                vec2 e = min (vUv, 1.0 - vUv) / max (fwidth (vUv), vec2 (1.0e-6));
+                vec2 e = min (vLocal, 1.0 - vLocal) / max (fwidth (vLocal), vec2 (1.0e-6));
                 float border = 1.0 - clamp (min (e.x, e.y) - 1.5, 0.0, 1.0);
-                col = mix (col * 0.55, vec3 (0.24, 0.55, 1.0), max (line * 0.7, border));
+                vec3 tint = uSelected > 0.5 ? vec3 (0.24, 0.55, 1.0) : vec3 (0.75, 0.78, 0.85);
+                float strength = uSelected > 0.5 ? 0.7 : 0.25;
+                col = mix (col * (uSelected > 0.5 ? 0.55 : 0.8), tint, max (line * strength, border * (uSelected > 0.5 ? 1.0 : 0.6)));
             }
 
             gl_FragColor = vec4 (col, 1.0);
         }
     )";
 
-    // The handles over the stage while editing: corners white and larger, edge points pale
-    // blue, the selected one amber.
+    // The handles over the stage while editing. The selected surface's corners (white, larger)
+    // and edge points (pale blue); the other surfaces' corners small and grey; the selected
+    // handle amber.
     const char* handleFragmentShader = R"(
-        uniform vec2  uHandles[36];   // screen pixels (bottom-up): the corners, then the edge points
+        uniform vec2  uHandles[64];   // screen pixels (bottom-up)
+        uniform float uStyles[64];    // 0: corner, 1: edge point, 2: another surface's corner
         uniform float uCount;
         uniform float uSelected;
 
         void main()
         {
             vec4 col = vec4 (0.0);
-            for (int i = 0; i < 36; ++i)
+            for (int i = 0; i < 64; ++i)
             {
                 if (float (i) >= uCount)
                     break;
 
-                bool corner = i < 4;
+                float style = uStyles[i];
                 bool selected = abs (float (i) - uSelected) < 0.5;
-                float r = corner ? (selected ? 15.0 : 11.0) : (selected ? 12.0 : 8.0);
+                float r = style < 0.5 ? (selected ? 15.0 : 11.0) : (style < 1.5 ? (selected ? 12.0 : 8.0) : 7.0);
                 float d = length (gl_FragCoord.xy - uHandles[i]);
-                vec3 tint = selected ? vec3 (1.0, 0.7, 0.25) : (corner ? vec3 (1.0) : vec3 (0.55, 0.8, 1.0));
+                vec3 tint = selected ? vec3 (1.0, 0.7, 0.25)
+                          : (style < 0.5 ? vec3 (1.0) : (style < 1.5 ? vec3 (0.55, 0.8, 1.0) : vec3 (0.6, 0.62, 0.68)));
                 float ring = smoothstep (r + 1.0, r, d);
                 float hole = smoothstep (r - 3.0, r - 4.0, d);
                 col = mix (col, vec4 (mix (tint, vec3 (0.06), hole), 1.0), ring);
@@ -1351,6 +1363,9 @@ VisualizerComponent::~VisualizerComponent()
 
 void VisualizerComponent::resized()
 {
+    if (stageView && getHeight() > 0)
+        processor.stageAspect.store ((float) getWidth() / (float) getHeight());   // new mapping surfaces come out square
+
     logicalWidth.store  (getWidth());
     logicalHeight.store (getHeight());
 }
@@ -1360,29 +1375,58 @@ void VisualizerComponent::mouseDown (const juce::MouseEvent& e)
     grabKeyboardFocus();
     mouseMove (e);
 
-    // Projection mapping: grab the nearest handle (corner or edge point).
+    // Projection mapping: grab a handle of the selected surface, or a corner of another one
+    // (which selects it), or failing that the body of a surface, to move it as a whole.
     if (isEditingMap())
     {
-        const auto map = processor.getProjectionMap();
+        const auto layout = processor.getProjectionLayout();
         const juce::Point<float> size ((float) getWidth(), (float) getHeight());
-        auto best = 40.0f;   // pixels: further than this, nothing is grabbed
-        dragHandle = -1;
+        const auto current = juce::jlimit (0, (int) layout.surfaces.size() - 1, processor.mapSurface.load());
+        auto toPixels = [&] (juce::Point<float> p) { return juce::Point<float> (p.x * size.x, p.y * size.y); };
 
-        for (int i = 0; i < map.numHandles(); ++i)
+        dragHandle = -1;
+        dragSurface = -1;
+        auto best = 40.0f;   // pixels: further than this, no handle is grabbed
+
+        const auto& shape = layout.surfaces[(size_t) current].shape;
+        for (int i = 0; i < shape.numHandles(); ++i)
         {
-            const auto h = map.getHandle (i);
-            const juce::Point<float> at (h.x * size.x, h.y * size.y);
+            const auto at = toPixels (shape.getHandle (i));
             const auto distance = e.position.getDistanceFrom (at) - (ProjectionMap::isCorner (i) ? 4.0f : 0.0f);   // corners win ties
-            if (distance < best)
+            if (distance < best) { best = distance; dragSurface = current; dragHandle = i; dragOffset = at - e.position; }
+        }
+
+        if (dragSurface < 0)
+        {
+            best = 24.0f;
+            for (int k = 0; k < (int) layout.surfaces.size(); ++k)
             {
-                best = distance;
-                dragHandle = i;
-                dragOffset = at - e.position;
+                for (int i = 0; i < 4 && k != current; ++i)
+                {
+                    const auto at = toPixels (layout.surfaces[(size_t) k].shape.corners[(size_t) i]);
+                    if (const auto distance = e.position.getDistanceFrom (at); distance < best)
+                    {
+                        best = distance; dragSurface = k; dragHandle = i; dragOffset = at - e.position;
+                    }
+                }
             }
         }
 
-        if (dragHandle >= 0)
+        if (dragSurface < 0)   // the body: the selected surface if it's under the pointer, else the one on top
+        {
+            const juce::Point<float> at (e.position.x / size.x, e.position.y / size.y);
+            dragSurface = shape.contains (at) ? current : layout.surfaceAt (at);
+            dragHandle = -1;
+            lastDragPosition = e.position;
+        }
+
+        if (dragSurface >= 0)
+        {
+            if (dragSurface != current)
+                ++processor.mapVersion;   // the handles change
+            processor.mapSurface.store (dragSurface);
             processor.mapSelected.store (dragHandle);
+        }
         return;
     }
 
@@ -1403,13 +1447,31 @@ void VisualizerComponent::mouseMove (const juce::MouseEvent&)
 
 void VisualizerComponent::mouseDrag (const juce::MouseEvent& e)
 {
-    if (isEditingMap() && dragHandle >= 0)
-        moveMapHandle (dragHandle, e.position + dragOffset);
+    if (! isEditingMap() || dragSurface < 0)
+        return;
+
+    if (dragHandle >= 0)
+    {
+        moveMapHandle (dragSurface, dragHandle, e.position + dragOffset);
+        return;
+    }
+
+    // The whole surface, by however far the pointer has moved.
+    auto layout = processor.getProjectionLayout();
+    if (! juce::isPositiveAndBelow (dragSurface, (int) layout.surfaces.size()))
+        return;
+
+    const auto delta = e.position - lastDragPosition;
+    lastDragPosition = e.position;
+    layout.surfaces[(size_t) dragSurface].shape.translate ({ delta.x / (float) juce::jmax (1, getWidth()),
+                                                             delta.y / (float) juce::jmax (1, getHeight()) });
+    processor.setProjectionLayout (layout);
 }
 
 void VisualizerComponent::mouseUp (const juce::MouseEvent&)
 {
     dragHandle = -1;
+    dragSurface = -1;
 }
 
 bool VisualizerComponent::isEditingMap() const
@@ -1417,29 +1479,46 @@ bool VisualizerComponent::isEditingMap() const
     return stageView && processor.mapEnabled.load() && processor.mapEditing.load();
 }
 
-// Moves a handle to a point in this component's coordinates.
-void VisualizerComponent::moveMapHandle (int handle, juce::Point<float> position)
+// Moves one surface's handle to a point in this component's coordinates.
+void VisualizerComponent::moveMapHandle (int surface, int handle, juce::Point<float> position)
 {
-    auto map = processor.getProjectionMap();
-    if (! juce::isPositiveAndBelow (handle, map.numHandles()))
+    auto layout = processor.getProjectionLayout();
+    if (! juce::isPositiveAndBelow (surface, (int) layout.surfaces.size()))
         return;
 
-    map.moveHandle (handle, { position.x / (float) juce::jmax (1, getWidth()), position.y / (float) juce::jmax (1, getHeight()) });
-    processor.setProjectionMap (map);
+    auto& shape = layout.surfaces[(size_t) surface].shape;
+    if (! juce::isPositiveAndBelow (handle, shape.numHandles()))
+        return;
+
+    shape.moveHandle (handle, { position.x / (float) juce::jmax (1, getWidth()), position.y / (float) juce::jmax (1, getHeight()) });
+    processor.setProjectionLayout (layout);
 }
 
 void VisualizerComponent::mouseDoubleClick (const juce::MouseEvent& e)
 {
-    // Projection mapping: double-click an edge to add a point there.
+    // Projection mapping: double-click an edge to add a point there (the selected surface's
+    // edges first, then the others').
     if (isEditingMap())
     {
-        auto map = processor.getProjectionMap();
+        auto layout = processor.getProjectionLayout();
         const auto width = (float) juce::jmax (1, getWidth()), height = (float) juce::jmax (1, getHeight());
-        const auto added = map.addPointNear ({ e.position.x / width, e.position.y / height }, 24.0f, width, height);
-        if (added >= 0)
+        const auto current = juce::jlimit (0, (int) layout.surfaces.size() - 1, processor.mapSurface.load());
+
+        std::vector<int> order { current };
+        for (int k = 0; k < (int) layout.surfaces.size(); ++k)
+            if (k != current)
+                order.push_back (k);
+
+        for (auto k : order)
         {
-            processor.setProjectionMap (map);
-            processor.mapSelected.store (added);
+            const auto added = layout.surfaces[(size_t) k].shape.addPointNear ({ e.position.x / width, e.position.y / height }, 24.0f, width, height);
+            if (added >= 0)
+            {
+                processor.setProjectionLayout (layout);
+                processor.mapSurface.store (k);
+                processor.mapSelected.store (added);
+                break;
+            }
         }
         return;
     }
@@ -1455,35 +1534,60 @@ bool VisualizerComponent::keyPressed (const juce::KeyPress& key)
     const auto code = key.getKeyCode();
     const auto ch   = juce::CharacterFunctions::toLowerCase (key.getTextCharacter());
 
-    // Projection mapping: arrows nudge the selected handle (Shift: further), Tab picks the
-    // next one, Delete removes an edge point, Return finishes.
+    // Projection mapping: arrows nudge the selected handle, or the whole surface when no handle
+    // is selected (Shift: further). Tab picks the next handle, Shift-Tab the next surface,
+    // Delete removes an edge point, Return finishes.
     if (isEditingMap())
     {
-        const auto step = key.getModifiers().isShiftDown() ? 10.0f : 1.0f;
-        auto map = processor.getProjectionMap();
-        const auto selected = juce::jlimit (0, map.numHandles() - 1, processor.mapSelected.load());
+        const auto shift = key.getModifiers().isShiftDown();
+        const auto step = shift ? 10.0f : 1.0f;
+        auto layout = processor.getProjectionLayout();
+        const auto surface = juce::jlimit (0, (int) layout.surfaces.size() - 1, processor.mapSurface.load());
+        auto& shape = layout.surfaces[(size_t) surface].shape;
+        const auto selected = juce::jlimit (-1, shape.numHandles() - 1, processor.mapSelected.load());
         juce::Point<float> move;
 
         if      (code == juce::KeyPress::leftKey)   move = { -step, 0.0f };
         else if (code == juce::KeyPress::rightKey)  move = { step, 0.0f };
         else if (code == juce::KeyPress::upKey)     move = { 0.0f, -step };
         else if (code == juce::KeyPress::downKey)   move = { 0.0f, step };
-        else if (code == juce::KeyPress::tabKey)    { processor.mapSelected.store ((selected + 1) % map.numHandles()); return true; }
         else if (code == juce::KeyPress::returnKey) { processor.mapEditing.store (false); return true; }
+        else if (code == juce::KeyPress::tabKey)
+        {
+            if (shift)
+            {
+                processor.mapSurface.store ((surface + 1) % (int) layout.surfaces.size());
+                processor.mapSelected.store (-1);
+                ++processor.mapVersion;
+            }
+            else
+            {
+                processor.mapSelected.store ((selected + 1) % shape.numHandles());
+            }
+            return true;
+        }
         else if (code == juce::KeyPress::deleteKey || code == juce::KeyPress::backspaceKey)
         {
-            if (map.removeHandle (selected))
+            if (selected >= 0 && shape.removeHandle (selected))
             {
-                processor.setProjectionMap (map);
-                processor.mapSelected.store (selected - 1 >= 4 ? selected - 1 : 0);
+                processor.setProjectionLayout (layout);
+                processor.mapSelected.store (selected - 1 >= 4 ? selected - 1 : -1);
             }
             return true;
         }
 
         if (! move.isOrigin())
         {
-            const auto h = map.getHandle (selected);
-            moveMapHandle (selected, juce::Point<float> (h.x * (float) getWidth(), h.y * (float) getHeight()) + move);
+            if (selected < 0)
+            {
+                shape.translate ({ move.x / (float) juce::jmax (1, getWidth()), move.y / (float) juce::jmax (1, getHeight()) });
+                processor.setProjectionLayout (layout);
+            }
+            else
+            {
+                const auto h = shape.getHandle (selected);
+                moveMapHandle (surface, selected, juce::Point<float> (h.x * (float) getWidth(), h.y * (float) getHeight()) + move);
+            }
             return true;
         }
     }
@@ -2677,16 +2781,38 @@ void VisualizerComponent::presentOutput (int viewWidth, int viewHeight, GLuint s
         return;
     }
 
-    // The mesh, rebuilt when the shape or the window changes.
+    // The meshes, rebuilt when the layout, the selection or the window changes: all the
+    // surfaces in one buffer, each drawn from its own stretch of indices.
     if (const auto version = processor.mapVersion.load(); version != meshVersion || meshSize != juce::Point<int> (viewWidth, viewHeight))
     {
         meshVersion = version;
         meshSize = { viewWidth, viewHeight };
 
-        const auto map = processor.getProjectionMap();
-        std::vector<ProjectionMap::Vertex> vertices;
+        const auto layout = processor.getProjectionLayout();
+        const auto current = juce::jlimit (0, (int) layout.surfaces.size() - 1, processor.mapSurface.load());
+        std::vector<float> vertices;   // x, y, picture u, v, surface u, v
         std::vector<juce::uint32> indices;
-        map.buildMesh ((float) viewWidth, (float) viewHeight, 48, vertices, indices);
+        meshParts.clear();
+
+        for (const auto& surface : layout.surfaces)
+        {
+            std::vector<ProjectionMap::Vertex> mesh;
+            std::vector<juce::uint32> meshIndices;
+            surface.shape.buildMesh ((float) viewWidth, (float) viewHeight, 48, mesh, meshIndices);
+
+            const auto first = (juce::uint32) (vertices.size() / 6);
+            const auto& src = surface.source;
+            for (const auto& v : mesh)
+            {
+                const auto pictureU = src.getX() + v.u * src.getWidth();
+                const auto pictureV = 1.0f - (src.getY() + (1.0f - v.v) * src.getHeight());   // the picture's rows run bottom-up
+                vertices.insert (vertices.end(), { v.x, v.y, pictureU, pictureV, v.u, v.v });
+            }
+
+            meshParts.push_back ({ (int) indices.size(), (int) meshIndices.size(), surface.visible });
+            for (auto index : meshIndices)
+                indices.push_back (index + first);
+        }
 
         if (meshVao == 0)
         {
@@ -2695,25 +2821,43 @@ void VisualizerComponent::presentOutput (int viewWidth, int viewHeight, GLuint s
             glGenBuffers (1, &meshIbo);
         }
 
+        const auto stride = (GLsizei) (6 * sizeof (float));
+        const auto localAttribute = glGetAttribLocation (mapShader->getProgramID(), "local");
         glBindVertexArray (meshVao);
         glBindBuffer (GL_ARRAY_BUFFER, meshVbo);
-        glBufferData (GL_ARRAY_BUFFER, (GLsizeiptr) (vertices.size() * sizeof (ProjectionMap::Vertex)), vertices.data(), GL_DYNAMIC_DRAW);
+        glBufferData (GL_ARRAY_BUFFER, (GLsizeiptr) (vertices.size() * sizeof (float)), vertices.data(), GL_DYNAMIC_DRAW);
         glBindBuffer (GL_ELEMENT_ARRAY_BUFFER, meshIbo);
         glBufferData (GL_ELEMENT_ARRAY_BUFFER, (GLsizeiptr) (indices.size() * sizeof (juce::uint32)), indices.data(), GL_DYNAMIC_DRAW);
         glEnableVertexAttribArray (0);
-        glVertexAttribPointer (0, 4, GL_FLOAT, GL_FALSE, (GLsizei) sizeof (ProjectionMap::Vertex), nullptr);
+        glVertexAttribPointer (0, 4, GL_FLOAT, GL_FALSE, stride, nullptr);
+        if (localAttribute >= 0)
+        {
+            glEnableVertexAttribArray ((GLuint) localAttribute);
+            glVertexAttribPointer ((GLuint) localAttribute, 2, GL_FLOAT, GL_FALSE, stride, reinterpret_cast<const void*> (4 * sizeof (float)));
+        }
         glBindVertexArray (0);
         glBindBuffer (GL_ARRAY_BUFFER, 0);
-        meshIndexCount = (int) indices.size();
+        meshSelected = current;
 
-        // The handles, in screen pixels counted from the bottom as OpenGL does.
+        // The handles, in screen pixels counted from the bottom as OpenGL does: the selected
+        // surface's corners and edge points, then the other surfaces' corners.
         meshHandles.clear();
-        for (int i = 0; i < juce::jmin (map.numHandles(), ProjectionMap::maxHandles); ++i)
+        meshHandleStyles.clear();
+        auto addHandle = [&] (juce::Point<float> h, float style)
         {
-            const auto h = map.getHandle (i);
+            if (meshHandleStyles.size() >= 64)
+                return;
             meshHandles.push_back (h.x * (float) viewWidth);
             meshHandles.push_back ((1.0f - h.y) * (float) viewHeight);
-        }
+            meshHandleStyles.push_back (style);
+        };
+
+        const auto& shape = layout.surfaces[(size_t) current].shape;
+        for (int i = 0; i < shape.numHandles(); ++i)
+            addHandle (shape.getHandle (i), ProjectionMap::isCorner (i) ? 0.0f : 1.0f);
+        for (int k = 0; k < (int) layout.surfaces.size(); ++k)
+            for (int i = 0; i < 4 && k != current; ++i)
+                addHandle (layout.surfaces[(size_t) k].shape.corners[(size_t) i], 2.0f);
     }
 
     glBindFramebuffer (GL_FRAMEBUFFER, screenFramebuffer);
@@ -2729,19 +2873,31 @@ void VisualizerComponent::presentOutput (int viewWidth, int viewHeight, GLuint s
     mapShader->setUniform ("uView", (GLfloat) viewWidth, (GLfloat) viewHeight);
     mapShader->setUniform ("uEditing", editing ? 1.0f : 0.0f);
     glBindVertexArray (meshVao);
-    glDrawElements (GL_TRIANGLES, meshIndexCount, GL_UNSIGNED_INT, nullptr);
+
+    for (size_t k = 0; k < meshParts.size(); ++k)
+    {
+        const auto& part = meshParts[k];
+        if (! part.visible && ! editing)
+            continue;   // switched off: only shown (dimmed) while editing, so it can be found
+
+        mapShader->setUniform ("uSelected", (int) k == meshSelected ? 1.0f : 0.0f);
+        mapShader->setUniform ("uHidden", part.visible ? 0.0f : 1.0f);
+        glDrawElements (GL_TRIANGLES, part.count, GL_UNSIGNED_INT, reinterpret_cast<const void*> ((size_t) part.first * sizeof (juce::uint32)));
+    }
+
     glBindVertexArray (0);
     glBindTexture (GL_TEXTURE_2D, 0);
 
-    if (editing && handleShader != nullptr && ! meshHandles.empty())
+    if (editing && handleShader != nullptr && ! meshHandleStyles.empty())
     {
         glEnable (GL_BLEND);
         glBlendFunc (GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
         handleShader->use();
-        glUniform2fv (glGetUniformLocation (handleShader->getProgramID(), "uHandles"),
-                      (GLsizei) (meshHandles.size() / 2), meshHandles.data());
-        handleShader->setUniform ("uCount", (GLfloat) (meshHandles.size() / 2));
-        handleShader->setUniform ("uSelected", (GLfloat) processor.mapSelected.load());
+        const auto count = (GLsizei) meshHandleStyles.size();
+        glUniform2fv (glGetUniformLocation (handleShader->getProgramID(), "uHandles"), count, meshHandles.data());
+        glUniform1fv (glGetUniformLocation (handleShader->getProgramID(), "uStyles"), count, meshHandleStyles.data());
+        handleShader->setUniform ("uCount", (GLfloat) count);
+        handleShader->setUniform ("uSelected", (GLfloat) processor.mapSelected.load());   // only the selected surface's come first
         drawQuad();
         glDisable (GL_BLEND);
     }
