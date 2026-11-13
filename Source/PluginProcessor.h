@@ -4,6 +4,9 @@
 #include "AudioAnalyzer.h"
 #include "Crossfader.h"
 #include "Gamepad.h"
+#include "Launcher.h"
+#include "Macros.h"
+#include "CustomShaders.h"
 #include "ProjectionMap.h"
 #include "CueSender.h"
 #include "MediaCache.h"
@@ -66,6 +69,8 @@ public:
     juce::AudioProcessorValueTreeState state;
     AudioAnalyzer analyzer;
     Modulators modulators { state, analyzer };
+    Macros macros { state };   // eight knobs, each setting several settings over a range
+    CustomShaders shaders { state };   // ISF shaders in three slots
     MidiLearn midiLearn;
     OscController osc;
     MediaSource media;
@@ -73,6 +78,7 @@ public:
     PresetManager presets { state };
     Crossfader crossfader { state, presets, analyzer };   // Perform tab: morph between two looks
     CueSender cues { analyzer };
+    Launcher launcher { state, analyzer };   // presets, clips, Mutate...: on the beat, with a transition
     VideoRecorder recorder;
     Overlays overlays;
 
@@ -95,8 +101,25 @@ public:
     void removeClip (int index);
     void moveClip (int from, int to);
     void clearClips();
-    bool playClip (int index);
+    bool playClip (int index);   // straight away (see launchClip)
     void stepClip (int delta);
+
+    // Each clip's own launch transition (Params::launchTransitionNames), or -1: the Launch
+    // Transition setting.
+    int getClipTransition (int index) const   { return clipTransitions[index]; }
+    void setClipTransition (int index, int style);
+
+    // Launches (message thread): these wait for the beat or bar (Launch Quantize) and change
+    // with the launch transition. Steps go on from a launch that's still waiting, so pressing
+    // Next twice before the bar moves on two.
+    void launchPreset (const juce::String& name);
+    void launchPresetIndex (int index);
+    void launchPresetStep (int delta);
+    void launchClip (int index);
+    void launchClipStep (int delta);
+    void launchMutate();
+    void launchRandomise();
+    void launchCrossfade (int deck);
 
     // Syphon output (macOS): the setting and whether an app is receiving.
     std::atomic<bool> syphonEnabled { true }, syphonHasClients { false };
@@ -201,6 +224,7 @@ private:
     int mediaLoadGeneration = 0;   // so only the newest of several overlapping loads wins
 
     juce::Array<juce::File> clips;
+    juce::Array<int> clipTransitions;   // alongside clips
     int currentClip = -1;
     juce::int64 lastClipCycleIndex = -1;
 

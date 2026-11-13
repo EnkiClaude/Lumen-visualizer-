@@ -54,6 +54,11 @@ target_sources(Lumen PRIVATE
     Source/MediaCache.cpp
     Source/PresetManager.cpp
     Source/Crossfader.cpp
+    Source/Launcher.cpp
+    Source/Macros.cpp
+    Source/IsfShader.cpp
+    Source/CustomShaders.cpp
+    Source/ShaderRenderer.cpp
     Source/Gamepad.cpp
     Source/ProjectionMap.cpp
     Source/CueSender.cpp
@@ -173,6 +178,16 @@ juce_add_binary_data(LumenWebUI SOURCES
     ${JUCE_MODULES_DIR}/juce_gui_extra/native/javascript/index.js
     ${JUCE_MODULES_DIR}/juce_gui_extra/native/javascript/check_native_interop.js)
 
+# The built-in custom shaders (ISF), listed first in the Shaders card.
+juce_add_binary_data(LumenShaders HEADER_NAME LumenShaders.h NAMESPACE LumenShaders SOURCES
+    "Source/Shaders/Chroma Bloom.fs"
+    "Source/Shaders/Crystal Caverns.fs"
+    "Source/Shaders/Echo Feedback.fs"
+    "Source/Shaders/Liquid Glass.fs"
+    "Source/Shaders/Pixel Drift.fs"
+    "Source/Shaders/Spectrum Halo.fs"
+    "Source/Shaders/Voronoi Pulse.fs")
+
 target_compile_definitions(Lumen PUBLIC
     JUCE_WEB_BROWSER=1
     JUCE_USE_CURL=0
@@ -182,6 +197,7 @@ target_compile_definitions(Lumen PUBLIC
 target_link_libraries(Lumen
     PRIVATE
         LumenWebUI
+        LumenShaders
         juce::juce_audio_utils
         juce::juce_dsp
         juce::juce_opengl

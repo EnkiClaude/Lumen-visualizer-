@@ -13,9 +13,11 @@ const native = Object.fromEntries(
   ["stepChoice", "randomise", "togglePopOut", "setOscPort", "learnStart",
    "learnCancel", "learnClear", "learnClearAll", "requestState", "chooseMedia", "clearMedia",
    "presetLoad", "presetStep", "presetSave", "presetDelete", "presetRefresh", "presetReveal",
-   "clipAdd", "clipAddCurrent", "clipPlay", "clipStep", "clipRemove", "clipMove", "clipClear",
+   "clipAdd", "clipAddCurrent", "clipPlay", "clipStep", "clipRemove", "clipMove", "clipClear", "clipTransition",
    "setSyphon", "cueSetEnabled", "cueSetTarget", "recordToggle", "recordSettings", "recordReveal", "setRenderScale", "setFrameRate",
    "previewToggle", "mutate", "deckSetPreset", "deckGrab", "crossfadeGo", "setSidebarZoom", "mapSurfaceSelect", "mapSurfaceAdd", "mapSurfaceRemove", "mapSurfaceSet", "mapSplit", "mapSetEnabled", "mapEdit", "mapReset", "mapSetCurved", "mapAddPoints", "mapClearPoints",
+   "macroAssign", "macroSet", "macroRemove", "macroRename",
+   "shaderLoad", "shaderChoose", "shaderRetry", "shaderQuality", "shaderSetInput", "shaderLibrary", "shaderReveal",
    "gamepadEnable", "gamepadAdd", "gamepadRemove", "gamepadLearn", "gamepadReset", "gamepadSaveDefault", "gamepadSet", "logoChoose", "logoClear", "overlaySetText", "routeAdd", "mediaRecenter"]
     .map((name) => [name, Juce.getNativeFunction(name)]));
 
@@ -198,8 +200,9 @@ function createSliderRow(id, { bipolar = false, label } = {}) {
     fill.style.left = `${from * 100}%`;
     fill.style.width = `${(to - from) * 100}%`;
     thumb.style.left = `${v * 100}%`;
-    value.textContent = formatValue(state, bipolar);
+    value.textContent = row.formatValue ? row.formatValue(v) : formatValue(state, bipolar);
   };
+  row.render = render;
 
   state.valueChangedEvent.addListener(render);
   state.propertiesChangedEvent.addListener(render);
@@ -542,7 +545,8 @@ function applyMediaStatus(media) {
 // ---------------------------------------------------------------------------
 // Library: presets and the clip list
 
-let library = { preset: { name: "", modified: false }, presets: [], clips: [], clipIndex: -1 };
+let library = { preset: { name: "", modified: false }, presets: [], clips: [], clipIndex: -1, launch: {} };
+let launchBeats = 0;
 let draggingClip = -1;
 let armedDelete = "";   // a user preset's delete button asks once before deleting
 
@@ -565,6 +569,10 @@ function renderPresets() {
     const item = listItem(i + 1, entry.name, entry.name === preset.name);
     item.append(el("span", "item-name", ""));
     $(".item-name", item).textContent = entry.name;
+    if (library.launch.preset === entry.name) {
+      item.classList.add("queued");
+      item.append(el("span", "item-tag queued-tag", "Next"));
+    }
     item.title = `Load "${entry.name}"`;
     item.onclick = () => native.presetLoad(entry.name);
 
@@ -627,6 +635,20 @@ function renderClips() {
     name.textContent = clip.name;
     item.append(icon, name);
     if (clip.missing) item.append(el("span", "item-tag missing", "Missing"));
+    if (library.launch.clip === i) {
+      item.classList.add("queued");
+      item.append(el("span", "item-tag queued-tag", "Next"));
+    }
+
+    // Its own launch transition, or the one on the Perform tab
+    const transition = el("select", "item-transition");
+    transition.append(new Option("Default", "-1"), ...info.launchTransitions.map((name, t) => new Option(name, String(t))));
+    transition.value = String(clip.transition ?? -1);
+    transition.classList.toggle("own", (clip.transition ?? -1) >= 0);
+    transition.title = "This clip's transition (Default: the Launch transition on the Perform tab)";
+    for (const type of ["click", "pointerdown"]) transition.addEventListener(type, (event) => event.stopPropagation());
+    transition.addEventListener("change", () => native.clipTransition(i, Number(transition.value)));
+    item.append(transition);
 
     const remove = el("button", "item-remove", "&times;");
     remove.title = "Remove from the list";
@@ -714,7 +736,10 @@ function noteName(note) {
 
 function applyLibraryStatus(status) {
   const before = JSON.stringify(library);
-  library = { preset: status.preset, presets: status.presets, clips: status.clips, clipIndex: status.clipIndex };
+  const { beats = 0, ...launch } = status.launch ?? {};
+  launchBeats = beats;
+  library = { preset: status.preset, presets: status.presets, clips: status.clips, clipIndex: status.clipIndex, launch };
+  applyLaunchStatus();
   if (JSON.stringify(library) === before) return;
 
   if (!library.presets.some((p) => p.name === armedDelete)) armedDelete = "";
@@ -910,7 +935,406 @@ function bindPerformButton(button, id, { momentary }) {
   sliderRows.get(id).push(button);
 }
 
+// ---------------------------------------------------------------------------
+// Macros: eight knobs, each setting several settings over a range (Perform tab)
+
+let macroState = { names: [], assignments: [], max: 48 };
+let selectedMacro = 0;
+const macroKnobs = [];
+
+const arcPath = (from, to) => {   // an arc on the knob, angles in degrees from straight up
+  const r = 19, c = 24;
+  const point = (deg) => [c + r * Math.sin(deg * Math.PI / 180), c - r * Math.cos(deg * Math.PI / 180)];
+  const [x1, y1] = point(from), [x2, y2] = point(to);
+  return `M${x1.toFixed(2)} ${y1.toFixed(2)}A${r} ${r} 0 ${to - from > 180 ? 1 : 0} 1 ${x2.toFixed(2)} ${y2.toFixed(2)}`;
+};
+
+function createMacroKnob(index) {
+  const id = `macro${index + 1}`;
+  const state = Juce.getSliderState(id);
+  const box = el("div", "macro");
+  box.dataset.param = id;
+  const knob = el("div", "knob");
+  knob.innerHTML = `<svg viewBox="0 0 48 48"><path class="knob-track" d="${arcPath(-135, 135)}"/><path class="knob-fill"/><line class="knob-pointer" x1="24" y1="24" x2="24" y2="9"/></svg><span class="knob-readout"></span>`;
+  const name = el("button", "macro-name");
+  const count = el("span", "macro-count");
+  const badge = el("span", "badge");   // its MIDI mapping, in MIDI Learn
+  badge.hidden = true;
+  box.append(knob, name, count, badge);
+
+  const render = () => {
+    const v = Math.min(1, Math.max(0, state.getNormalisedValue()));
+    const angle = -135 + v * 270;
+    $(".knob-fill", knob).setAttribute("d", v > 0.002 ? arcPath(-135, angle) : "");
+    $(".knob-pointer", knob).setAttribute("transform", `rotate(${angle} 24 24)`);
+    $(".knob-readout", knob).textContent = Math.round(v * 100);
+  };
+  state.valueChangedEvent.addListener(render);
+  state.propertiesChangedEvent.addListener(render);
+  render();
+
+  let startY = 0, startValue = 0;
+  knob.addEventListener("pointerdown", (event) => {
+    if (event.button !== 0) return;
+    if (learning) { native.learnStart(id); return; }
+    knob.setPointerCapture(event.pointerId);
+    state.sliderDragStarted();
+    startY = event.clientY;
+    startValue = state.getNormalisedValue();
+    selectMacro(index);
+  });
+  knob.addEventListener("pointermove", (event) => {
+    if (!knob.hasPointerCapture(event.pointerId)) return;
+    const speed = event.shiftKey ? 0.25 : 1;   // Shift for fine moves
+    state.setNormalisedValue(Math.min(1, Math.max(0, startValue + (startY - event.clientY) / 160 * speed)));
+    render();
+  });
+  const end = (event) => {
+    if (!knob.hasPointerCapture(event.pointerId)) return;
+    knob.releasePointerCapture(event.pointerId);
+    state.sliderDragEnded();
+  };
+  knob.addEventListener("pointerup", end);
+  knob.addEventListener("pointercancel", end);
+  knob.addEventListener("dblclick", () => {
+    state.sliderDragStarted();
+    state.setNormalisedValue(0);
+    state.sliderDragEnded();
+    render();
+  });
+  knob.addEventListener("wheel", (event) => {
+    event.preventDefault();
+    state.sliderDragStarted();
+    state.setNormalisedValue(Math.min(1, Math.max(0, state.getNormalisedValue() - Math.sign(event.deltaY) * 0.02)));
+    state.sliderDragEnded();
+    render();
+  }, { passive: false });
+  knob.addEventListener("contextmenu", () => { if (learning) native.learnClear(id); });
+
+  name.onclick = () => selectMacro(index);
+  knob.title = "Drag up or down (Shift for fine moves); double-click to go back to 0";
+
+  if (!sliderRows.has(id)) sliderRows.set(id, []);
+  sliderRows.get(id).push(box);   // MIDI Learn badges find it here
+  macroKnobs.push({ box, name, count });
+}
+
+function selectMacro(index) {
+  if (selectedMacro === index) return;
+  selectedMacro = index;
+  renderMacros();
+}
+
+const percentInput = (value, onChange, title) => {
+  const input = el("input", "pad-number macro-percent");
+  input.type = "number"; input.min = 0; input.max = 100; input.step = 1;
+  input.value = Math.round(value * 100);
+  input.title = title;
+  input.addEventListener("change", () => onChange(Math.min(100, Math.max(0, Number(input.value) || 0)) / 100));
+  return input;
+};
+
+function renderMacros() {
+  const { names, assignments } = macroState;
+  macroKnobs.forEach(({ box, name, count }, m) => {
+    name.textContent = names[m] ?? `Macro ${m + 1}`;
+    const n = assignments.filter((a) => a.macro === m).length;
+    count.textContent = n ? `${n} setting${n === 1 ? "" : "s"}` : "";
+    box.classList.toggle("selected", m === selectedMacro);
+    box.classList.toggle("used", n > 0);
+  });
+
+  // The selected knob's settings
+  const editor = $("#macro-editor");
+  const head = el("div", "macro-editor-head");
+  const rename = el("input", "macro-rename");
+  rename.type = "text"; rename.maxLength = 24; rename.spellcheck = false;
+  rename.value = names[selectedMacro] ?? "";
+  rename.placeholder = `Macro ${selectedMacro + 1}`;
+  rename.title = "Name this knob";
+  rename.addEventListener("change", () => native.macroRename(selectedMacro, rename.value).then(applyMacroState));
+  rename.addEventListener("keydown", (event) => { if (event.key === "Enter") rename.blur(); });
+  head.append(rename, el("span", "macro-editor-hint", "From &rarr; To, in %"));
+
+  const rows = assignments.filter((a) => a.macro === selectedMacro).map((a) => {
+    const row = el("div", "macro-row");
+    const target = el("span", "macro-target");
+    target.textContent = info.destinations[a.destination] ?? "?";
+    const update = (change) => native.macroSet(a.slot, { ...a, ...change }).then(applyMacroState);
+    const remove = el("button", "map-surface-remove", "&times;");
+    remove.title = "Stop this knob driving it";
+    remove.onclick = () => native.macroRemove(a.slot).then(applyMacroState);
+    row.append(target, percentInput(a.from, (from) => update({ from }), "Where it sits with the knob at 0"),
+               el("span", "macro-arrow", "&rarr;"),
+               percentInput(a.to, (to) => update({ to }), "Where it sits with the knob at full"), remove);
+    return row;
+  });
+
+  // Add a setting: its range starts where it's set now, and swings halfway across.
+  const add = el("select", "macro-add");
+  add.append(new Option("Add setting…", ""));
+  info.destinations.forEach((name, d) => { if (d > 0) add.append(new Option(name, String(d))); });
+  add.disabled = assignments.length >= macroState.max;
+  add.title = "A setting for this knob to drive";
+  add.addEventListener("change", () => {
+    const destination = Number(add.value);
+    if (!destination) return;
+    const param = info.destinationParams[destination];
+    const now = param && paramInfo[param] ? Juce.getSliderState(param).getNormalisedValue() : 0;
+    const to = now < 0.5 ? Math.min(1, now + 0.5) : Math.max(0, now - 0.5);
+    native.macroAssign(selectedMacro, destination, now, to).then(applyMacroState);
+  });
+
+  editor.replaceChildren(head, ...rows, add);
+  if (!rows.length) add.before(el("div", "macro-empty", "Nothing yet: add a setting for this knob to drive."));
+}
+
+// Sliders driven by a macro say so.
+function markMacroSliders() {
+  for (const rows of sliderRows.values())
+    for (const row of rows) row.querySelector?.(".macro-tag")?.remove();
+
+  for (const a of macroState.assignments) {
+    const param = info.destinationParams[a.destination];
+    for (const row of sliderRows.get(param) ?? []) {
+      const name = row.querySelector(".name");
+      if (!name) continue;
+      const tag = el("span", "macro-tag");
+      tag.textContent = macroState.names[a.macro] ?? `Macro ${a.macro + 1}`;
+      tag.title = "This setting follows a macro knob (Perform tab)";
+      name.append(tag);
+    }
+  }
+}
+
+function applyMacroState(state) {
+  if (!state) return;
+  macroState = state;
+  renderMacros();
+  markMacroSliders();
+}
+
+function buildMacros() {
+  const knobs = $("#macro-knobs");
+  for (let m = 0; m < info.numMacros; ++m) {
+    createMacroKnob(m);
+    knobs.append(macroKnobs[m].box);
+  }
+  renderMacros();
+}
+
+// ---------------------------------------------------------------------------
+// Custom shaders (ISF): three slots, quality, and what each costs
+
+let shaderLibraryList = [];
+let shaderStateNow = null;
+const shaderCards = [];
+const qualityTierNames = ["Low", "Medium", "High", "Ultra"];
+const qualityTierScales = ["50%", "75%", "100%", "100%"];
+
+function shaderOptions(select, current) {
+  const options = [new Option("None", "")];
+  const groups = [["Built-in", shaderLibraryList.filter((e) => e.builtIn)], ["Your shaders", shaderLibraryList.filter((e) => !e.builtIn)]];
+  for (const [label, entries] of groups) {
+    if (!entries.length) continue;
+    const group = document.createElement("optgroup");
+    group.label = label;
+    for (const entry of entries) {
+      const option = new Option(`${entry.name}  ·  ${entry.filter ? "filter" : "generator"}`, entry.id);
+      option.title = entry.description;
+      group.append(option);
+    }
+    options.push(group);
+  }
+  if (current.id && !shaderLibraryList.some((e) => e.id === current.id)) options.push(new Option(current.name, current.id));
+  select.replaceChildren(...options);
+  select.value = current.id ?? "";
+}
+
+function shaderInputControl(slot, input) {
+  const row = el("div", "row shader-input");
+  const label = el("span", "row-label");
+  label.textContent = input.label;
+  row.append(label);
+  const send = (value) => native.shaderSetInput(slot, input.name, value).then(applyShaderState);
+  const [v0, v1, v2] = input.value;
+
+  if (input.type === "bool") {
+    const toggle = el("button", "switch" + (v0 > 0.5 ? " on" : ""), "<span></span>");
+    toggle.setAttribute("role", "switch");
+    toggle.onclick = () => send([toggle.classList.contains("on") ? 0 : 1]);
+    row.append(toggle);
+  } else if (input.type === "event") {
+    const button = el("button", "push small", "Trigger");
+    button.onclick = () => { send([1]); setTimeout(() => send([0]), 120); };
+    row.append(button);
+  } else if (input.type === "long") {
+    const select = el("select");
+    input.values.forEach((value, i) => select.append(new Option(input.labels[i] ?? String(value), String(value))));
+    select.value = String(Math.round(v0));
+    select.addEventListener("change", () => send([Number(select.value)]));
+    row.append(select);
+  } else if (input.type === "color") {
+    const picker = el("input", "shader-colour");
+    picker.type = "color";
+    const hex = (x) => Math.round(Math.min(1, Math.max(0, x)) * 255).toString(16).padStart(2, "0");
+    picker.value = `#${hex(v0)}${hex(v1)}${hex(v2)}`;
+    picker.addEventListener("change", () => {
+      const n = parseInt(picker.value.slice(1), 16);
+      send([(n >> 16 & 255) / 255, (n >> 8 & 255) / 255, (n & 255) / 255, input.value[3] ?? 1]);
+    });
+    row.append(picker);
+  } else if (input.type === "point2D") {
+    const xy = [v0, v1].map((value, k) => {
+      const box = el("input", "pad-number");
+      box.type = "number"; box.step = "any"; box.value = Number(value.toFixed(3));
+      box.title = k ? "y" : "x";
+      return box;
+    });
+    xy.forEach((box) => box.addEventListener("change", () => send([Number(xy[0].value) || 0, Number(xy[1].value) || 0])));
+    row.append(...xy);
+  } else {   // a float beyond the first four
+    const range = el("input", "shader-range");
+    range.type = "range";
+    range.min = input.min[0]; range.max = input.max[0]; range.step = (input.max[0] - input.min[0]) / 200 || 0.01;
+    range.value = v0;
+    range.addEventListener("change", () => send([Number(range.value)]));
+    row.append(range);
+  }
+  return row;
+}
+
+function buildShaderSlots() {
+  const container = $("#shader-slots");
+  for (let slot = 0; slot < info.numShaderSlots; ++slot) {
+    const heading = el("h2", "", `<i class="dot-accent ${["pink", "amber", "green"][slot % 3]}"></i>Shader ${slot + 1}`);
+    const card = el("div", "card shader-slot");
+    const pick = el("div", "row shader-pick");
+    const select = el("select", "shader-select");
+    select.title = "The shader in this slot";
+    select.addEventListener("change", () => native.shaderLoad(slot, select.value).then(applyShaderState));
+    const file = el("button", "push small", "File&hellip;");
+    file.title = "Load an ISF shader file from anywhere";
+    file.onclick = () => native.shaderChoose(slot);
+    pick.append(select, file);
+
+    const status = el("div", "shader-status");
+    const description = el("div", "shader-desc");
+    const error = el("pre", "shader-error");
+    const sliders = el("div", "shader-sliders");
+    const mixRow = createSliderRow(info.shaderMixIds[slot], { label: "Mix" });
+    const inputRows = info.shaderInputIds[slot].map((id, k) => createSliderRow(id, { label: "ABCD"[k] }));
+    sliders.append(mixRow, ...inputRows);
+    const blendRow = el("div", "row");
+    blendRow.append(el("span", "row-label", "Blend"));
+    const blend = el("select");
+    bindSelect(blend, info.shaderBlendIds[slot]);
+    blendRow.append(blend);
+    const inputs = el("div", "shader-inputs");
+
+    card.append(pick, status, description, error, sliders, blendRow, inputs);
+    container.append(heading, card);
+    shaderCards.push({ select, status, description, error, sliders, blendRow, inputs, inputRows, key: "" });
+  }
+
+  $("#shader-rescan").onclick = () => native.shaderLibrary().then((list) => { shaderLibraryList = list; renderShaders(true); });
+  $("#shader-reveal").onclick = () => native.shaderReveal();
+}
+
+function renderShaders(force = false) {
+  const state = shaderStateNow;
+  if (!state) return;
+
+  // Quality
+  const quality = $("#shader-quality");
+  if (!quality.children.length) {
+    ["Auto", ...qualityTierNames].forEach((name, q) => {
+      const button = el("button", "", name);
+      button.onclick = () => native.shaderQuality(q).then(applyShaderState);
+      quality.append(button);
+    });
+  }
+  [...quality.children].forEach((b, q) => b.classList.toggle("selected", q === state.quality));
+  const tier = state.quality === 0 ? state.autoTier : state.quality - 1;
+  $("#shader-quality-note").textContent = state.quality === 0
+    ? `Auto has chosen ${qualityTierNames[tier]}: shaders drawn at ${qualityTierScales[tier]}.`
+    : `Shaders drawn at ${qualityTierScales[tier]}${tier === 3 ? ", with extra detail" : ""}.`;
+
+  state.slots.forEach((slot, s) => {
+    const card = shaderCards[s];
+    const { gpuMs, tooHeavy, error, ...rest } = slot;
+    const key = JSON.stringify(rest);
+    if (force || key !== card.key) {
+      card.key = key;
+      shaderOptions(card.select, slot);
+      const loaded = Boolean(slot.id);
+      card.description.textContent = loaded ? slot.description || "" : "Choose a shader for this slot.";
+      card.sliders.hidden = card.blendRow.hidden = !loaded;
+      card.inputRows.forEach((row, k) => {
+        const slider = slot.sliders?.[k];
+        row.hidden = !slider;
+        $(".name > span", row).textContent = slider?.label ?? "ABCD"[k];
+        // The shader's own units: its range, not 0 to 1
+        row.formatValue = slider ? (v) => {
+          const real = slider.min + (slider.max - slider.min) * v;
+          const span = Math.abs(slider.max - slider.min);
+          return real.toFixed(span >= 20 ? 0 : span >= 2 ? 1 : span >= 0.2 ? 2 : 3);
+        } : null;
+        row.render?.();
+      });
+      card.inputs.replaceChildren(...(slot.inputs ?? []).map((input) => shaderInputControl(s, input)));
+    }
+
+    // Status: what it costs, or why it isn't drawn
+    card.status.replaceChildren();
+    if (slot.id) {
+      card.status.append(el("span", "shader-kind", slot.filter ? "Filter" : "Generator"));
+      if (tooHeavy) {
+        card.status.append(el("span", "shader-cost heavy", "Switched off: too heavy for this computer"));
+        const retry = el("button", "push small", "Retry");
+        retry.onclick = () => native.shaderRetry(s).then(applyShaderState);
+        card.status.append(retry);
+      } else if (gpuMs > 0) {
+        const level = gpuMs < 2.5 ? "light" : gpuMs < 6.5 ? "medium" : "heavy";
+        card.status.append(el("span", `shader-cost ${level}`, `${level[0].toUpperCase() + level.slice(1)} · ${gpuMs.toFixed(1)} ms`));
+      }
+    }
+    const problem = slot.loadError || error;
+    card.error.hidden = !problem;
+    card.error.textContent = problem ?? "";
+  });
+}
+
+function applyShaderState(state) {
+  if (!state) return;
+  shaderStateNow = state;
+  renderShaders();
+}
+
+// Launches waiting for the beat: what's next, and how long to go.
+function applyLaunchStatus() {
+  const { preset, clip = -1, look, crossfade = -1 } = library.launch;
+  const waiting = [];
+  if (preset) waiting.push(`Preset \u201c${preset}\u201d`);
+  if (clip >= 0) waiting.push(`Clip ${clip + 1}`);
+  if (look) waiting.push(look);
+  if (crossfade >= 0) waiting.push(crossfade === 0 ? "Go A" : "Go B");
+
+  const box = $("#launch-waiting");
+  box.classList.toggle("on", waiting.length > 0);
+  const beats = Math.max(0, launchBeats);
+  box.textContent = waiting.length ? `${waiting.join(", ")}: in ${beats < 0.95 ? "under a beat" : `${Math.round(beats)} beat${Math.round(beats) === 1 ? "" : "s"}`}` : "";
+
+  $("#mutate-button").classList.toggle("queued", look === "Mutate");
+  $("#go-a").classList.toggle("queued", crossfade === 0);
+  $("#go-b").classList.toggle("queued", crossfade === 1);
+}
+
 function buildPerform() {
+  bindSegmented($("#launch-quantize"), "launchQuantize", ["Off", "Beat", "Bar", "2 bars", "4 bars"]);
+  bindSelect($("#launch-transition"), "launchTransition");
+  bindSelect($("#launch-length"), "launchLength");
+
   const pads = $("#pads");
   for (const [id, label] of padDefs) {
     const pad = el("button", "pad");
@@ -926,6 +1350,7 @@ function buildPerform() {
   $("#blackout-fade").append(createSliderRow("blackoutFade", { label: "Fade" }));
 
   buildCrossfader();
+  buildMacros();
 
   $("#mutate-button").innerHTML = `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M2 11.5c3 0 4.2-7 7.5-7H13M11 2.5l2 2-2 2M2 4.5c1.4 0 2.4 1 3.2 2.3M8.3 9.2c.8 1.4 1.8 2.3 4.7 2.3M11 9.5l2 2-2 2"/></svg><span>Mutate</span>`;
   $("#mutate-button").onclick = () => native.mutate();
@@ -1190,9 +1615,11 @@ function renderMapSurfaces(mapping) {
   const several = mapping.surfaces.length > 1;
 
   mapping.surfaces.forEach((surface, index) => {
-    const row = el("div", "map-surface" + (index === mapping.selected ? " selected" : "") + (surface.visible ? "" : " hidden-surface"));
-    const name = el("button", "map-surface-name", `Surface ${index + 1}`);
-    name.title = "Select this surface (its handles show on the stage)";
+    const row = el("div", "map-surface" + (index === mapping.selected ? " selected" : "") + (surface.visible ? "" : " hidden-surface")
+                          + (surface.mask ? " mask" : ""));
+    const name = el("button", "map-surface-name");
+    name.textContent = surface.name ?? `Surface ${index + 1}`;
+    name.title = surface.mask ? "Select this mask (its handles show on the stage)" : "Select this surface (its handles show on the stage)";
     name.onclick = () => native.mapSurfaceSelect(index).then(applyStatus);
 
     const shows = el("select", "map-surface-part");
@@ -1216,11 +1643,16 @@ function renderMapSurfaces(mapping) {
     remove.disabled = !several;
     remove.onclick = () => native.mapSurfaceRemove(index).then(applyStatus);
 
-    row.append(name, shows, eye, remove);
+    if (surface.mask) {
+      const label = el("span", "map-surface-part mask-label", "Blacks out what it covers");
+      row.append(name, label, eye, remove);
+    } else {
+      row.append(name, shows, eye, remove);
+    }
     list.append(row);
 
     // A custom area: left, top, width and height as percentages of the picture.
-    if (preset < 0 || mapCustomOpen === index) {
+    if (!surface.mask && (preset < 0 || mapCustomOpen === index)) {
       const area = el("div", "map-surface-area");
       const labels = ["Left", "Top", "Width", "Height"];
       const inputs = surface.source.map((v, i) => {
@@ -1239,9 +1671,69 @@ function renderMapSurfaces(mapping) {
     }
   });
 
-  $("#map-surface-add").disabled = mapping.surfaces.length >= mapping.max;
-  $("#map-split").disabled = !several;
-  $("#map-selected-label").textContent = several ? `Surface ${mapping.selected + 1}:` : "";
+  const pictures = mapping.surfaces.filter((s) => !s.mask).length;
+  $("#map-surface-add").disabled = $("#map-mask-add").disabled = mapping.surfaces.length >= mapping.max;
+  $("#map-split").disabled = pictures < 2;
+  const selected = mapping.surfaces[mapping.selected];
+  $("#map-selected-label").textContent = several && selected ? `${selected.name}:` : "";
+  renderMapSoft(selected, mapping.selected);
+}
+
+// The selected surface's soft edges (a mask's feather): widths in % of the surface.
+let mapSoftSides = false;
+
+function renderMapSoft(surface, index) {
+  const box = $("#map-soft");
+  box.replaceChildren();
+  if (!surface) return;
+
+  const soft = surface.soft ?? [0, 0, 0, 0];
+  const send = (change) => native.mapSurfaceSet(index, change).then(applyStatus);
+  const percent = (value, onChange, title) => {
+    const input = el("input", "pad-number");
+    input.type = "number"; input.min = 0; input.max = 50; input.step = 1;
+    input.value = Math.round(value * 100);
+    input.title = title;
+    input.addEventListener("change", () => onChange(Math.min(50, Math.max(0, Number(input.value) || 0)) / 100));
+    return input;
+  };
+  const row = (label, ...controls) => {
+    const r = el("div", "row map-soft-row");
+    r.append(el("span", "row-label", label), ...controls);
+    return r;
+  };
+
+  if (surface.mask) {
+    box.append(row("Feather", percent(Math.max(...soft), (v) => send({ soft: [v, v, v, v] }), "A soft border, in % of the mask's size"), el("span", "map-unit", "%")));
+    return;
+  }
+
+  const same = soft.every((v) => Math.abs(v - soft[0]) < 0.001);
+  const sides = el("button", "push small" + (mapSoftSides || !same ? " on" : ""), "Each side");
+  sides.title = "Set each side on its own (for the side that overlaps another projector)";
+  sides.onclick = () => { mapSoftSides = !(mapSoftSides || !same); mapSurfacesKey = ""; renderMapSoft(surface, index); };
+
+  if (mapSoftSides || !same) {
+    const names = ["Left", "Right", "Top", "Bottom"];
+    const inputs = el("div", "map-soft-sides");
+    names.forEach((name, k) => {
+      inputs.append(el("span", "pad-label", name), percent(soft[k], (v) => {
+        const next = [...soft];
+        next[k] = v;
+        send({ soft: next });
+      }, `${name} edge, in % of the surface`));
+    });
+    box.append(row("Soft edges", sides), inputs);
+  } else {
+    box.append(row("Soft edges", percent(soft[0], (v) => send({ soft: [v, v, v, v] }), "Fade to black toward every side, in % of the surface"), el("span", "map-unit", "%"), sides));
+  }
+
+  const curve = el("input", "pad-number");
+  curve.type = "number"; curve.min = 0.3; curve.max = 4; curve.step = 0.1;
+  curve.value = (surface.softCurve ?? 1).toFixed(1);
+  curve.title = "How the fade falls off: 1 is even; raise it if the overlap of two projectors looks too bright";
+  curve.addEventListener("change", () => send({ softCurve: Math.min(4, Math.max(0.3, Number(curve.value) || 1)) }));
+  if (soft.some((v) => v > 0)) box.append(row("Curve", curve));
 }
 
 function buildDisplay() {
@@ -1252,7 +1744,8 @@ function buildDisplay() {
   mapSwitch.onclick = () => native.mapSetEnabled(!mapSwitch.classList.contains("on")).then(applyStatus);
   $("#map-edit").onclick = () => native.mapEdit(!$("#map-edit").classList.contains("on")).then(applyStatus);
   $("#map-reset").onclick = () => native.mapReset().then(applyStatus);
-  $("#map-surface-add").onclick = () => native.mapSurfaceAdd().then(applyStatus);
+  $("#map-surface-add").onclick = () => native.mapSurfaceAdd(false).then(applyStatus);
+  $("#map-mask-add").onclick = () => native.mapSurfaceAdd(true).then(applyStatus);
   $("#map-split").onclick = () => native.mapSplit().then(applyStatus);
   $("#map-curved").onclick = () => native.mapSetCurved(!$("#map-curved").classList.contains("on")).then(applyStatus);
   $("#map-add-points").onclick = () => native.mapAddPoints().then(applyStatus);
@@ -1712,9 +2205,10 @@ function buildOscAddresses() {
 const choiceIds = new Set(window.__JUCE__.initialisationData.__juce__comboBoxes ?? []);
 
 function groupOf(id) {
-  if (/^perf|^blackout|^strobeRate|^crossfade/.test(id)) return "Perform";
+  if (/^perf|^blackout|^strobeRate|^crossfade|^launch|^macro/.test(id)) return "Perform";
+  if (/^shader/.test(id)) return "Shaders";
   if (/^mod\d/.test(id)) return "Routes";
-  if (/^(lfo|step|env|macro)/.test(id)) return "Modulators";
+  if (/^(lfo|step|env)/.test(id)) return "Modulators";
   if (/^fx\d/.test(id) || id.startsWith("media") || id.startsWith("model")) return "Media";
   if (["inputGain", "attack", "release", "onsetSensitivity", "fallbackBpm", "analyseBus"].includes(id)) return "Audio";
   if (id.startsWith("cycle") || id === "transition") return "Auto Cycle";
@@ -1937,6 +2431,7 @@ function init() {
   buildParticles();
   buildMilkdropControls();
   buildMedia();
+  buildShaderSlots();
   buildLibrary();
   buildSyphon();
   buildRecording();
@@ -1962,10 +2457,14 @@ function init() {
   backend.addEventListener("learn", applyLearnState);
   backend.addEventListener("modulation", applyModulation);
   backend.addEventListener("status", applyStatus);
+  backend.addEventListener("shaders", applyShaderState);
   native.requestState().then((state) => {
     applyLearnState(state.learn);
     applyStatus(state.status);
     applyPadState(state.gamepad);
+    applyMacroState(state.macros);
+    shaderLibraryList = state.shaderLibrary ?? [];
+    applyShaderState(state.shaders);
     applySidebarZoom(state.sidebarZoom ?? 100);
   });
 

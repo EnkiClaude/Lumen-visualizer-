@@ -396,12 +396,13 @@ void ProjectionMap::translate (juce::Point<float> delta)
 }
 
 //==============================================================================
-int ProjectionLayout::addSurface (float stageAspect)
+int ProjectionLayout::addSurface (float stageAspect, bool mask)
 {
     if ((int) surfaces.size() >= maxSurfaces)
         return -1;
 
     Surface surface;
+    surface.mask = mask;
     const auto step = 0.05f * (float) (surfaces.size() % 6);
     const auto height = 0.4f, width = height / juce::jmax (0.1f, stageAspect);   // square on the stage
     const auto x = 0.5f - width * 0.5f + step - 0.1f, y = 0.3f + step - 0.1f;
@@ -418,17 +419,37 @@ void ProjectionLayout::removeSurface (int index)
 
 void ProjectionLayout::splitPicture()
 {
-    const auto n = (float) surfaces.size();
-    for (size_t i = 0; i < surfaces.size(); ++i)
-        surfaces[i].source = { (float) i / n, 0.0f, 1.0f / n, 1.0f };
+    const auto n = (float) std::count_if (surfaces.begin(), surfaces.end(), [] (const Surface& s) { return ! s.mask; });
+    auto i = 0.0f;
+    for (auto& surface : surfaces)
+    {
+        if (! surface.mask)
+        {
+            surface.source = { i / n, 0.0f, 1.0f / n, 1.0f };
+            i += 1.0f;
+        }
+    }
 }
 
 int ProjectionLayout::surfaceAt (juce::Point<float> position) const
 {
-    for (int i = (int) surfaces.size() - 1; i >= 0; --i)
-        if (surfaces[(size_t) i].shape.contains (position))
-            return i;
+    for (const auto masks : { true, false })
+        for (int i = (int) surfaces.size() - 1; i >= 0; --i)
+            if (surfaces[(size_t) i].mask == masks && surfaces[(size_t) i].shape.contains (position))
+                return i;
     return -1;
+}
+
+juce::String ProjectionLayout::nameOf (int index) const
+{
+    if (! juce::isPositiveAndBelow (index, (int) surfaces.size()))
+        return {};
+
+    const auto mask = surfaces[(size_t) index].mask;
+    auto number = 0;
+    for (int i = 0; i <= index; ++i)
+        number += surfaces[(size_t) i].mask == mask ? 1 : 0;
+    return (mask ? "Mask " : "Surface ") + juce::String (number);
 }
 
 int ProjectionLayout::totalHandles() const
@@ -439,7 +460,8 @@ int ProjectionLayout::totalHandles() const
     return count;
 }
 
-// Surfaces separated by "~"; within one: "corners;edges;curved;source;visible".
+// Surfaces separated by "~"; within one: "corners;edges;curved;source;visible;mask;soft".
+// (Older saves stop after "visible".)
 juce::String ProjectionLayout::toString() const
 {
     juce::StringArray all;
@@ -452,7 +474,9 @@ juce::String ProjectionLayout::toString() const
         const auto& r = s.source;
         all.add (corners.joinIntoString (" ") + ";" + s.shape.edgesToString() + ";" + (s.shape.curved ? "1" : "0") + ";"
                  + juce::String (r.getX(), 5) + " " + juce::String (r.getY(), 5) + " " + juce::String (r.getWidth(), 5) + " "
-                 + juce::String (r.getHeight(), 5) + ";" + (s.visible ? "1" : "0"));
+                 + juce::String (r.getHeight(), 5) + ";" + (s.visible ? "1" : "0") + ";" + (s.mask ? "1" : "0") + ";"
+                 + juce::String (s.soft[0], 4) + " " + juce::String (s.soft[1], 4) + " " + juce::String (s.soft[2], 4) + " "
+                 + juce::String (s.soft[3], 4) + " " + juce::String (s.softCurve, 3));
     }
     return all.joinIntoString ("~");
 }
@@ -485,6 +509,15 @@ ProjectionLayout ProjectionLayout::fromString (const juce::String& text)
             s.source = { 0.0f, 0.0f, 1.0f, 1.0f };
 
         s.visible = fields[4] != "0";
+        s.mask = fields.size() > 5 && fields[5] == "1";
+
+        if (const auto soft = juce::StringArray::fromTokens (fields[6], " ", ""); soft.size() == 5)
+        {
+            for (int k = 0; k < 4; ++k)
+                s.soft[(size_t) k] = juce::jlimit (0.0f, 0.5f, soft[k].getFloatValue());
+            s.softCurve = juce::jlimit (0.3f, 4.0f, soft[4].getFloatValue());
+        }
+
         layout.surfaces.push_back (s);
     }
 

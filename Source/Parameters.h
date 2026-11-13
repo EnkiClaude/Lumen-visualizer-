@@ -17,7 +17,15 @@ namespace Params
                   mediaZoom, mediaSpin, mediaX, mediaY, mediaWarp, mediaTrails, mediaBrightness, mediaSaturation, mediaOpacity,
                   echoCurve, echoWarp, echoWarpSpeed, echoWarpSize, echoDriftX, echoDriftY, echoStretchX, echoStretchY,
                   echoCentreX, echoCentreY, videoEcho, videoEchoZoom, cornerTint,
+                  shader1Mix, shader1A, shader1B, shader1C, shader1D,
+                  shader2Mix, shader2A, shader2B, shader2C, shader2D,
+                  shader3Mix, shader3A, shader3B, shader3C, shader3D,
                   numVisuals };
+
+    // Custom shaders (see CustomShaders): each slot's mix and its A to D sliders.
+    inline constexpr int numShaderSlots = 3, shaderSlotSettings = 5;
+    inline constexpr int shaderMix (int slot)          { return shader1Mix + slot * shaderSlotSettings; }
+    inline constexpr int shaderInput (int slot, int k) { return shader1A + slot * shaderSlotSettings + k; }
 
     inline const juce::StringArray visualIds   { "zoom", "rotation", "warp", "kaleido", "hue",
                                                  "saturation", "brightness", "flash", "speed", "complexity",
@@ -28,7 +36,10 @@ namespace Params
                                                  "mediaBrightness", "mediaSaturation", "mediaOpacity",
                                                  "echoCurve", "echoWarp", "echoWarpSpeed", "echoWarpSize", "echoDriftX", "echoDriftY",
                                                  "echoStretchX", "echoStretchY", "echoCentreX", "echoCentreY",
-                                                 "videoEcho", "videoEchoZoom", "cornerTint" };
+                                                 "videoEcho", "videoEchoZoom", "cornerTint",
+                                                 "shader1Mix", "shader1A", "shader1B", "shader1C", "shader1D",
+                                                 "shader2Mix", "shader2A", "shader2B", "shader2C", "shader2D",
+                                                 "shader3Mix", "shader3A", "shader3B", "shader3C", "shader3D" };
     inline const juce::StringArray visualNames { "Zoom", "Rotation", "Warp", "Kaleido", "Hue",
                                                  "Saturation", "Brightness", "Flash", "Speed", "Complexity",
                                                  "Trails", "Echo Zoom", "Echo Twist", "Colour Cycle", "Wave", "Video Speed",
@@ -38,7 +49,10 @@ namespace Params
                                                  "Media Trails", "Media Brightness", "Media Saturation", "Media Opacity",
                                                  "Echo Zoom Curve", "Echo Warp", "Echo Warp Speed", "Echo Warp Size", "Echo Drift X", "Echo Drift Y",
                                                  "Echo Stretch X", "Echo Stretch Y", "Echo Centre X", "Echo Centre Y",
-                                                 "Video Echo", "Video Echo Zoom", "Corner Tint" };
+                                                 "Video Echo", "Video Echo Zoom", "Corner Tint",
+                                                 "Shader 1 Mix", "Shader 1 A", "Shader 1 B", "Shader 1 C", "Shader 1 D",
+                                                 "Shader 2 Mix", "Shader 2 A", "Shader 2 B", "Shader 2 C", "Shader 2 D",
+                                                 "Shader 3 Mix", "Shader 3 A", "Shader 3 B", "Shader 3 C", "Shader 3 D" };
     inline constexpr float visualDefaults[numVisuals] { 0.5f, 0.5f, 0.2f, 0.3f, 0.0f,
                                                         0.7f, 0.6f, 0.0f, 0.3f, 0.5f,
                                                         0.6f, 0.6f, 0.5f, 0.15f, 0.3f, 0.5f,
@@ -46,7 +60,10 @@ namespace Params
                                                         0.7f, 0.4f, 0.45f, 0.35f, 0.5f,
                                                         0.5f, 0.5f, 0.5f, 0.5f, 0.0f, 0.0f, 0.5f, 0.5f, 1.0f,
                                                         0.5f, 0.0f, 0.5f, 0.5f, 0.5f, 0.5f, 0.5f, 0.5f,
-                                                        0.5f, 0.5f, 0.0f, 0.5f, 0.0f };
+                                                        0.5f, 0.5f, 0.0f, 0.5f, 0.0f,
+                                                        1.0f, 0.5f, 0.5f, 0.5f, 0.5f,
+                                                        1.0f, 0.5f, 0.5f, 0.5f, 0.5f,
+                                                        1.0f, 0.5f, 0.5f, 0.5f, 0.5f };
 
     // The visual settings that existed before effect layers became route destinations. Routes
     // number their destinations: None, these, the six layer amounts, then later settings,
@@ -101,6 +118,7 @@ namespace Params
                   srcLfo1 = numAudioSources, srcLfo2, srcLfo3, srcSteps, srcEnvelope, srcMacro1, srcMacro2,
                   srcKick, srcSnare, srcHat,
                   srcStickLX, srcStickLY, srcStickRX, srcStickRY, srcTriggerL, srcTriggerR,   // game controller
+                  srcMacro3, srcMacro4, srcMacro5, srcMacro6, srcMacro7, srcMacro8,
                   numSources };
 
     inline bool isDrumSource (int source)    { return source >= srcKick && source <= srcHat; }
@@ -110,7 +128,17 @@ namespace Params
                                                  "Onset", "Brightness", "Beat Ramp", "Bar Ramp",
                                                  "LFO 1", "LFO 2", "LFO 3", "Steps", "Envelope", "Macro 1", "Macro 2",
                                                  "Kick", "Snare", "Hat",
-                                                 "Stick L X", "Stick L Y", "Stick R X", "Stick R Y", "Trigger L", "Trigger R" };
+                                                 "Stick L X", "Stick L Y", "Stick R X", "Stick R Y", "Trigger L", "Trigger R",
+                                                 "Macro 3", "Macro 4", "Macro 5", "Macro 6", "Macro 7", "Macro 8" };
+
+    // The source for a macro (0-based): Macro 1 and 2 came first, 3 to 8 were added later.
+    inline int macroSource (int macro) { return macro < 2 ? srcMacro1 + macro : srcMacro3 + macro - 2; }
+    inline int sourceMacro (int source)
+    {
+        if (source == srcMacro1 || source == srcMacro2) return source - srcMacro1;
+        if (source >= srcMacro3 && source <= srcMacro8) return source - srcMacro3 + 2;
+        return -1;
+    }
 
     //==============================================================================
     // Modulators
@@ -145,6 +173,8 @@ namespace Params
     inline constexpr int envTriggerFirstDrum = 5;   // Each kick, snare, hat
 
     inline const juce::String macro1 { "macro1" }, macro2 { "macro2" };
+    inline constexpr int numMacros = 8;
+    inline juce::String macroId (int macro) { return "macro" + juce::String (macro + 1); }
 
     //==============================================================================
     // Media mode: an image or video, processed by a stack of audio-reactive effect layers.
@@ -179,6 +209,9 @@ namespace Params
     inline const juce::String mediaBlend { "mediaBlend" };
     inline const juce::String mediaTile { "mediaTile" };   // no longer used (replaced by mediaEdges); kept so old projects load
     inline const juce::StringArray mediaBlendNames { "Screen", "Add", "Normal", "Multiply", "Difference", "Lighten" };
+
+    // How a custom shader's picture goes over what's below it (same order as the media's).
+    inline juce::String shaderBlend (int slot) { return "shader" + juce::String (slot + 1) + "Blend"; }
 
     // How the picture fits the screen, what fills the space around it, and whether black bars
     // baked into the file (vertical video in a landscape frame) are trimmed off.
@@ -236,9 +269,23 @@ namespace Params
     inline const juce::StringArray strobeRateNames { "1/4", "1/8", "1/16", "1/32" };
     inline constexpr double strobeRatePerBeat[] { 1.0, 2.0, 4.0, 8.0 };
 
+    //==============================================================================
+    // Launching (see Launcher): presets, clips, Mutate and Randomise wait for the next beat or
+    // bar, then change with a transition from the picture on screen. Clips can each have
+    // their own transition.
+    inline const juce::String launchQuantize { "launchQuantize" }, launchTransition { "launchTransition" },
+                              launchLength { "launchLength" };
+    inline const juce::StringArray launchQuantizeNames { "Off", "1 beat", "1 bar", "2 bars", "4 bars" };
+    inline constexpr double launchQuantizeBeats[] { 0.0, 1.0, -1.0, -2.0, -4.0 };   // negative: bars
+    inline const juce::StringArray launchTransitionNames { "Cut", "Fade", "Wipe", "Circle", "Dissolve", "Zoom", "Glitch", "Plasma", "Random" };
+    inline constexpr int launchRandom = 8;   // the last one
+    inline const juce::StringArray launchLengthNames { "1/4 beat", "1/2 beat", "1 beat", "2 beats", "1 bar", "2 bars", "4 bars" };
+    inline constexpr double launchLengthBeats[] { 0.25, 0.5, 1.0, 2.0, -1.0, -2.0, -4.0 };   // negative: bars
+
     inline bool isPerformParameter (const juce::String& id)
     {
-        return id.startsWith ("perf") || id == strobeRate || id == blackout || id == blackoutFade || id.startsWith ("crossfade");
+        return id.startsWith ("perf") || id == strobeRate || id == blackout || id == blackoutFade || id.startsWith ("crossfade")
+            || id.startsWith ("launch");
     }
 
     //==============================================================================
@@ -370,6 +417,12 @@ namespace Params
         }
         layout.add (std::move (media));
 
+        auto shaders = std::make_unique<juce::AudioProcessorParameterGroup> ("shaders", "Shaders", "|");
+        for (int slot = 0; slot < numShaderSlots; ++slot)
+            shaders->addChild (std::make_unique<juce::AudioParameterChoice> (juce::ParameterID { shaderBlend (slot), 1 },
+                                                                             "Shader " + juce::String (slot + 1) + " Blend", mediaBlendNames, 2));
+        layout.add (std::move (shaders));
+
         auto clips = std::make_unique<juce::AudioProcessorParameterGroup> ("clips", "Clips", "|");
         clips->addChild (std::make_unique<juce::AudioParameterChoice> (juce::ParameterID { clipCycle, 1 }, "Clip Change", clipCycleNames, 0));
         clips->addChild (std::make_unique<juce::AudioParameterChoice> (juce::ParameterID { clipOrder, 1 }, "Clip Order", clipOrderNames, 0));
@@ -459,6 +512,9 @@ namespace Params
                                                                            juce::NormalisableRange<float> (0.0f, 1.0f), 0.0f, twoDecimals()));
         modulators->addChild (std::make_unique<juce::AudioParameterFloat> (juce::ParameterID { macro2, 1 }, "Macro 2",
                                                                            juce::NormalisableRange<float> (0.0f, 1.0f), 0.0f, twoDecimals()));
+        for (int m = 2; m < numMacros; ++m)
+            modulators->addChild (std::make_unique<juce::AudioParameterFloat> (juce::ParameterID { macroId (m), 1 }, "Macro " + juce::String (m + 1),
+                                                                               juce::NormalisableRange<float> (0.0f, 1.0f), 0.0f, twoDecimals()));
         layout.add (std::move (modulators));
 
         auto mod = std::make_unique<juce::AudioProcessorParameterGroup> ("mod", "Modulation", "|");
@@ -492,6 +548,9 @@ namespace Params
         perform->addChild (std::make_unique<juce::AudioParameterFloat> (juce::ParameterID { crossfade, 1 }, "Crossfade",
                                                                         juce::NormalisableRange<float> (0.0f, 1.0f), 0.0f, twoDecimals()));
         perform->addChild (std::make_unique<juce::AudioParameterChoice> (juce::ParameterID { crossfadeTime, 1 }, "Crossfade Time", crossfadeTimeNames, 2));
+        perform->addChild (std::make_unique<juce::AudioParameterChoice> (juce::ParameterID { launchQuantize, 1 }, "Launch Quantize", launchQuantizeNames, 1));
+        perform->addChild (std::make_unique<juce::AudioParameterChoice> (juce::ParameterID { launchTransition, 1 }, "Launch Transition", launchTransitionNames, 1));
+        perform->addChild (std::make_unique<juce::AudioParameterChoice> (juce::ParameterID { launchLength, 1 }, "Launch Transition Length", launchLengthNames, 2));
         layout.add (std::move (perform));
 
         return layout;

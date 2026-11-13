@@ -82,6 +82,19 @@ struct ProjectionLayout
         ProjectionMap shape;
         juce::Rectangle<float> source { 0.0f, 0.0f, 1.0f, 1.0f };   // the part of the picture shown: left, top, width, height (0..1, y down)
         bool visible = true;
+
+        // A mask is drawn black over the picture surfaces, to hide what the projector
+        // shouldn't light (a door, a speaker, a screen's frame).
+        bool mask = false;
+
+        // Soft edges: the picture fades to black over this much of the surface from each side
+        // (left, right, top, bottom; 0..0.5 of its width or height), for blending two
+        // projectors where they overlap. On a mask, a feathered border. The curve shapes the
+        // fade (1 = even; projectors usually blend best a little above 1).
+        std::array<float, 4> soft { 0.0f, 0.0f, 0.0f, 0.0f };
+        float softCurve = 1.0f;
+        enum Side { left, right, top, bottom };
+        bool hasSoftEdges() const { return soft[0] + soft[1] + soft[2] + soft[3] > 0.0001f; }
     };
 
     std::vector<Surface> surfaces { Surface {} };
@@ -90,14 +103,18 @@ struct ProjectionLayout
     // A new square near the middle (square on a stage of this width / height), each one a
     // little further along so they don't stack up exactly. Returns its index, or -1 if there
     // are already as many as allowed.
-    int addSurface (float stageAspect = 16.0f / 9.0f);
+    int addSurface (float stageAspect = 16.0f / 9.0f, bool mask = false);
     void removeSurface (int index);   // the last one can't go
 
-    // Each surface shows its own slice of the picture, left to right in their order.
+    // Each picture surface shows its own slice of the picture, left to right in their order.
     void splitPicture();
 
-    // The surface at a point (the one on top, added last), or -1.
+    // The surface at a point, or -1: the one on top (masks are drawn over the picture
+    // surfaces, and of each kind, the one added last).
     int surfaceAt (juce::Point<float> position) const;
+
+    // Its name in the sidebar: "Surface 2" or "Mask 1", counting each kind on its own.
+    juce::String nameOf (int index) const;
 
     int totalHandles() const;
 

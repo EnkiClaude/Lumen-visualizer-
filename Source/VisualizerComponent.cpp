@@ -1085,6 +1085,94 @@ namespace
         }
     )";
 
+    // Launch transitions (see Launcher): the picture kept when a launch went gives way to the
+    // live one, in a pattern.
+    const char* transitionFragmentShader = R"(
+        uniform sampler2D uImage;      // the new look, live
+        uniform sampler2D uSnapshot;   // the old one, kept when the launch went
+        uniform vec2  uResolution;
+        uniform float uProgress;       // 0 old .. 1 new
+        uniform float uStyle;          // Params::launchTransitionNames: 1 Fade .. 7 Plasma
+        uniform vec2  uSeed;
+
+        const float TAU = 6.2831853;
+
+        float hash (vec2 p) { return fract (sin (dot (p, vec2 (127.1, 311.7))) * 43758.5453); }
+        float noise (vec2 p)
+        {
+            vec2 i = floor (p), f = fract (p);
+            f = f * f * (3.0 - 2.0 * f);
+            return mix (mix (hash (i), hash (i + vec2 (1.0, 0.0)), f.x),
+                        mix (hash (i + vec2 (0.0, 1.0)), hash (i + vec2 (1.0, 1.0)), f.x), f.y);
+        }
+
+        // Where a 0..1 field has been passed by the progress, with a soft edge.
+        float reveal (float field, float soft)
+        {
+            return smoothstep (field - soft, field + soft, uProgress * (1.0 + 2.0 * soft) - soft);
+        }
+
+        void main()
+        {
+            vec2 st = gl_FragCoord.xy / uResolution;
+            vec2 aspect = vec2 (uResolution.x / uResolution.y, 1.0);
+            float p = clamp (uProgress, 0.0, 1.0);
+            vec3 oldCol = texture2D (uSnapshot, st).rgb;
+            vec3 newCol = texture2D (uImage, st).rgb;
+            float m = p;
+
+            if (uStyle < 1.5)        // Fade
+            {
+                m = smoothstep (0.0, 1.0, p);
+            }
+            else if (uStyle < 2.5)   // Wipe: a soft edge crossing the screen at a random angle
+            {
+                float a = uSeed.x * TAU;
+                vec2 dir = vec2 (cos (a), sin (a));
+                float field = dot (st - 0.5, dir) / (abs (dir.x) + abs (dir.y)) + 0.5;
+                m = reveal (field, 0.05);
+            }
+            else if (uStyle < 3.5)   // Circle: grows from the middle, or closes in from the edges
+            {
+                float d = length ((st - 0.5) * aspect) / length (0.5 * aspect);
+                m = reveal (uSeed.x < 0.5 ? d : 1.0 - d, 0.04);
+            }
+            else if (uStyle < 4.5)   // Dissolve: speckles in clumps
+            {
+                float field = mix (noise (st * aspect * 9.0 + uSeed * 40.0), hash (floor (gl_FragCoord.xy / 2.0) + uSeed * 97.0), 0.55);
+                m = reveal (field, 0.06);
+            }
+            else if (uStyle < 5.5)   // Zoom: the old look rushes past, the new one settles in
+            {
+                float e = smoothstep (0.0, 1.0, p);
+                oldCol = texture2D (uSnapshot, (st - 0.5) / (1.0 + e * 0.9) + 0.5).rgb;
+                newCol = texture2D (uImage, (st - 0.5) / (0.8 + 0.2 * e) + 0.5).rgb;
+                m = smoothstep (0.2, 0.8, p);
+            }
+            else if (uStyle < 6.5)   // Glitch: bands jump to the new look, shifted, with split colour
+            {
+                float rows = 14.0 + floor (uSeed.y * 30.0);
+                float band = floor (st.y * rows);
+                float jitter = floor (p * 12.0);
+                float shift = (hash (vec2 (band, jitter + 7.0) + uSeed) - 0.5) * 0.12 * sin (p * 3.14159);
+                vec2 g = vec2 (st.x + shift, st.y);
+                float split = 0.012 * sin (p * 3.14159);
+                oldCol = texture2D (uSnapshot, g).rgb;
+                newCol = vec3 (texture2D (uImage, g + vec2 (split, 0.0)).r, texture2D (uImage, g).g, texture2D (uImage, g - vec2 (split, 0.0)).b);
+                m = step (hash (vec2 (band, jitter) + uSeed * 53.0), p * 1.15 - 0.05);
+                if (p > 0.97) { newCol = texture2D (uImage, st).rgb; m = 1.0; }
+            }
+            else                     // Plasma: a cloudy edge
+            {
+                vec2 q = st * aspect * 3.0 + uSeed * 37.0;
+                float field = 0.5 * noise (q) + 0.3 * noise (q * 2.1) + 0.2 * noise (q * 4.3);
+                m = reveal (clamp ((field - 0.2) / 0.6, 0.0, 1.0), 0.05);
+            }
+
+            gl_FragColor = vec4 (mix (oldCol, newCol, m), 1.0);
+        }
+    )";
+
     // Logo and text overlays: a textured rectangle, premultiplied alpha.
     const char* overlayVertexShader = R"(
         attribute vec2 position;
@@ -1134,12 +1222,23 @@ namespace
         uniform float uEditing;    // 1: grids and borders
         uniform float uSelected;   // 1: this is the selected surface
         uniform float uHidden;     // 1: switched off (only drawn while editing)
+        uniform float uMask;       // 1: a mask, drawn black over the picture
+        uniform vec4  uSoft;       // soft edges: left, right, bottom, top (0..0.5 of the surface)
+        uniform float uSoftCurve;  // the fade's curve
         varying vec2 vUv;
         varying vec2 vLocal;
 
+        float ramp (float d, float width) { return width > 0.0005 ? clamp (d / width, 0.0, 1.0) : 1.0; }
+
         void main()
         {
-            vec3 col = texture2D (uImage, vUv).rgb * (uHidden > 0.5 ? 0.15 : 1.0);
+            // Soft edges: the picture (or a mask's black) fades out toward its edges.
+            float edge = ramp (vLocal.x, uSoft.x) * ramp (1.0 - vLocal.x, uSoft.y)
+                       * ramp (vLocal.y, uSoft.z) * ramp (1.0 - vLocal.y, uSoft.w);
+            edge = pow (smoothstep (0.0, 1.0, edge), uSoftCurve);
+
+            vec3 col = uMask > 0.5 ? vec3 (0.0) : texture2D (uImage, vUv).rgb * (uHidden > 0.5 ? 0.15 : 1.0);
+            float alpha = edge;
 
             if (uEditing > 0.5)
             {
@@ -1149,11 +1248,19 @@ namespace
                 vec2 e = min (vLocal, 1.0 - vLocal) / max (fwidth (vLocal), vec2 (1.0e-6));
                 float border = 1.0 - clamp (min (e.x, e.y) - 1.5, 0.0, 1.0);
                 vec3 tint = uSelected > 0.5 ? vec3 (0.24, 0.55, 1.0) : vec3 (0.75, 0.78, 0.85);
+                if (uMask > 0.5)
+                {
+                    tint = uSelected > 0.5 ? vec3 (1.0, 0.35, 0.3) : vec3 (0.85, 0.45, 0.45);
+                    col = vec3 (0.25, 0.02, 0.03) * (0.4 + 0.6 * edge);   // see-through red, so it can be placed
+                    alpha = 0.7;
+                }
                 float strength = uSelected > 0.5 ? 0.7 : 0.25;
-                col = mix (col * (uSelected > 0.5 ? 0.55 : 0.8), tint, max (line * strength, border * (uSelected > 0.5 ? 1.0 : 0.6)));
+                float mark = max (line * strength, border * (uSelected > 0.5 ? 1.0 : 0.6));
+                col = mix (col * (uSelected > 0.5 ? 0.55 : 0.8), tint, mark);
+                alpha = max (alpha, mark);
             }
 
-            gl_FragColor = vec4 (col, 1.0);
+            gl_FragColor = vec4 (col * alpha, alpha);   // premultiplied: drawn over what's below
         }
     )";
 
@@ -1596,8 +1703,8 @@ bool VisualizerComponent::keyPressed (const juce::KeyPress& key)
     else if (code == juce::KeyPress::leftKey)                                  processor.stepChoice (Params::scene, -1);
     else if (code == juce::KeyPress::upKey   || ch == 'p')                     processor.stepChoice (Params::palette, 1);
     else if (code == juce::KeyPress::downKey)                                  processor.stepChoice (Params::palette, -1);
-    else if (ch == 'r')                                                        processor.randomiseLook();
-    else if (ch == 'm')                                                        processor.mutateLook();
+    else if (ch == 'r')                                                        processor.launchRandomise();
+    else if (ch == 'm')                                                        processor.launchMutate();
     else if (ch == 'b')   // blackout on / off
     {
         if (auto* param = processor.state.getParameter (Params::blackout))
@@ -1768,20 +1875,15 @@ void VisualizerComponent::timerCallback()
         shownPalette = palette;
     }
 
-    // "Drop a file here" hint while Media mode is on but nothing is loaded
-    const auto dropHint = (int) processor.state.getRawParameterValue (Params::mediaMode)->load() != Params::mediaOff
-                       && ! processor.media.hasMedia();
 
     // Recording badge: only redraw when the seconds tick over
     const auto recordSeconds = processor.recorder.isRecording() && processor.outputOwner.load() == this
                                    ? (int) processor.recorder.getElapsedSeconds() : -1;
 
-    if (overlayText.isNotEmpty() || dropHint != showingDropHint || recordSeconds != shownRecordSeconds)
+    if (overlayText.isNotEmpty() || recordSeconds != shownRecordSeconds)
         repaint();
 
     shownRecordSeconds = recordSeconds;
-
-    showingDropHint = dropHint;
 }
 
 void VisualizerComponent::setShaderError (const juce::String& error)
@@ -1835,14 +1937,14 @@ void VisualizerComponent::paint (juce::Graphics& g)
     }
 
     // The OpenGL renderer fills the background; this only draws hints and messages on top.
-    if (draggingFile || showingDropHint)
+    // While a file is dragged over (no "load media" prompt otherwise: the picture stays clean)
+    if (draggingFile)
     {
         auto area = getLocalBounds().toFloat().reduced (14.0f);
-        g.setColour (juce::Colour (0xff0a84ff).withAlpha (draggingFile ? 1.0f : 0.5f));
-        g.drawRoundedRectangle (area, 14.0f, draggingFile ? 3.0f : 1.5f);
+        g.setColour (juce::Colour (0xff0a84ff));
+        g.drawRoundedRectangle (area, 14.0f, 3.0f);
 
-        const auto text = draggingFile ? juce::String ("Drop to load")
-                                       : juce::String ("Drop an image or video here");
+        const auto text = juce::String ("Drop to load");
         auto label = area.withSizeKeepingCentre (300.0f, 44.0f);
         g.setColour (juce::Colours::black.withAlpha (0.55f));
         g.fillRoundedRectangle (label, 10.0f);
@@ -1897,6 +1999,7 @@ void VisualizerComponent::newOpenGLContextCreated()
     handleShader  = buildProgram (context, handleFragmentShader);
     mediaShader   = buildProgram (context, (juce::String ("#define MEDIA_PASS 1\n") + sceneFragmentShader).toRawUTF8());
     compositeShader = buildProgram (context, compositeFragmentShader);
+    transitionShader = buildProgram (context, transitionFragmentShader);
     setShaderError (shaderErrorLog);
 
     const GLfloat quad[] { -1.0f, -1.0f,  1.0f, -1.0f,  -1.0f, 1.0f,  1.0f, 1.0f };
@@ -1911,6 +2014,9 @@ void VisualizerComponent::newOpenGLContextCreated()
     glBindVertexArray (0);
 
     lastFrameTime = juce::Time::getMillisecondCounterHiRes();
+
+    // A launch that went before this view opened isn't one to show.
+    seenLaunchId = processor.launcher.getTransition().id;
 }
 
 void VisualizerComponent::openGLContextClosing()
@@ -1969,6 +2075,12 @@ void VisualizerComponent::openGLContextClosing()
     mediaShader.reset();
     compositeShader.reset();
     releaseMediaTargets();
+    transitionShader.reset();
+    releaseTarget (snapshotTarget, snapshotSize);
+    releaseTarget (transitionTarget, transitionTargetSize);
+    shownFramebuffer = 0;
+    launchRunning = false;
+    shaderRenderer.release();
     particles.release();
 
     sceneShader.reset();
@@ -2301,6 +2413,25 @@ void VisualizerComponent::releaseMediaTargets()
     mediaTargetWidth = mediaTargetHeight = 0;
 }
 
+// A buffer of a fixed size, made (or remade) when the size changes, then left alone.
+void VisualizerComponent::ensureTarget (Target& target, juce::Point<int>& size, int width, int height)
+{
+    if (target.framebuffer != 0 && size == juce::Point<int> { width, height })
+        return;
+
+    releaseTarget (target, size);
+    resizeTarget (target, width, height, 0, 0, 1.0f);
+    size = { width, height };
+}
+
+void VisualizerComponent::releaseTarget (Target& target, juce::Point<int>& size)
+{
+    if (target.framebuffer != 0) glDeleteFramebuffers (1, &target.framebuffer);
+    if (target.texture != 0)     glDeleteTextures (1, &target.texture);
+    target = {};
+    size = {};
+}
+
 void VisualizerComponent::drawQuad()
 {
     glBindVertexArray (vao);
@@ -2406,6 +2537,34 @@ void VisualizerComponent::renderOpenGL()
     const auto dt  = (float) juce::jlimit (0.0, 0.1, (now - lastFrameTime) * 0.001);
     lastFrameTime = now;
 
+    // A launch is about to go (see Launcher): keep the picture shown last, and reveal the
+    // new look over it once the change is made.
+    {
+        const auto view = stageView ? 1 : 0;
+        const auto launch = processor.launcher.getTransition();
+        if (launch.id != seenLaunchId)
+        {
+            seenLaunchId = launch.id;
+            if (shownFramebuffer != 0 && transitionShader != nullptr && launch.id > 0)
+            {
+                GLint screen = 0;   // JUCE's own framebuffer: put back afterwards
+                glGetIntegerv (GL_FRAMEBUFFER_BINDING, &screen);
+                ensureTarget (snapshotTarget, snapshotSize, shownSize.x, shownSize.y);
+                glBindFramebuffer (GL_READ_FRAMEBUFFER, shownFramebuffer);
+                glBindFramebuffer (GL_DRAW_FRAMEBUFFER, snapshotTarget.framebuffer);
+                glBlitFramebuffer (0, 0, shownSize.x, shownSize.y, 0, 0, shownSize.x, shownSize.y, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+                glBindFramebuffer (GL_FRAMEBUFFER, (GLuint) screen);
+                launchRunning = true;
+                launchStart = now;
+                launchSeconds = launch.seconds;
+                launchStyle = launch.style;
+                launchSeed = { launch.seedX, launch.seedY };
+            }
+            processor.launcher.acknowledge (view, launch.id);
+        }
+        processor.launcher.viewRendered (view);
+    }
+
     // Auto resolution: time this frame's drawing on the graphics chip.
     const auto autoScaleOn = processor.isAutoRenderScale();
     if (autoScaleOn)
@@ -2509,6 +2668,7 @@ void VisualizerComponent::renderOpenGL()
     // A resize while frozen draws afresh, since the held picture went with the old buffers.
     const auto frozen = held (perfFreeze) && lastFinalTexture != 0 && lastFinalSize == juce::Point<int> { width, height };
     auto finalTexture = lastFinalTexture;
+    auto finalFramebuffer = lastFinalFramebuffer;
 
     if (! frozen)
     {
@@ -2637,6 +2797,7 @@ void VisualizerComponent::renderOpenGL()
         }
 
         finalTexture = dest.texture;
+        finalFramebuffer = dest.framebuffer;
 
         if (showMedia)
         {
@@ -2689,11 +2850,86 @@ void VisualizerComponent::renderOpenGL()
             compositeShader->setUniform ("uBlend",      processor.state.getRawParameterValue (Params::mediaBlend)->load());
             drawQuad();
             finalTexture = compositeTarget.texture;
+            finalFramebuffer = compositeTarget.framebuffer;
+        }
+
+        // --- Pass 1d: custom shaders (see ShaderRenderer), each over the picture so far
+        {
+            std::array<float, AudioAnalyzer::spectrumSize> spectrum;
+            analyzer.getSpectrum (spectrum.data());
+
+            ShaderRenderer::Frame sf;
+            sf.picture = finalTexture;
+            sf.width = width;
+            sf.height = height;
+            sf.dt = dt;
+            sf.low = analyzer.getSource (srcLow);
+            sf.mid = analyzer.getSource (srcMid);
+            sf.high = analyzer.getSource (srcHigh);
+            sf.level = analyzer.getSource (srcLevel);
+            sf.onset = analyzer.getSource (srcOnset);
+            sf.beat = analyzer.getSource (srcBeat);
+            sf.paletteStops = paletteStops.data();
+            sf.waveform = waveform.data();
+            sf.waveformSize = (int) waveform.size();
+            sf.spectrum = spectrum.data();
+            sf.spectrumSize = (int) spectrum.size();
+            for (int slot = 0; slot < numShaderSlots; ++slot)
+            {
+                sf.mix[(size_t) slot] = v[(size_t) shaderMix (slot)];
+                for (int k = 0; k < 4; ++k)
+                    sf.sliders[(size_t) slot][(size_t) k] = v[(size_t) shaderInput (slot, k)];
+                sf.blend[(size_t) slot] = (int) processor.state.getRawParameterValue (shaderBlend (slot))->load();
+            }
+            sf.targetFps = frameRateLimit > 0.0 ? frameRateLimit : 60.0;
+            sf.quadVao = vao;
+
+            if (const auto shaded = shaderRenderer.render (context, processor.shaders, sf); shaded.texture != finalTexture)
+            {
+                finalTexture = shaded.texture;
+                finalFramebuffer = shaded.framebuffer;
+            }
         }
 
         lastFinalTexture = finalTexture;
+        lastFinalFramebuffer = finalFramebuffer;
         lastFinalSize = { width, height };
     }
+
+    // --- Pass 1e: a launch transition: the kept picture gives way to the new look
+    if (launchRunning)
+    {
+        const auto progress = (float) ((now - launchStart) * 0.001 / juce::jmax (0.01f, launchSeconds));
+        if (progress >= 1.0f || snapshotTarget.texture == 0)
+        {
+            launchRunning = false;
+        }
+        else
+        {
+            ensureTarget (transitionTarget, transitionTargetSize, width, height);
+            glBindFramebuffer (GL_FRAMEBUFFER, transitionTarget.framebuffer);
+            glViewport (0, 0, width, height);
+            glActiveTexture (GL_TEXTURE1);
+            glBindTexture (GL_TEXTURE_2D, snapshotTarget.texture);
+            glActiveTexture (GL_TEXTURE0);
+            glBindTexture (GL_TEXTURE_2D, finalTexture);
+
+            transitionShader->use();
+            transitionShader->setUniform ("uImage",      0);
+            transitionShader->setUniform ("uSnapshot",   1);
+            transitionShader->setUniform ("uResolution", (GLfloat) width, (GLfloat) height);
+            transitionShader->setUniform ("uProgress",   progress);
+            transitionShader->setUniform ("uStyle",      (GLfloat) launchStyle);
+            transitionShader->setUniform ("uSeed",       launchSeed.x, launchSeed.y);
+            drawQuad();
+            finalTexture = transitionTarget.texture;
+            finalFramebuffer = transitionTarget.framebuffer;
+        }
+    }
+
+    // What's on screen, kept when a launch goes (see the start of this function)
+    shownFramebuffer = finalFramebuffer;
+    shownSize = { width, height };
 
     // --- Pass 2: offscreen buffer to the screen. While an app is receiving over Syphon or a
     // recording is running, the final picture goes into a texture first; it's sent and
@@ -2809,7 +3045,15 @@ void VisualizerComponent::presentOutput (int viewWidth, int viewHeight, GLuint s
                 vertices.insert (vertices.end(), { v.x, v.y, pictureU, pictureV, v.u, v.v });
             }
 
-            meshParts.push_back ({ (int) indices.size(), (int) meshIndices.size(), surface.visible });
+            MeshPart part;
+            part.first = (int) indices.size();
+            part.count = (int) meshIndices.size();
+            part.visible = surface.visible;
+            part.mask = surface.mask;
+            part.soft = { surface.soft[ProjectionLayout::Surface::left], surface.soft[ProjectionLayout::Surface::right],
+                          surface.soft[ProjectionLayout::Surface::bottom], surface.soft[ProjectionLayout::Surface::top] };
+            part.softCurve = surface.softCurve;
+            meshParts.push_back (part);
             for (auto index : meshIndices)
                 indices.push_back (index + first);
         }
@@ -2874,16 +3118,27 @@ void VisualizerComponent::presentOutput (int viewWidth, int viewHeight, GLuint s
     mapShader->setUniform ("uEditing", editing ? 1.0f : 0.0f);
     glBindVertexArray (meshVao);
 
-    for (size_t k = 0; k < meshParts.size(); ++k)
+    // Each surface over what's drawn so far (premultiplied), so soft edges blend where two
+    // overlap; the masks last, over all of the picture.
+    glEnable (GL_BLEND);
+    glBlendFunc (GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+    for (const auto masks : { false, true })
     {
-        const auto& part = meshParts[k];
-        if (! part.visible && ! editing)
-            continue;   // switched off: only shown (dimmed) while editing, so it can be found
+        for (size_t k = 0; k < meshParts.size(); ++k)
+        {
+            const auto& part = meshParts[k];
+            if (part.mask != masks || (! part.visible && ! editing))
+                continue;   // switched off: only shown (dimmed) while editing, so it can be found
 
-        mapShader->setUniform ("uSelected", (int) k == meshSelected ? 1.0f : 0.0f);
-        mapShader->setUniform ("uHidden", part.visible ? 0.0f : 1.0f);
-        glDrawElements (GL_TRIANGLES, part.count, GL_UNSIGNED_INT, reinterpret_cast<const void*> ((size_t) part.first * sizeof (juce::uint32)));
+            mapShader->setUniform ("uSelected", (int) k == meshSelected ? 1.0f : 0.0f);
+            mapShader->setUniform ("uHidden", part.visible ? 0.0f : 1.0f);
+            mapShader->setUniform ("uMask", part.mask ? 1.0f : 0.0f);
+            mapShader->setUniform ("uSoft", part.soft[0], part.soft[1], part.soft[2], part.soft[3]);
+            mapShader->setUniform ("uSoftCurve", part.softCurve);
+            glDrawElements (GL_TRIANGLES, part.count, GL_UNSIGNED_INT, reinterpret_cast<const void*> ((size_t) part.first * sizeof (juce::uint32)));
+        }
     }
+    glDisable (GL_BLEND);
 
     glBindVertexArray (0);
     glBindTexture (GL_TEXTURE_2D, 0);

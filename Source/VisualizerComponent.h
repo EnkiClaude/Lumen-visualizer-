@@ -2,6 +2,7 @@
 
 #include <juce_opengl/juce_opengl.h>
 #include "PluginProcessor.h"
+#include "ShaderRenderer.h"
 #include "ProjectionMap.h"
 #include "ParticleSystem.h"
 #include "SyphonOutput.h"
@@ -58,6 +59,8 @@ private:
     void ensureTargets (int width, int height);
     void resizeTarget (Target&, int width, int height, int oldWidth, int oldHeight, float clearAlpha);
     void ensureMediaTargets (int width, int height);
+    void ensureTarget (Target&, juce::Point<int>& size, int width, int height);
+    void releaseTarget (Target&, juce::Point<int>& size);
     void releaseMediaTargets();
     void releaseTargets();
     void drawQuad();
@@ -83,6 +86,8 @@ private:
 
     std::unique_ptr<juce::OpenGLShaderProgram> sceneShader, presentShader, modelShader, overlayShader, mapShader, handleShader;
     std::unique_ptr<juce::OpenGLShaderProgram> mediaShader, compositeShader;   // the media channel
+    std::unique_ptr<juce::OpenGLShaderProgram> transitionShader;               // launch transitions
+    ShaderRenderer shaderRenderer;                                             // custom shaders (ISF)
 
     ParticleSystem particles;   // the Particle Fluid scene (render thread)
 
@@ -132,7 +137,20 @@ private:
     // Perform pads and blackout (see renderOpenGL)
     float punchLevel = 0.0f, flashLevel = 0.0f, blackoutLevel = 0.0f, strobeDark = 0.0f;
     juce::uint32 lastFinalTexture = 0;   // the last finished picture, held by Freeze
+    juce::uint32 lastFinalFramebuffer = 0;
     juce::Point<int> lastFinalSize;
+
+    // Launch transitions (see Launcher): the picture shown last, kept as the launch goes, and
+    // the mix of it and the new look
+    juce::uint32 shownFramebuffer = 0;
+    juce::Point<int> shownSize;
+    Target snapshotTarget, transitionTarget;
+    juce::Point<int> snapshotSize, transitionTargetSize;
+    int seenLaunchId = 0, launchStyle = 1;
+    bool launchRunning = false;
+    double launchStart = 0.0;
+    float launchSeconds = 0.5f;
+    juce::Point<float> launchSeed;
     // Auto resolution (see beginGpuTiming)
     void beginGpuTiming();
     void endGpuTiming (double targetFps, double now);
@@ -159,7 +177,13 @@ private:
     int meshIndexCount = 0, meshVersion = -1;
     juce::Point<int> meshSize;
     std::vector<float> meshHandles, meshHandleStyles;   // screen pixels (x y pairs), and how each is drawn
-    struct MeshPart { int first = 0, count = 0; bool visible = true; };
+    struct MeshPart
+    {
+        int first = 0, count = 0;
+        bool visible = true, mask = false;
+        std::array<float, 4> soft {};   // left, right, bottom, top
+        float softCurve = 1.0f;
+    };
     std::vector<MeshPart> meshParts;   // each surface's stretch of indices
     int meshSelected = 0;
     bool showLastFrame();
@@ -201,7 +225,7 @@ private:
     int shownScene = -1, shownPalette = -1;
     juce::String overlayText;
     double overlayStart = 0.0;
-    bool draggingFile = false, showingDropHint = false;
+    bool draggingFile = false;
     int shownRecordSeconds = -1;
     bool showingPaused = false, shownStageOpen = false;
 

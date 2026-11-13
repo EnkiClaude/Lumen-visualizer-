@@ -157,6 +157,24 @@ void AudioAnalyzer::analyseSpectrum()
     const auto binHz   = sr / (float) fftSize;
     const auto norm    = 4.0f / (float) fftSize;   // a full-scale sine reads ~1.0
 
+    // Bands for shaders: each the loudest bin between its edges, in dB, quick up and slower down.
+    {
+        const auto lowest = std::log (30.0f), highest = std::log (16000.0f);
+        for (int b = 0; b < spectrumSize; ++b)
+        {
+            const auto from = std::exp (lowest + (highest - lowest) * (float) b / spectrumSize) / binHz;
+            const auto to   = std::exp (lowest + (highest - lowest) * (float) (b + 1) / spectrumSize) / binHz;
+            auto peak = 0.0f;
+            for (int bin = juce::jmax (1, (int) from); bin <= juce::jmin (numBins - 1, (int) to); ++bin)
+                peak = juce::jmax (peak, fftData[(size_t) bin] * norm);
+
+            const auto target = dbToUnit (juce::Decibels::gainToDecibels (peak, -100.0f), -72.0f, -6.0f);
+            auto& shown = spectrumSmoothed[(size_t) b];
+            shown += (target - shown) * (target > shown ? 0.6f : juce::jmin (1.0f, dt * 6.0f));
+            spectrumOut[(size_t) b].store (shown, std::memory_order_relaxed);
+        }
+    }
+
     float low = 0.0f, mid = 0.0f, high = 0.0f, flux = 0.0f, weighted = 0.0f, total = 0.0f;
 
     // Drums: the same flux, summed in the bands where each one stands out. Kick: the thump

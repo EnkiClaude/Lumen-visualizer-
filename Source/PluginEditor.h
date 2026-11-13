@@ -47,6 +47,12 @@ private:
     juce::var describeForPage() const;
     juce::var learnState() const;
     juce::var gamepadState (const juce::String& error = {}) const;
+    juce::var macroState() const;
+    juce::var shaderState() const;
+    juce::var shaderLibrary() const;
+    void chooseShaderFile (int slot);
+    std::array<juce::String, Params::numShaderSlots> shaderLoadErrors;
+    juce::String lastShaderStatus;
     juce::var statusState() const;
 
     LumenProcessor& processor;

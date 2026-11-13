@@ -344,7 +344,49 @@ The **Perform** tab is for playing the visuals live.
 
 - **Crossfader**: put a preset on deck **A** and another on deck **B** (or **Grab** the look on screen into either), then move the fader to morph between them. Sliders blend smoothly; the scene, palette and other choices switch at the halfway point, where their own transitions take over. Settings both decks share are left alone, and nothing changes while the fader is still, so you can tweak freely between moves. **Go A** / **Go B** glide the fader there over the **Glide** time (instant, a beat, or 1 to 8 bars at the current tempo); moving the fader yourself stops a glide. MIDI-learn the fader to a knob or slider. The decks are saved with the project.
 
-Pads, Blackout and the crossfader belong to the performance, so presets, Randomise and Mutate leave them as they are.
+- **Macros**: eight knobs, each setting several settings at once over its own range, like the macro knobs on an Ableton rack. Pick a knob, **Add setting**, then give each setting a **From** (where it sits with the knob at 0) and a **To** (with the knob at full), as percentages; a range can run backwards. A setting driven by a macro follows it (its own slider is overridden, and shows the macro's name), and routes still add on top. Name a knob in the box above its settings. The knobs are parameters, so Live can automate them and MIDI Learn and OSC reach them (`/lumen/macro1` to `/lumen/macro8`); they're also sources on the Routes tab. The assignments and names are saved with the project.
+- **Launch**: presets, clips, Mutate, Randomise and Go A / Go B **wait for** the next beat or bar (or 2 or 4 bars; Off to go at once), so changes land on the downbeat; a press just after the beat goes straight away, as if it were on time. They then change with the **Transition**: Cut, Fade, Wipe, Circle, Dissolve, Zoom, Glitch, Plasma or Random, over the **Length** (a quarter beat to 4 bars). The picture on screen is kept as the change is made, and the new look is revealed over it. Each clip can have its own transition (the menu on its row in the Library). While something waits, its row shows **Next** and the Launch card counts down. Pressing Next twice before the bar moves on two. With the editor closed, changes are made without a transition.
+
+Pads, Blackout, the crossfader and the Launch settings belong to the performance, so presets, Randomise and Mutate leave them as they are.
+
+### Custom shaders
+The **Shaders** tab runs up to three **ISF** shaders over the scene and media, in order. ISF is
+the shader format of VDMX, MadMapper and the library at isf.video, so effects made for those
+load as they are: put **.fs** files (with any matching **.vs**) in the **Shaders** folder
+(`~/Library/Application Support/Lumen/Shaders`; **Show Folder** opens it, **Rescan** picks up new
+ones) or load one from anywhere with **File…**. Lumen comes with seven of its own:
+
+| Shader | Kind | What it does |
+|---|---|---|
+| Liquid Glass | filter | the picture through flowing, rippled glass; ripples swell with the bass |
+| Chroma Bloom | filter | a glow around bright parts with coloured fringes, harder on hits |
+| Echo Feedback | filter | trails that zoom, turn and change colour (two passes, persistent) |
+| Pixel Drift | filter | blocks slip and smear on each hit, like a corrupted video |
+| Spectrum Halo | generator | a ring of bars from the music's spectrum, in the palette's colours |
+| Voronoi Pulse | generator | living cells in the palette's colours, pulsing with the bass |
+| Crystal Caverns | generator | a flight through glowing crystal caves, raymarched in 3D (heavy) |
+
+A **filter** works on the picture; a **generator** draws its own, blended over the picture
+(Screen to begin with; Normal replaces it). **Mix** fades a slot in and out (at 0 it costs
+nothing). The shader's first four sliders become **A** to **D**, shown with its own names and
+units; they're parameters, so they automate, MIDI-learn, take routes and go on macros. Its
+other settings (switches, menus, colours, points) are set on the card. Shaders get the audio
+too: ISF `audio` and `audioFFT` inputs receive the waveform and spectrum, and Lumen adds
+`LUMEN_LOW`, `LUMEN_MID`, `LUMEN_HIGH`, `LUMEN_LEVEL`, `LUMEN_ONSET`, `LUMEN_BEAT`,
+`LUMEN_QUALITY` and `lumen_palette (t)` (the current palette) for shaders written for Lumen.
+
+**Quality.** **Auto** (the default) keeps shaders light enough for the computer: it times them
+on the graphics chip and steps between **Low** (drawn at 50% resolution, least detail),
+**Medium** (75%) and **High** (full resolution). Pick **High** or **Ultra** by hand on a more
+powerful machine; Ultra adds detail to the built-in shaders (more raymarching steps, soft
+shadows). Each slot shows what it costs per frame (Light, Medium or Heavy, in ms). A shader
+that takes far longer than a frame for most of a second is **switched off** rather than
+stalling the show; **Retry** turns it back on. A shader that doesn't compile shows the error.
+Shaders compile when they're chosen, never in the middle of a launch.
+
+Shader choices and their other settings are saved with the project (presets keep Mix and A to D).
+Over OSC: `/lumen/shader/1/load "Liquid Glass"` (a built-in's name or a file's full path),
+`/lumen/shader/1/clear`, `/lumen/shader/quality 0-4` (Auto, Low, Medium, High, Ultra).
 
 ### MIDI
 1. Click the **MIDI Learn** button (top right of the sidebar) or *Start MIDI Learn* on the Control tab.
@@ -413,9 +455,16 @@ clips and presets:
 /lumen/record/stop
 /lumen/record/toggle
 /lumen/mutate
+/lumen/randomise
 /lumen/crossfade/a    glide the crossfader to deck A (or b), over the Glide time
 /lumen/crossfade/grab/a   put the current look on deck A (or b)
+/lumen/shader/1/load  string   a built-in shader's name, or a file's full path (slots 1-3)
+/lumen/shader/1/clear
+/lumen/shader/quality int      0 Auto, 1 Low, 2 Medium, 3 High, 4 Ultra
 ```
+
+Clips, presets, Mutate, Randomise and the crossfader's a / b wait for the beat and use the
+launch transition, as they do from the sidebar.
 
 If you run more than one instance, give each one its own port.
 
@@ -494,6 +543,17 @@ shares the picture across them, each taking the next slice from left to right. S
 surface **Off** to hide it without losing its shape (it shows dimmed while editing), and **x**
 removes it. **Reset shape** goes back to a single surface filling the window.
 
+**Masks.** **Add mask** adds a black shape drawn over all the picture surfaces, to keep light
+off a door, a speaker, a screen's frame or a performer. It's shaped and moved like a surface
+(corners, edge points, curved or straight edges) and shows see-through red while editing. Give
+it a **Feather** for a soft border.
+
+**Soft edges.** Select a surface and set **Soft edges**: the picture fades to black toward its
+sides over that much of the surface. For two projectors whose pictures overlap, click **Each
+side** and set only the overlapping side on each, so the overlap blends instead of doubling
+up; raise **Curve** above 1 if the overlap still looks too bright (projectors usually blend
+best around 1.5 to 2.2).
+
 Only the stage window is reshaped: the preview, Syphon and recordings stay rectangular (other
 mapping software expects a plain picture). The surfaces are saved with the project; projects
 saved with a single shape open with it as surface 1.
@@ -506,7 +566,6 @@ on the **Control** tab makes everything in it bigger or smaller, from 90% to 150
 project.
 
 ## Roadmap ideas
-- User scenes loaded from `.frag` files at runtime
 - Set lists: ordered cues of presets, clips and transitions
 - A Metal renderer (Apple has deprecated OpenGL on macOS; it still works, including on Apple Silicon)
 - 14-bit MIDI CC support

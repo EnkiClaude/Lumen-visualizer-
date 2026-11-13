@@ -172,6 +172,8 @@ std::array<float, Params::numVisuals> LumenProcessor::getModulatedVisuals() cons
     for (size_t i = 0; i < values.size(); ++i)
         values[i] = visualValues[i]->load();
 
+    macros.apply (values);   // settings assigned to a macro follow it
+
     for (size_t s = 0; s < (size_t) Params::numModSlots; ++s)
     {
         const auto source      = (int) slotSources[s]->load();
@@ -195,7 +197,8 @@ std::array<LumenProcessor::EffectLayer, Params::numEffectLayers> LumenProcessor:
 
     for (size_t l = 0; l < layers.size(); ++l)
     {
-        auto amount = layerAmounts[l]->load() + contribution (*this, (int) layerSources[l]->load(), layerDepths[l]->load());
+        auto amount = macros.applyToLayer ((int) l, layerAmounts[l]->load())
+                    + contribution (*this, (int) layerSources[l]->load(), layerDepths[l]->load());
 
         // Routes can drive a layer's amount too (destinations after the visual settings).
         for (size_t s = 0; s < (size_t) Params::numModSlots; ++s)
@@ -322,8 +325,13 @@ void LumenProcessor::showMedia (const MediaCache::Item& item, const juce::File& 
 void LumenProcessor::addClips (const juce::Array<juce::File>& files)
 {
     for (auto& file : files)
+    {
         if (MediaSource::isSupported (file) && ! clips.contains (file))
+        {
             clips.add (file);
+            clipTransitions.add (-1);
+        }
+    }
 
     preloadClips();
 }
@@ -334,6 +342,8 @@ void LumenProcessor::removeClip (int index)
         return;
 
     clips.remove (index);
+    clipTransitions.remove (index);
+    launcher.cancel (Launcher::clip);
 
     if (currentClip == index)
         currentClip = -1;
@@ -347,6 +357,8 @@ void LumenProcessor::moveClip (int from, int to)
         return;
 
     clips.move (from, to);
+    clipTransitions.move (from, to);
+    launcher.cancel (Launcher::clip);
 
     if (currentClip == from)
         currentClip = to;
@@ -359,7 +371,87 @@ void LumenProcessor::moveClip (int from, int to)
 void LumenProcessor::clearClips()
 {
     clips.clear();
+    clipTransitions.clear();
     currentClip = -1;
+    launcher.cancel (Launcher::clip);
+}
+
+void LumenProcessor::setClipTransition (int index, int style)
+{
+    if (juce::isPositiveAndBelow (index, clipTransitions.size()))
+        clipTransitions.set (index, juce::jlimit (-1, Params::launchTransitionNames.size() - 1, style));
+}
+
+//==============================================================================
+void LumenProcessor::launchPreset (const juce::String& name)
+{
+    launcher.launch (Launcher::preset, [this, name] { presets.load (name); }, name);
+}
+
+void LumenProcessor::launchPresetIndex (int index)
+{
+    const auto& list = presets.list();
+    if (juce::isPositiveAndBelow (index, (int) list.size()))
+        launchPreset (list[(size_t) index].name);
+}
+
+void LumenProcessor::launchPresetStep (int delta)
+{
+    const auto& list = presets.list();
+    const auto count = (int) list.size();
+    if (count == 0)
+        return;
+
+    const auto from = launcher.isWaiting (Launcher::preset) ? launcher.getWaitingTarget (Launcher::preset).toString()
+                                                            : presets.getCurrentName();
+    auto index = 0;
+    for (int i = 0; i < count; ++i)
+        if (list[(size_t) i].name == from)
+            index = i;
+
+    launchPresetIndex (((index + delta) % count + count) % count);
+}
+
+void LumenProcessor::launchClip (int index)
+{
+    if (! juce::isPositiveAndBelow (index, clips.size()))
+        return;
+
+    launcher.launch (Launcher::clip, [this, file = clips[index]]
+    {
+        // The list may have changed while it waited: find the clip again.
+        if (const auto now = clips.indexOf (file); now >= 0)
+            playClip (now);
+    }, index, clipTransitions[index]);
+}
+
+void LumenProcessor::launchClipStep (int delta)
+{
+    const auto count = clips.size();
+    if (count == 0)
+        return;
+
+    const auto from = launcher.isWaiting (Launcher::clip) ? (int) launcher.getWaitingTarget (Launcher::clip) : currentClip;
+
+    if ((int) state.getRawParameterValue (Params::clipOrder)->load() == 1 && count > 1)   // random, never the same twice
+        launchClip ((juce::jmax (0, from) + 1 + random.nextInt (count - 1)) % count);
+    else
+        launchClip (((from + delta) % count + count) % count);
+}
+
+void LumenProcessor::launchMutate()
+{
+    launcher.launch (Launcher::look, [this] { mutateLook(); }, "Mutate");
+}
+
+void LumenProcessor::launchRandomise()
+{
+    launcher.launch (Launcher::look, [this] { randomiseLook(); }, "Randomise");
+}
+
+void LumenProcessor::launchCrossfade (int deck)
+{
+    launcher.launch (Launcher::crossfade, [this, deck] { crossfader.go (deck); }, deck);
 }
 
 bool LumenProcessor::playClip (int index)
@@ -398,10 +490,10 @@ void LumenProcessor::preloadClips()
 void LumenProcessor::handleAsyncUpdate()
 {
     if (const auto clip = pendingClip.exchange (-1); clip >= 0)
-        playClip (clip);
+        launchClip (clip);
 
     if (const auto program = pendingProgram.exchange (-1); program >= 0)
-        presets.loadIndex (program);
+        launchPresetIndex (program);
 }
 
 // OSC addresses other than parameters: /lumen/media/..., /lumen/clip/..., /lumen/preset/...
@@ -414,19 +506,20 @@ void LumenProcessor::handleOscCommand (const juce::String& command, const juce::
     if      (command == "media/load" && hasString)  loadMedia (juce::File (message[0].getString()));
     else if (command == "media/clear")              clearMedia();
     else if (command == "media/recenter")           recenterMedia();
-    else if (command == "clip/load")                playClip (number - 1);   // clips are numbered from 1
-    else if (command == "clip/next")                stepClip (1);
-    else if (command == "clip/prev")                stepClip (-1);
+    else if (command == "clip/load")                launchClip (number - 1);   // clips are numbered from 1
+    else if (command == "clip/next")                launchClipStep (1);
+    else if (command == "clip/prev")                launchClipStep (-1);
     else if (command == "clip/add" && hasString)    addClips ({ juce::File (message[0].getString()) });
-    else if (command == "preset/load" && hasString) presets.load (message[0].getString());
-    else if (command == "preset/load")              presets.loadIndex (number - 1);
-    else if (command == "mutate")                   mutateLook();
-    else if (command == "crossfade/a")              crossfader.go (0);
-    else if (command == "crossfade/b")              crossfader.go (1);
+    else if (command == "preset/load" && hasString) launchPreset (message[0].getString());
+    else if (command == "preset/load")              launchPresetIndex (number - 1);
+    else if (command == "mutate")                   launchMutate();
+    else if (command == "randomise")                launchRandomise();
+    else if (command == "crossfade/a")              launchCrossfade (0);
+    else if (command == "crossfade/b")              launchCrossfade (1);
     else if (command == "crossfade/grab/a")         crossfader.grabDeck (0);
     else if (command == "crossfade/grab/b")         crossfader.grabDeck (1);
-    else if (command == "preset/next")              presets.step (1);
-    else if (command == "preset/prev")              presets.step (-1);
+    else if (command == "preset/next")              launchPresetStep (1);
+    else if (command == "preset/prev")              launchPresetStep (-1);
     else if (command == "overlay/text" && hasString)
     {
         auto style = overlays.getTextStyle();
@@ -437,6 +530,27 @@ void LumenProcessor::handleOscCommand (const juce::String& command, const juce::
     {
         juce::String error;
         overlays.loadLogo (juce::File (message[0].getString()), error);
+    }
+    else if (command.startsWith ("shader/"))
+    {
+        // /lumen/shader/1/load "Liquid Glass" (a built-in shader's name, or a file's path),
+        // /lumen/shader/1/clear, /lumen/shader/quality 0-4 (Auto, Low, Medium, High, Ultra)
+        const auto parts = juce::StringArray::fromTokens (command, "/", "");
+        const auto slot = parts[1].getIntValue() - 1;
+        if (parts[1] == "quality")
+        {
+            shaders.quality.store (juce::jlimit (0, CustomShaders::qualityNames.size() - 1, number));
+        }
+        else if (parts[2] == "load" && hasString)
+        {
+            const auto name = message[0].getString();
+            juce::String error;
+            shaders.load (slot, juce::File::isAbsolutePath (name) ? name : "builtin:" + name, error);
+        }
+        else if (parts[2] == "clear")
+        {
+            shaders.clear (slot);
+        }
     }
     else if (command == "record/start")             recorder.start();
     else if (command == "record/stop")              recorder.stop();
@@ -519,14 +633,14 @@ void LumenProcessor::performAction (const juce::String& action)
     else if (action == "prevScene")     stepChoice (Params::scene, -1);
     else if (action == "nextPalette")   stepChoice (Params::palette, 1);
     else if (action == "prevPalette")   stepChoice (Params::palette, -1);
-    else if (action == "randomise")     randomiseLook();
-    else if (action == "mutate")        mutateLook();
-    else if (action == "nextPreset")    presets.step (1);
-    else if (action == "prevPreset")    presets.step (-1);
-    else if (action == "crossfadeA")    crossfader.go (0);
-    else if (action == "crossfadeB")    crossfader.go (1);
-    else if (action == "nextClip")      stepClip (1);
-    else if (action == "prevClip")      stepClip (-1);
+    else if (action == "randomise")     launchRandomise();
+    else if (action == "mutate")        launchMutate();
+    else if (action == "nextPreset")    launchPresetStep (1);
+    else if (action == "prevPreset")    launchPresetStep (-1);
+    else if (action == "crossfadeA")    launchCrossfade (0);
+    else if (action == "crossfadeB")    launchCrossfade (1);
+    else if (action == "nextClip")      launchClipStep (1);
+    else if (action == "prevClip")      launchClipStep (-1);
     else if (action == "recenterMedia") recenterMedia();
     else if (action == "recordToggle")  recorder.isRecording() ? recorder.stop() : (void) recorder.start();
     else if (action == "blackout")
@@ -644,7 +758,7 @@ void LumenProcessor::timerCallback()
     {
         const auto index = barCounter (clipBars);
         if (lastClipCycleIndex >= 0 && index != lastClipCycleIndex)
-            stepClip (1);
+            launchClipStep (1);   // on the bar line, so it goes straight away, with the transition
         lastClipCycleIndex = index;
     }
 }
@@ -660,6 +774,10 @@ void LumenProcessor::getStateInformation (juce::MemoryBlock& destData)
     tree.appendChild (crossfader.toValueTree(), nullptr);
     tree.removeChild (tree.getChildWithName (Gamepad::treeType), nullptr);
     tree.appendChild (gamepad.toValueTree(), nullptr);
+    tree.removeChild (tree.getChildWithName (Macros::treeType), nullptr);
+    tree.appendChild (macros.toValueTree(), nullptr);
+    tree.removeChild (tree.getChildWithName (CustomShaders::treeType), nullptr);
+    tree.appendChild (shaders.toValueTree(), nullptr);
     tree.setProperty ("mediaPath", media.hasMedia() ? media.getFile().getFullPathName() : juce::String(), nullptr);
     tree.setProperty ("preset", presets.getCurrentName(), nullptr);
     tree.setProperty ("syphon", syphonEnabled.load(), nullptr);
@@ -692,8 +810,9 @@ void LumenProcessor::getStateInformation (juce::MemoryBlock& destData)
 
     tree.removeChild (tree.getChildWithName ("Clips"), nullptr);
     juce::ValueTree clipTree ("Clips");
-    for (auto& clip : clips)
-        clipTree.appendChild (juce::ValueTree ("Clip", { { "path", clip.getFullPathName() } }), nullptr);
+    for (int i = 0; i < clips.size(); ++i)
+        clipTree.appendChild (juce::ValueTree ("Clip", { { "path", clips[i].getFullPathName() },
+                                                         { "transition", clipTransitions[i] } }), nullptr);
     tree.appendChild (clipTree, nullptr);
 
     if (auto xml = tree.createXml())
@@ -713,7 +832,12 @@ void LumenProcessor::setStateInformation (const void* data, int sizeInBytes)
     if (const auto controller = tree.getChildWithName (Gamepad::treeType); controller.isValid())
         gamepad.fromValueTree (controller);   // older projects keep the default mapping
     tree.removeChild (tree.getChildWithName (Gamepad::treeType), nullptr);
+    macros.fromValueTree (tree.getChildWithName (Macros::treeType));   // none in older projects
+    tree.removeChild (tree.getChildWithName (Macros::treeType), nullptr);
+    const auto shaderTree = tree.getChildWithName (CustomShaders::treeType).createCopy();
+    tree.removeChild (tree.getChildWithName (CustomShaders::treeType), nullptr);
     state.replaceState (tree);
+    shaders.fromValueTree (shaderTree);   // after the settings: it keeps the project's A to D
     crossfader.fromValueTree (decks);   // after the settings, so the project's own values stand
 
     // Saved before routes had their own "both ways": take it from the LFOs, as it was then.
@@ -788,11 +912,15 @@ void LumenProcessor::setStateInformation (const void* data, int sizeInBytes)
     const auto clipIndex = (int) tree.getProperty ("clipIndex", -1);
 
     juce::Array<juce::File> savedClips;
+    juce::Array<int> savedTransitions;
     for (const auto& clip : tree.getChildWithName ("Clips"))
+    {
         savedClips.add (juce::File (clip.getProperty ("path").toString()));
+        savedTransitions.add (juce::jlimit (-1, Params::launchTransitionNames.size() - 1, (int) clip.getProperty ("transition", -1)));
+    }
 
     auto restoreMedia = [weak = juce::WeakReference<LumenProcessor> (this), mediaFile, presetName, clipIndex, savedClips,
-                         textStyle, logoFile]
+                         savedTransitions, textStyle, logoFile]
     {
         if (weak == nullptr)
             return;
@@ -806,6 +934,9 @@ void LumenProcessor::setStateInformation (const void* data, int sizeInBytes)
 
         weak->presets.restoreCurrent (presetName);
         weak->clips = savedClips;   // missing files stay listed, so a moved drive can come back
+        weak->clipTransitions = savedTransitions;
+        for (int k = 0; k < Launcher::numKinds; ++k)
+            weak->launcher.cancel ((Launcher::Kind) k);
         weak->currentClip = juce::isPositiveAndBelow (clipIndex, savedClips.size()) ? clipIndex : -1;
         weak->preloadClips();
 

@@ -31,6 +31,7 @@
     <button data-page="visuals" class="selected">Visuals</button>
     <button data-page="perform" title="Pads, blackout, crossfader and Mutate for playing live">Perform</button>
     <button data-page="media">Media</button>
+    <button data-page="shaders" title="Custom shaders (ISF): effects on the picture, or pictures of their own">Shaders</button>
     <button data-page="library">Library</button>
     <button data-page="modulators">Modulators</button>
     <button data-page="modulation" title="Send audio cues and modulators to settings">Routes</button>
@@ -161,6 +162,13 @@
       </div>
       <p class="note">Hold a pad to apply it; let go to stop. Shift-click to latch one on. MIDI-learn them to a pad controller: they follow your fingers.</p>
 
+      <h2><i class="dot-accent green"></i>Macros</h2>
+      <div class="card">
+        <div class="macro-knobs" id="macro-knobs"></div>
+        <div class="macro-editor" id="macro-editor"></div>
+      </div>
+      <p class="note">Each macro knob sets several settings at once, each over its own range, like the macro knobs on an Ableton rack: pick a knob, <b>Add setting</b>, then set where that setting sits with the knob at 0 (<b>From</b>) and at full (<b>To</b>). Automate a knob in Live, or MIDI-learn it, and everything it drives moves together. A setting driven by a macro shows its name on its slider.</p>
+
       <h2><i class="dot-accent amber"></i>Crossfader</h2>
       <div class="card">
         <div class="xdecks">
@@ -182,6 +190,16 @@
         <button class="push wide" id="mutate-button"></button>
       </div>
       <p class="note">A nearby variation of the current look: nudges the shape and colour settings a little, and now and then picks a new palette. Keeps the scene. Press <b>M</b> on the visuals.</p>
+
+      <h2><i class="dot-accent green"></i>Launch</h2>
+      <div class="card">
+        <div class="field-caption">Wait for</div>
+        <div class="segmented wide-choice" id="launch-quantize"></div>
+        <div class="row"><span class="row-label">Transition</span><select id="launch-transition"></select></div>
+        <div class="row"><span class="row-label">Length</span><select id="launch-length"></select></div>
+        <div class="launch-waiting" id="launch-waiting"></div>
+      </div>
+      <p class="note">Presets, clips, Mutate, Randomise and <b>Go A</b> / <b>Go B</b> wait for the next beat or bar, so changes land on the downbeat, then change with the <b>Transition</b>: the picture on screen gives way to the new look over the <b>Length</b>. A press just after the beat goes straight away. Each clip can have its own transition (the menu on its row in the Library).</p>
     </section>
 
     <section class="page" data-page="media">
@@ -241,6 +259,26 @@
     </section>
 
     <!-- Library: presets and the clip list -->
+    <section class="page" data-page="shaders">
+      <h2><i class="dot-accent blue"></i>Quality</h2>
+      <div class="card">
+        <div class="segmented wide-choice" id="shader-quality"></div>
+        <div class="shader-quality-note" id="shader-quality-note"></div>
+      </div>
+      <p class="note">Custom shaders are drawn over the scene and media, three slots in order. <b>Auto</b> keeps them light enough for this computer: it draws them at a lower resolution, and with less detail, when they take too long. Pick <b>High</b> or <b>Ultra</b> by hand on a more powerful machine: Ultra adds detail to the built-in shaders (more steps, soft shadows). A shader that's far too heavy is switched off rather than stalling the show.</p>
+
+      <div id="shader-slots"></div>
+
+      <div class="card">
+        <div class="list-footer shader-folder">
+          <span>Your own: ISF files (.fs) in the Shaders folder.</span>
+          <button class="push small" id="shader-rescan">Rescan</button>
+          <button class="push small" id="shader-reveal">Show Folder</button>
+        </div>
+      </div>
+      <p class="note">Lumen reads <b>ISF</b> shaders, the format used by VDMX, MadMapper and the ISF library at isf.video, so effects made for those load here: download a <b>.fs</b> file into the Shaders folder, or pick one with <b>File&hellip;</b>. A <b>filter</b> works on the picture; a <b>generator</b> draws its own, blended over the picture. Its first four sliders become <b>A</b> to <b>D</b>, which you can automate, MIDI-learn, route and put on macros; set the others here.</p>
+    </section>
+
     <section class="page" data-page="library">
       <h2><i class="dot-accent green"></i>Presets <span class="count" id="preset-count"></span></h2>
       <div class="card">
@@ -311,16 +349,7 @@
         <div class="mod-routes"></div>
       </div>
 
-      <h2><i class="dot-accent green"></i>Macros</h2>
-      <div class="card modulator" data-source="Macro 1">
-        <div data-sliders="macro1"></div>
-        <div class="mod-routes"></div>
-      </div>
-      <div class="card modulator spaced" data-source="Macro 2">
-        <div data-sliders="macro2"></div>
-        <div class="mod-routes"></div>
-      </div>
-      <p class="note">Macros are knobs that drive several settings at once: send one to Zoom, Warp and a layer amount, then MIDI-learn the macro to a single knob on your controller.</p>
+      <p class="note">The macro knobs are on the <b>Perform</b> tab. They work as sources here too, on the Routes tab.</p>
     </section>
 
     <!-- Routes (modulation matrix) -->
@@ -418,9 +447,11 @@
         <div class="map-surfaces" id="map-surfaces"></div>
         <div class="row map-buttons">
           <button class="push small" id="map-surface-add" title="Another shape on the stage">Add surface</button>
+          <button class="push small" id="map-mask-add" title="A black shape over the picture, to keep light off something">Add mask</button>
           <button class="push small" id="map-split" title="Each surface shows its own slice of the picture, left to right in their order">Split picture</button>
         </div>
         <div class="map-selected-label" id="map-selected-label"></div>
+        <div class="map-soft" id="map-soft"></div>
         <div class="row"><span class="row-label">Curved edges</span><button class="switch" id="map-curved" role="switch" title="Edges bend smoothly through their points; off, they run straight from point to point"><span></span></button></div>
         <div class="row map-buttons">
           <span class="map-points" id="map-points"></span>
@@ -432,7 +463,7 @@
           <button class="push small" id="map-reset">Reset shape</button>
         </div>
       </div>
-      <p class="note">Fits the stage window's picture to the surfaces you're projecting on. <b>Edit corners</b> opens the stage window with a grid and handles: drag each corner to where it should land. <b>Add surface</b> adds another shape (up to 8), for separate screens, boxes or panels: drag a surface by its middle to move it, and click one on the stage or in the list to select it. Each shows the <b>whole picture</b> or <b>its own part</b> (or click <b>Split picture</b> to share the picture across them). For shapes other than four-sided ones, <b>double-click an edge</b> on the stage to add a point there (or use <b>Add edge points</b>) and drag it: the edge bends through it, smoothly or, with Curved edges off, in straight lines. Click a handle and nudge it with the arrow keys (Shift for bigger steps); with no handle selected the arrows move the whole surface. Tab picks the next handle, Shift-Tab the next surface, Delete removes an edge point. Press Return or click <b>Done</b> to finish. Only the stage window is reshaped; the preview, Syphon and recordings stay rectangular.</p>
+      <p class="note">Fits the stage window's picture to the surfaces you're projecting on. <b>Edit corners</b> opens the stage window with a grid and handles: drag each corner to where it should land. <b>Add surface</b> adds another shape (up to 8), for separate screens, boxes or panels: drag a surface by its middle to move it, and click one on the stage or in the list to select it. Each shows the <b>whole picture</b> or <b>its own part</b> (or click <b>Split picture</b> to share the picture across them). For shapes other than four-sided ones, <b>double-click an edge</b> on the stage to add a point there (or use <b>Add edge points</b>) and drag it: the edge bends through it, smoothly or, with Curved edges off, in straight lines. Click a handle and nudge it with the arrow keys (Shift for bigger steps); with no handle selected the arrows move the whole surface. Tab picks the next handle, Shift-Tab the next surface, Delete removes an edge point. Press Return or click <b>Done</b> to finish. <b>Add mask</b> adds a black shape drawn over the picture, to keep light off a door, a speaker or a screen's frame; give it a <b>Feather</b> for a soft border. <b>Soft edges</b> fade a surface to black toward its sides, for blending two projectors where their pictures overlap: set the width on the overlapping side, and raise the <b>Curve</b> if the overlap looks too bright. Only the stage window is reshaped; the preview, Syphon and recordings stay rectangular.</p>
 
       <h2><i class="dot-accent pink"></i>Overlays</h2>
       <div class="card" id="overlay-card">

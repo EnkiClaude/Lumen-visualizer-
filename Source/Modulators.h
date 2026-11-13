@@ -10,7 +10,7 @@
 //              random), synced to the tempo or free-running in Hz
 //   Steps      a step sequencer: up to 16 values played in time, with optional glide
 //   Envelope   rises and falls on each hit, beat or bar
-//   Macro 1-2  plain knobs, so one MIDI control can drive several routes at once
+//   Macro 1-8  plain knobs, so one MIDI control can drive several routes at once
 //
 // Each is worked out from the clock and the analyser whenever it's asked for, so every
 // thread (the renderer, the stage window, the sidebar) sees the same value without any
@@ -54,7 +54,7 @@ private:
     std::atomic<float>* envDecay = nullptr;
     std::atomic<float>* envDepth = nullptr;
 
-    std::atomic<float>* macros[2] {};
+    std::atomic<float>* macros[Params::numMacros] {};
 
     JUCE_DECLARE_NON_COPYABLE (Modulators)
 };

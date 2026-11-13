@@ -841,7 +841,9 @@ input[type="color"]::-webkit-color-swatch-wrapper { padding: 0; }
 input[type="color"]::-webkit-color-swatch { border: 0; border-radius: 999px; }
 
 /* Seven tabs: each as wide as its label, sharing what's left */
-.tabs button { flex: 1 0 auto; padding: 6px 2px; font-size: 11px; text-overflow: clip; }   /* eight tabs across */
+.tabs { gap: 0; }
+.tabs button { flex: 1 0 auto; padding: 6px 1px; font-size: 10.5px; letter-spacing: -0.015em; text-overflow: clip; }   /* nine tabs across */
+.tabs button.selected { padding: 6px 5px; }
 
 /* ---------- Modulators ---------- */
 
@@ -1221,3 +1223,87 @@ h2.collapsed .chevron { transform: rotate(0deg); }
 .pad-map-note { padding: 4px 0 0 114px; color: var(--tertiary); font-size: 11px; }
 
 .pad-buttons { display: flex; gap: 6px; justify-content: flex-end; padding: 10px 0 6px; border-top: 1px solid var(--separator); }
+
+/* Launches waiting for the beat */
+.list-item.queued { box-shadow: inset 2px 0 0 var(--amber); }
+.item-tag.queued-tag { color: var(--amber); animation: queued-pulse 0.9s ease-in-out infinite alternate; }
+.push.queued { box-shadow: 0 0 0 1.5px var(--amber) inset; animation: queued-pulse 0.9s ease-in-out infinite alternate; }
+@keyframes queued-pulse { from { opacity: 1; } to { opacity: 0.55; } }
+.launch-waiting { display: none; margin-top: 8px; padding: 6px 9px; border-radius: 7px; background: rgba(255, 179, 64, 0.1); color: var(--amber); font-size: 11.5px; font-weight: 600; }
+.launch-waiting.on { display: block; }
+.item-transition {
+  flex: none;
+  width: 74px;
+  height: 22px;
+  margin-left: 4px;
+  padding: 0 4px;
+  font-size: 10.5px;
+  color: var(--tertiary);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 5px;
+}
+.list-item:hover .item-transition, .item-transition.own { border-color: var(--separator); color: var(--secondary); }
+.item-transition.own { color: var(--accent-bright); }
+
+/* Macro knobs (Perform tab) */
+.macro-knobs { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px 6px; padding: 4px 0 10px; }
+.macro { display: flex; flex-direction: column; align-items: center; gap: 3px; min-width: 0; padding: 6px 2px 4px; border-radius: 10px; }
+.macro.selected { background: var(--accent-soft); }
+.knob { position: relative; width: 52px; height: 52px; cursor: ns-resize; touch-action: none; }
+.knob svg { width: 100%; height: 100%; overflow: visible; }
+.knob-track { fill: none; stroke: var(--groove); stroke-width: 4.5; stroke-linecap: round; }
+.knob-fill { fill: none; stroke: var(--accent); stroke-width: 4.5; stroke-linecap: round; }
+.macro.used .knob-fill { stroke: var(--green); }
+.knob-pointer { stroke: #fff; stroke-width: 2; stroke-linecap: round; opacity: 0.85; }
+.knob-readout { position: absolute; left: 0; right: 0; bottom: -1px; text-align: center; font-size: 9.5px; font-variant-numeric: tabular-nums; color: var(--tertiary); pointer-events: none; }
+.macro-name { max-width: 100%; padding: 0; border: 0; background: none; color: var(--secondary); font-size: 11px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.macro.selected .macro-name { color: var(--accent-bright); }
+.macro-count { min-height: 12px; font-size: 9.5px; color: var(--tertiary); }
+.macro-editor { border-top: 1px solid var(--separator); padding-top: 8px; display: flex; flex-direction: column; gap: 4px; }
+.macro-editor-head { display: flex; align-items: center; gap: 8px; margin-bottom: 2px; }
+.macro-rename { flex: 1; min-width: 0; height: 26px; padding: 0 8px; border-radius: 6px; border: 1px solid var(--separator); background: var(--groove); color: #fff; font-size: 12px; font-weight: 600; }
+.macro-editor-hint { flex: none; font-size: 10.5px; color: var(--tertiary); }
+.macro-row { display: flex; align-items: center; gap: 5px; padding: 2px 0; }
+.macro-target { flex: 1; min-width: 0; font-size: 12px; color: var(--secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.macro-percent { width: 48px; }
+.macro-arrow { color: var(--tertiary); font-size: 11px; }
+.macro-add { margin-top: 4px; }
+.macro-empty { font-size: 11.5px; color: var(--tertiary); padding: 2px 0 4px; }
+.macro-tag { margin-left: 6px; padding: 0 5px; border-radius: 4px; background: rgba(61, 220, 132, 0.14); color: var(--green); font-size: 9.5px; font-weight: 600; letter-spacing: 0.02em; vertical-align: 1px; }
+
+/* Projection masks and soft edges */
+.map-surface.mask .map-surface-name { color: #ff8a80; }
+.map-surface.mask.selected .map-surface-name { color: #ffab9f; }
+.mask-label { font-size: 11.5px; color: var(--tertiary); }
+.map-soft-row { gap: 6px; }
+.map-soft-row .row-label { flex: 1; }
+.map-soft-row .push.small.on { color: var(--accent-bright); box-shadow: 0 0 0 1px var(--accent) inset; }
+.map-unit { font-size: 11px; color: var(--tertiary); }
+.map-soft-sides { display: grid; grid-template-columns: auto 52px auto 52px; gap: 5px 6px; align-items: center; justify-content: end; padding: 2px 0 6px; }
+
+/* Custom shaders */
+.shader-pick { gap: 6px; }
+.shader-select { flex: 1; min-width: 0; }
+.shader-status { display: flex; align-items: center; gap: 8px; min-height: 22px; padding: 2px 0; }
+.shader-status:empty { display: none; }
+.shader-kind { font-size: 10px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--tertiary); }
+.shader-cost { font-size: 11px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.shader-cost.light { color: var(--green); }
+.shader-cost.medium { color: var(--amber); }
+.shader-cost.heavy { color: var(--red); }
+.shader-desc { font-size: 11.5px; line-height: 1.4; color: var(--secondary); padding: 2px 0 6px; }
+.shader-desc:empty { display: none; }
+.shader-error { margin: 4px 0; padding: 6px 8px; max-height: 120px; overflow: auto; border-radius: 6px; background: rgba(255, 69, 58, 0.1); color: #ff8a80; font-size: 10.5px; white-space: pre-wrap; }
+.shader-input .row-label { flex: 1; }
+.shader-range { width: 150px; }
+.shader-colour { width: 44px; height: 24px; padding: 0; border: 0; background: none; }
+.shader-quality-note { font-size: 11.5px; color: var(--secondary); padding: 4px 0 0; }
+.shader-folder { gap: 6px; }
+.shader-folder span { flex: 1; }
+
+/* A choice across the whole card, with a small caption above it */
+.segmented.wide-choice { margin: 4px 0 6px; }
+.segmented.wide-choice button { padding: 6px 2px; font-size: 11.5px; }
+.field-caption { padding: 6px 0 0; font-size: 12px; color: var(--secondary); }
+.macro-rename { text-align: left; }

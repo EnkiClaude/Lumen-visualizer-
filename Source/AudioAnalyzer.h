@@ -38,6 +38,15 @@ public:
     static constexpr int waveformSize = 128;
     void getWaveform (float* dest) const noexcept;
 
+    // The spectrum in bands spaced evenly in pitch (30 Hz to 16 kHz), 0..1, gently smoothed:
+    // for shaders (ISF audioFFT inputs).
+    static constexpr int spectrumSize = 64;
+    void getSpectrum (float* dest) const noexcept
+    {
+        for (int i = 0; i < spectrumSize; ++i)
+            dest[i] = spectrumOut[(size_t) i].load (std::memory_order_relaxed);
+    }
+
     // Running beat count (host transport or free-running clock) and the time signature.
     double getBeats() const noexcept { return beatsOut.load(); }
     int getBeatsPerBar() const noexcept { return beatsPerBarOut.load(); }
@@ -102,6 +111,8 @@ private:
 
     std::array<std::atomic<float>, Params::numAudioSources> outputs {};
     std::array<std::atomic<float>, waveformSize> waveform {};
+    std::array<std::atomic<float>, spectrumSize> spectrumOut {};
+    std::array<float, spectrumSize> spectrumSmoothed {};
     std::atomic<double> beatsOut { 0.0 }, beatsStampOut { 0.0 }, bpmOut { 120.0 }, lastOnsetOut { -1.0e9 };
     std::atomic<int> beatsPerBarOut { 4 };
 

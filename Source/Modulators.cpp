@@ -50,8 +50,8 @@ Modulators::Modulators (juce::AudioProcessorValueTreeState& state, const AudioAn
     envAttack   = state.getRawParameterValue (Params::envAttack);
     envDecay    = state.getRawParameterValue (Params::envDecay);
     envDepth    = state.getRawParameterValue (Params::envDepth);
-    macros[0]   = state.getRawParameterValue (Params::macro1);
-    macros[1]   = state.getRawParameterValue (Params::macro2);
+    for (int m = 0; m < Params::numMacros; ++m)
+        macros[m] = state.getRawParameterValue (Params::macroId (m));
 }
 
 float Modulators::getValue (int source, bool bothWays) const
@@ -69,8 +69,10 @@ float Modulators::getValue (int source, bool bothWays) const
         case Params::srcLfo3:     return withDepth (lfo (2), lfos[2].depth->load());
         case Params::srcSteps:    return withDepth (steps(), stepsDepth->load());
         case Params::srcEnvelope: return withDepth (envelope(), envDepth->load());
-        case Params::srcMacro1:   return withDepth (macros[0]->load(), 1.0f);
-        case Params::srcMacro2:   return withDepth (macros[1]->load(), 1.0f);
+        case Params::srcMacro1: case Params::srcMacro2:
+        case Params::srcMacro3: case Params::srcMacro4: case Params::srcMacro5:
+        case Params::srcMacro6: case Params::srcMacro7: case Params::srcMacro8:
+            return withDepth (macros[Params::sourceMacro (source)]->load(), 1.0f);
         default:                  return 0.0f;
     }
 }

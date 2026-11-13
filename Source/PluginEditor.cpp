@@ -146,11 +146,11 @@ juce::WebBrowserComponent::Options LumenEditor::createWebOptions()
     };
 
     add ("stepChoice",    [this] (auto& a) { processor.stepChoice (a[0].toString(), (int) a[1]); return juce::var(); });
-    add ("randomise",     [this] (auto&)   { processor.randomiseLook(); return juce::var(); });
-    add ("mutate",        [this] (auto&)   { processor.mutateLook(); return juce::var(); });
+    add ("randomise",     [this] (auto&)   { processor.launchRandomise(); return juce::var(); });
+    add ("mutate",        [this] (auto&)   { processor.launchMutate(); return juce::var(); });
     add ("deckSetPreset", [this] (auto& a) { processor.crossfader.setDeckPreset ((int) a[0], a[1].toString()); return statusState(); });
     add ("deckGrab",      [this] (auto& a) { processor.crossfader.grabDeck ((int) a[0]); return statusState(); });
-    add ("crossfadeGo",   [this] (auto& a) { processor.crossfader.go ((int) a[0]); return statusState(); });
+    add ("crossfadeGo",   [this] (auto& a) { processor.launchCrossfade ((int) a[0]); return statusState(); });
     add ("togglePopOut",  [this] (auto&)   { togglePopOut(); return juce::var(); });
     add ("setOscPort",    [this] (auto& a) { processor.setOscPort ((int) a[0]); return statusState(); });
     add ("learnStart",    [this] (auto& a) { processor.midiLearn.startLearning (a[0].toString()); return juce::var(); });
@@ -161,9 +161,48 @@ juce::WebBrowserComponent::Options LumenEditor::createWebOptions()
     add ("clearMedia",    [this] (auto&)   { processor.clearMedia(); return juce::var(); });
     add ("mediaRecenter", [this] (auto&)   { processor.recenterMedia(); return juce::var(); });
 
+    // Custom shaders
+    add ("shaderLoad", [this] (auto& a)
+    {
+        const auto slot = (int) a[0];
+        juce::String error;
+        if (juce::isPositiveAndBelow (slot, Params::numShaderSlots))
+        {
+            if (a[1].toString().isEmpty())
+                processor.shaders.clear (slot);
+            else
+                processor.shaders.load (slot, a[1].toString(), error);
+            shaderLoadErrors[(size_t) slot] = error;
+        }
+        return shaderState();
+    });
+    add ("shaderChoose",  [this] (auto& a) { chooseShaderFile ((int) a[0]); return juce::var(); });
+    add ("shaderRetry",   [this] (auto& a) { processor.shaders.retry ((int) a[0]); return shaderState(); });
+    add ("shaderQuality", [this] (auto& a)
+    {
+        processor.shaders.quality.store (juce::jlimit (0, CustomShaders::qualityNames.size() - 1, (int) a[0]));
+        return shaderState();
+    });
+    add ("shaderSetInput", [this] (auto& a)
+    {
+        std::array<float, 4> value {};
+        if (const auto* values = a[2].getArray())
+            for (int k = 0; k < juce::jmin (4, values->size()); ++k)
+                value[(size_t) k] = (float) (double) (*values)[k];
+        processor.shaders.setInput ((int) a[0], a[1].toString(), value);
+        return shaderState();
+    });
+    add ("shaderLibrary", [this] (auto&)   { processor.shaders.rescan(); return shaderLibrary(); });
+    add ("shaderReveal",  [this] (auto&)
+    {
+        processor.shaders.getFolder().createDirectory();
+        processor.shaders.getFolder().revealToUser();
+        return juce::var();
+    });
+
     // Presets
-    add ("presetLoad",    [this] (auto& a) { processor.presets.load (a[0].toString()); return juce::var(); });
-    add ("presetStep",    [this] (auto& a) { processor.presets.step ((int) a[0]); return juce::var(); });
+    add ("presetLoad",    [this] (auto& a) { processor.launchPreset (a[0].toString()); return juce::var(); });
+    add ("presetStep",    [this] (auto& a) { processor.launchPresetStep ((int) a[0]); return juce::var(); });
     add ("presetDelete",  [this] (auto& a) { processor.presets.remove (a[0].toString()); return juce::var(); });
     add ("presetRefresh", [this] (auto&)   { processor.presets.rescan(); return juce::var(); });
     add ("presetReveal",  [this] (auto&)   { processor.presets.getFolder().createDirectory(); processor.presets.getFolder().revealToUser(); return juce::var(); });
@@ -179,8 +218,9 @@ juce::WebBrowserComponent::Options LumenEditor::createWebOptions()
     // Clips
     add ("clipAdd",        [this] (auto&)   { chooseClips(); return juce::var(); });
     add ("clipAddCurrent", [this] (auto&)   { if (processor.media.hasMedia()) processor.addClips ({ processor.media.getFile() }); return juce::var(); });
-    add ("clipPlay",       [this] (auto& a) { processor.playClip ((int) a[0]); return juce::var(); });
-    add ("clipStep",       [this] (auto& a) { processor.stepClip ((int) a[0]); return juce::var(); });
+    add ("clipPlay",       [this] (auto& a) { processor.launchClip ((int) a[0]); return juce::var(); });
+    add ("clipStep",       [this] (auto& a) { processor.launchClipStep ((int) a[0]); return juce::var(); });
+    add ("clipTransition", [this] (auto& a) { processor.setClipTransition ((int) a[0], (int) a[1]); return juce::var(); });
     add ("clipRemove",     [this] (auto& a) { processor.removeClip ((int) a[0]); return juce::var(); });
     add ("clipMove",       [this] (auto& a) { processor.moveClip ((int) a[0], (int) a[1]); return juce::var(); });
     add ("clipClear",      [this] (auto&)   { processor.clearClips(); return juce::var(); });
@@ -264,10 +304,10 @@ juce::WebBrowserComponent::Options LumenEditor::createWebOptions()
         ++processor.mapVersion;   // redraw the handles
         return statusState();
     });
-    add ("mapSurfaceAdd", [this] (auto&)
+    add ("mapSurfaceAdd", [this] (auto& a)
     {
         auto layout = processor.getProjectionLayout();
-        if (const auto added = layout.addSurface (processor.stageAspect.load()); added >= 0)
+        if (const auto added = layout.addSurface (processor.stageAspect.load(), a.size() > 0 && (bool) a[0]); added >= 0)   // true: a mask
         {
             processor.setProjectionLayout (layout);
             processor.mapSurface.store (added);
@@ -292,6 +332,11 @@ juce::WebBrowserComponent::Options LumenEditor::createWebOptions()
             const auto& v = a[1];
             if (v.hasProperty ("visible"))
                 surface.visible = (bool) v["visible"];
+            if (const auto* soft = v["soft"].getArray(); soft != nullptr && soft->size() == 4)
+                for (int k = 0; k < 4; ++k)
+                    surface.soft[(size_t) k] = juce::jlimit (0.0f, 0.5f, (float) (double) (*soft)[k]);
+            if (v.hasProperty ("softCurve"))
+                surface.softCurve = juce::jlimit (0.3f, 4.0f, (float) (double) v["softCurve"]);
             if (const auto* source = v["source"].getArray(); source != nullptr && source->size() == 4)
             {
                 const juce::Rectangle<float> r ((float) (double) (*source)[0], (float) (double) (*source)[1],
@@ -357,6 +402,9 @@ juce::WebBrowserComponent::Options LumenEditor::createWebOptions()
         state->setProperty ("learn",  learnState());
         state->setProperty ("status", statusState());
         state->setProperty ("gamepad", gamepadState());
+        state->setProperty ("macros", macroState());
+        state->setProperty ("shaders", shaderState());
+        state->setProperty ("shaderLibrary", shaderLibrary());
         state->setProperty ("sidebarZoom", processor.sidebarZoom.load());
         return juce::var (state);
     });
@@ -367,6 +415,21 @@ juce::WebBrowserComponent::Options LumenEditor::createWebOptions()
     add ("gamepadRemove", [this] (auto& a) { processor.gamepad.removeMapping ((int) a[0]); return gamepadState(); });
     add ("gamepadLearn",  [this] (auto& a) { processor.gamepad.learn ((int) a[0]); return gamepadState(); });
     add ("gamepadReset",  [this] (auto&)   { processor.gamepad.resetToDefaults(); return gamepadState(); });
+
+    // Macros: each knob's settings and ranges (Perform tab)
+    add ("macroAssign", [this] (auto& a)
+    {
+        processor.macros.add ((int) a[0], (int) a[1], (float) (double) a[2], (float) (double) a[3]);
+        return macroState();
+    });
+    add ("macroSet", [this] (auto& a)
+    {
+        const auto& v = a[1];
+        processor.macros.set ((int) a[0], { (int) v["macro"], (int) v["destination"], (float) (double) v["from"], (float) (double) v["to"] });
+        return macroState();
+    });
+    add ("macroRemove", [this] (auto& a) { processor.macros.remove ((int) a[0]); return macroState(); });
+    add ("macroRename", [this] (auto& a) { processor.macros.setName ((int) a[0], a[1].toString()); return macroState(); });
     add ("gamepadSaveDefault", [this] (auto&)
     {
         juce::String error;
@@ -454,6 +517,11 @@ juce::var LumenEditor::describeForPage() const
     result->setProperty ("gamepadModes", padModes);
     result->setProperty ("gamepadActions", padActions);
 
+    juce::Array<juce::var> launchTransitions;
+    for (auto& name : Params::launchTransitionNames)
+        launchTransitions.add (name);
+    result->setProperty ("launchTransitions", launchTransitions);
+
     juce::Array<juce::var> modulatedIds;   // the order of the "modulation" event's values
     for (auto& id : Params::visualIds)
         modulatedIds.add (id);
@@ -467,6 +535,31 @@ juce::var LumenEditor::describeForPage() const
     for (auto& name : Params::destinationNames())
         destinations.add (name);
     result->setProperty ("destinations", destinations);
+
+    // The setting behind each destination, for showing where a macro's range starts
+    juce::Array<juce::var> destinationParams { juce::var() };
+    for (int d = 1; d < Params::destinationNames().size(); ++d)
+    {
+        const auto visual = Params::visualForDestination (d);
+        destinationParams.add (visual >= 0 ? Params::visualIds[visual] : Params::layerAmount (d - 1 - Params::numClassicVisuals));
+    }
+    result->setProperty ("destinationParams", destinationParams);
+    result->setProperty ("numMacros", Params::numMacros);
+
+    juce::Array<juce::var> shaderMixIds, shaderInputIds, shaderBlendIds;
+    for (int slot = 0; slot < Params::numShaderSlots; ++slot)
+    {
+        shaderMixIds.add (Params::visualIds[Params::shaderMix (slot)]);
+        juce::Array<juce::var> ids;
+        for (int k = 0; k < 4; ++k)
+            ids.add (Params::visualIds[Params::shaderInput (slot, k)]);
+        shaderInputIds.add (ids);
+        shaderBlendIds.add (Params::shaderBlend (slot));
+    }
+    result->setProperty ("numShaderSlots", Params::numShaderSlots);
+    result->setProperty ("shaderMixIds", shaderMixIds);
+    result->setProperty ("shaderInputIds", shaderInputIds);
+    result->setProperty ("shaderBlendIds", shaderBlendIds);
 
     juce::Array<juce::var> recordSizes, recordCodecs, cueNames;
     for (auto& name : VideoRecorder::sizeNames)  recordSizes.add (name);
@@ -489,6 +582,138 @@ juce::var LumenEditor::describeForPage() const
     result->setProperty ("cueNames", cueNames);
     result->setProperty ("version", JucePlugin_VersionString);
     return juce::var (result);
+}
+
+juce::var LumenEditor::shaderLibrary() const
+{
+    juce::Array<juce::var> list;
+    for (const auto& entry : processor.shaders.library())
+    {
+        auto* item = new juce::DynamicObject();
+        item->setProperty ("id", entry.id);
+        item->setProperty ("name", entry.name);
+        item->setProperty ("builtIn", entry.builtIn);
+        item->setProperty ("filter", entry.filter);
+        item->setProperty ("description", entry.description);
+        list.add (juce::var (item));
+    }
+    return list;
+}
+
+juce::var LumenEditor::shaderState() const
+{
+    using Type = IsfShader::Type;
+    static const std::map<Type, const char*> typeNames { { Type::event, "event" }, { Type::boolean, "bool" }, { Type::longInt, "long" },
+                                                         { Type::floatValue, "float" }, { Type::point2D, "point2D" }, { Type::colour, "color" },
+                                                         { Type::image, "image" }, { Type::audio, "audio" }, { Type::audioFFT, "audioFFT" } };
+    auto& shaders = processor.shaders;
+    auto* state = new juce::DynamicObject();
+    state->setProperty ("quality", shaders.quality.load());
+    state->setProperty ("autoTier", shaders.autoTier.load());
+
+    juce::Array<juce::var> slots;
+    for (int s = 0; s < CustomShaders::numSlots; ++s)
+    {
+        const auto slot = shaders.getSlot (s);
+        const auto status = shaders.getStatus (s);
+        auto* entry = new juce::DynamicObject();
+        entry->setProperty ("id", slot.id);
+        entry->setProperty ("name", slot.name);
+        entry->setProperty ("loadError", shaderLoadErrors[(size_t) s]);
+        entry->setProperty ("error", status.error);
+        entry->setProperty ("tooHeavy", status.tooHeavy);
+        entry->setProperty ("gpuMs", std::round (status.gpuMs * 10.0f) / 10.0f);
+
+        if (slot.shader != nullptr)
+        {
+            entry->setProperty ("filter", slot.shader->isFilter);
+            entry->setProperty ("description", slot.shader->description);
+            entry->setProperty ("credit", slot.shader->credit);
+
+            juce::Array<juce::var> sliders, inputs;
+            for (auto index : slot.shader->sliderInputs())
+            {
+                const auto& input = slot.shader->inputs[(size_t) index];
+                auto* slider = new juce::DynamicObject();
+                slider->setProperty ("label", input.label);
+                slider->setProperty ("min", input.minimum[0]);
+                slider->setProperty ("max", input.maximum[0]);
+                sliders.add (juce::var (slider));
+            }
+
+            const auto sliderIndices = slot.shader->sliderInputs();
+            for (int i = 0; i < (int) slot.shader->inputs.size(); ++i)
+            {
+                const auto& input = slot.shader->inputs[(size_t) i];
+                const auto isSlider = std::find (sliderIndices.begin(), sliderIndices.end(), i) != sliderIndices.end();
+                if (isSlider || input.type == Type::image || input.type == Type::audio || input.type == Type::audioFFT)
+                    continue;   // on the A to D sliders, or given by Lumen
+
+                auto* item = new juce::DynamicObject();
+                item->setProperty ("name", input.name);
+                item->setProperty ("label", input.label);
+                item->setProperty ("type", typeNames.at (input.type));
+                const auto set = slot.values.find (input.name);
+                const auto& value = set != slot.values.end() ? set->second : input.defaults;
+                item->setProperty ("value", juce::Array<juce::var> { value[0], value[1], value[2], value[3] });
+                item->setProperty ("min", juce::Array<juce::var> { input.minimum[0], input.minimum[1] });
+                item->setProperty ("max", juce::Array<juce::var> { input.maximum[0], input.maximum[1] });
+                juce::Array<juce::var> values, labels;
+                for (auto v : input.values) values.add (v);
+                for (auto& l : input.labels) labels.add (l);
+                item->setProperty ("values", values);
+                item->setProperty ("labels", labels);
+                inputs.add (juce::var (item));
+            }
+            entry->setProperty ("sliders", sliders);
+            entry->setProperty ("inputs", inputs);
+        }
+        slots.add (juce::var (entry));
+    }
+    state->setProperty ("slots", slots);
+    return juce::var (state);
+}
+
+void LumenEditor::chooseShaderFile (int slot)
+{
+    if (! juce::isPositiveAndBelow (slot, Params::numShaderSlots))
+        return;
+
+    fileChooser = std::make_unique<juce::FileChooser> ("Choose an ISF shader (.fs)", processor.shaders.getFolder(), "*.fs;*.frag;*.glsl");
+    fileChooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
+                              [this, slot] (const juce::FileChooser& chooser)
+    {
+        if (const auto file = chooser.getResult(); file.existsAsFile())
+        {
+            juce::String error;
+            processor.shaders.load (slot, file.getFullPathName(), error);
+            shaderLoadErrors[(size_t) slot] = error;
+        }
+    });
+}
+
+juce::var LumenEditor::macroState() const
+{
+    auto* state = new juce::DynamicObject();
+    juce::Array<juce::var> names, assignments;
+    for (int m = 0; m < Macros::numMacros; ++m)
+        names.add (processor.macros.getName (m));
+
+    for (const auto& [slot, a] : processor.macros.list())
+    {
+        auto* entry = new juce::DynamicObject();
+        entry->setProperty ("slot", slot);
+        entry->setProperty ("macro", a.macro);
+        entry->setProperty ("destination", a.destination);
+        entry->setProperty ("from", a.from);
+        entry->setProperty ("to", a.to);
+        assignments.add (juce::var (entry));
+    }
+
+    state->setProperty ("names", names);
+    state->setProperty ("assignments", assignments);
+    state->setProperty ("max", Macros::maxAssignments);
+    return juce::var (state);
 }
 
 juce::var LumenEditor::gamepadState (const juce::String& message) const
@@ -576,9 +801,11 @@ juce::var LumenEditor::statusState() const
 
     // Clips
     juce::Array<juce::var> clipList;
-    for (auto& clip : processor.getClips())
+    for (int i = 0; i < processor.getClips().size(); ++i)
     {
+        const auto& clip = processor.getClips().getReference (i);
         auto* item = new juce::DynamicObject();
+        item->setProperty ("transition", processor.getClipTransition (i));
         item->setProperty ("name", clip.getFileName());
         item->setProperty ("kind", ModelLoader::isModelFile (clip) ? "Model"
                                  : MediaSource::videoExtensions().contains (clip.getFileExtension().trimCharactersAtStart (".").toLowerCase()) ? "Video" : "Image");
@@ -587,6 +814,18 @@ juce::var LumenEditor::statusState() const
     }
     state->setProperty ("clips", clipList);
     state->setProperty ("clipIndex", processor.getCurrentClip());
+
+    // Launches waiting for the beat (see Launcher)
+    {
+        auto& launcher = processor.launcher;
+        auto* launch = new juce::DynamicObject();
+        launch->setProperty ("preset", launcher.getWaitingTarget (Launcher::preset));
+        launch->setProperty ("clip", launcher.isWaiting (Launcher::clip) ? launcher.getWaitingTarget (Launcher::clip) : juce::var (-1));
+        launch->setProperty ("look", launcher.getWaitingTarget (Launcher::look));
+        launch->setProperty ("crossfade", launcher.isWaiting (Launcher::crossfade) ? launcher.getWaitingTarget (Launcher::crossfade) : juce::var (-1));
+        launch->setProperty ("beats", launcher.getBeatsToGo());
+        state->setProperty ("launch", juce::var (launch));
+    }
 
     // Syphon
     auto* syphon = new juce::DynamicObject();
@@ -637,6 +876,10 @@ juce::var LumenEditor::statusState() const
             entry->setProperty ("source", juce::Array<juce::var> { s.source.getX(), s.source.getY(), s.source.getWidth(), s.source.getHeight() });
             entry->setProperty ("visible", s.visible);
             entry->setProperty ("points", s.shape.numEdgePoints());
+            entry->setProperty ("mask", s.mask);
+            entry->setProperty ("name", layout.nameOf (surfaces.size()));
+            entry->setProperty ("soft", juce::Array<juce::var> { s.soft[0], s.soft[1], s.soft[2], s.soft[3] });
+            entry->setProperty ("softCurve", s.softCurve);
             surfaces.add (juce::var (entry));
         }
         mapping->setProperty ("surfaces", surfaces);
@@ -821,6 +1064,17 @@ void LumenEditor::timerCallback()
         return;
 
     statusTicks = 0;
+
+    // Custom shaders: what's loaded, and what each costs on the graphics chip
+    {
+        const auto shaders = shaderState();
+        if (const auto json = juce::JSON::toString (shaders, true); json != lastShaderStatus)
+        {
+            lastShaderStatus = json;
+            browser->emitEventIfBrowserIsVisible ("shaders", shaders);
+        }
+    }
+
     const auto status = statusState();
     if (const auto json = juce::JSON::toString (status, true); json != lastStatus)
     {
