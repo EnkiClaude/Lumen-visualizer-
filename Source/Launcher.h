@@ -11,7 +11,8 @@
 // the frozen old one in the transition's pattern.
 //
 // A launch pressed just after the beat (within a 16th or so) goes straight away, as if it had
-// been on time. A launch of the same kind replaces one still waiting: the last press wins.
+// been on time. With the host stopped (Live not playing) there's no beat to wait for, so
+// launches go straight away, and ones already waiting go when it stops. A launch of the same kind replaces one still waiting: the last press wins.
 // With no view drawing (the editor closed), changes are made without a transition.
 //
 // Message thread, apart from the renderer's side (getTransition, acknowledge, viewRendered).

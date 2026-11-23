@@ -60,6 +60,9 @@ public:
 
     double getBpm() const noexcept { return bpmOut.load(); }
 
+    // In a host whose transport is stopped (Live not playing). False in the standalone app.
+    bool isHostStopped() const noexcept { return transportValid.load() && ! transportPlaying.load(); }
+
     // When the last onset (hit) was detected, on the Time::getMillisecondCounterHiRes() clock.
     double getLastOnsetTime() const noexcept { return lastOnsetOut.load(); }
 

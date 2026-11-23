@@ -45,7 +45,6 @@ jobs:
           lipo -info VST3/Lumen.vst3/Contents/MacOS/Lumen
 
       - name: Validate the Audio Unit
-        continue-on-error: true
         run: |
           # The build copies the plug-ins into ~/Library/Audio/Plug-Ins, where auval looks.
           killall -9 AudioComponentRegistrar 2>/dev/null || true

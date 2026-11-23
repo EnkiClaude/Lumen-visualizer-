@@ -32,6 +32,8 @@ double Launcher::dueBeat (double beatsNow, double quantize)
 
 double Launcher::quantizeBeats() const
 {
+    if (analyzer.isHostStopped())
+        return 0.0;   // nothing to wait for with Live stopped: go now
     const auto index = juce::jlimit (0, (int) std::size (Params::launchQuantizeBeats) - 1,
                                      (int) state.getRawParameterValue (Params::launchQuantize)->load());
     const auto beats = Params::launchQuantizeBeats[index];
@@ -178,7 +180,7 @@ void Launcher::timerCallback()
         if (! p.started)
         {
             const auto lead = p.style != 0 ? leadMs * 0.001 * bpm / 60.0 : 0.0;
-            if (beats >= p.due - lead)
+            if (beats >= p.due - lead || analyzer.isHostStopped())
                 start ((Kind) k);
         }
 
