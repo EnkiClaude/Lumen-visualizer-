@@ -208,14 +208,14 @@ private:
     // Render-thread state
     double lastFrameTime = 0.0;
     float time = 0.0f, angle = 0.0f, hueDrift = 0.0f, mediaAngle = 0.0f;
-    int shownRecenterCount = 0;
 
     // MilkDrop-style motion and finishing (render thread)
     float warpTime = 0.0f;
     double realTime = 0.0;
     int transitionStyle = 0;
     juce::Point<float> transitionSeed;
-    juce::Random transitionRandom;
+    int sharedTransitionStyle = 0;           // from the shared clock: this scene change's pattern
+    juce::Point<float> sharedTransitionSeed;
     std::array<float, 4> hueOffsets { 3.1f, 1.7f, 4.3f, 2.9f };
     int sceneFrom = -1, sceneTo = -1, paletteTo = -1;
     float sceneMix = 1.0f, paletteMix = 1.0f;

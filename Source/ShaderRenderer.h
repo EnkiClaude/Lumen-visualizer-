@@ -30,6 +30,7 @@ public:
         std::array<int, Params::numShaderSlots> blend {};
         double targetFps = 60.0;
         juce::uint32 quadVao = 0;   // a full-screen quad, attribute 0
+        bool followSharedTier = false;   // a preview monitoring the stage: use the stage's Auto choice, so both look alike
     };
 
     struct Result { juce::uint32 texture = 0, framebuffer = 0; };
@@ -94,6 +95,7 @@ private:
     bool timingWorks = true;
 
     int autoTier = 2;
+    bool followingSharedTier = false;
     double lastTierChange = 0.0;
     float loadAverage = 0.0f;
 

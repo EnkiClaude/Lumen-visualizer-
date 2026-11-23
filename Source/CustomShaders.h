@@ -52,6 +52,7 @@ public:
         std::map<juce::String, std::array<float, 4>> values;   // inputs set in the sidebar
         int version = 0;            // changes when the shader changes (recompile)
         int retries = 0;            // changes on Retry
+        double loadedMs = 0.0;      // when it was loaded: its TIME counts from here, the same in every view
     };
     Slot getSlot (int slot) const;   // any thread: a copy
 

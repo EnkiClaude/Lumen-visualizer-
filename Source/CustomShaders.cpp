@@ -131,7 +131,7 @@ bool CustomShaders::load (int slot, const juce::String& id, juce::String& error)
     const auto name = id.startsWith ("builtin:") ? id.fromFirstOccurrenceOf ("builtin:", false, false)
                                                  : juce::File (id).getFileNameWithoutExtension();
     const juce::SpinLock::ScopedLockType sl (lock);
-    slots[(size_t) slot] = { id, name, shader, {}, nextVersion++, 0 };
+    slots[(size_t) slot] = { id, name, shader, {}, nextVersion++, 0, juce::Time::getMillisecondCounterHiRes() };
     statuses[(size_t) slot] = {};
     return true;
 }

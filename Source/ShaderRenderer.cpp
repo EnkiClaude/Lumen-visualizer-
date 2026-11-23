@@ -227,7 +227,7 @@ void ShaderRenderer::drawSlot (SlotState& st, const CustomShaders::Slot& info, c
     const auto renderWidth = juce::jmax (16, juce::roundToInt ((float) width * scale));
     const auto renderHeight = juce::jmax (16, juce::roundToInt ((float) height * scale));
 
-    st.time += frame.dt;
+    st.time = (float) juce::jmax (0.0, (juce::Time::getMillisecondCounterHiRes() - info.loadedMs) * 0.001);   // the same in both views
     const auto sliders = shader.sliderInputs();
 
     // Each input's value: A to D for the first float inputs, otherwise as set in the sidebar,
@@ -387,6 +387,9 @@ ShaderRenderer::Result ShaderRenderer::render (juce::OpenGLContext& context, Cus
 {
     Result current { frame.picture, 0 };
     const auto quality = shaders.quality.load();
+    followingSharedTier = frame.followSharedTier;
+    if (followingSharedTier)
+        autoTier = juce::jlimit (0, 2, shaders.autoTier.load());
     const auto tier = quality == 0 ? autoTier : juce::jlimit (0, 3, quality - 1);
 
     // Anything to draw? (A slot at Mix 0, empty, broken or switched off costs nothing.)
@@ -545,7 +548,7 @@ void ShaderRenderer::collectTimings (CustomShaders& shaders, double targetFps)
         shaders.report (s, { st.gpuMs, st.tooHeavy, st.error, st.version });
     }
 
-    if (quality != 0)
+    if (quality != 0 || followingSharedTier)
         return;
 
     const auto now = juce::Time::getMillisecondCounterHiRes();

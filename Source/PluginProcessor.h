@@ -5,6 +5,7 @@
 #include "Crossfader.h"
 #include "Gamepad.h"
 #include "Launcher.h"
+#include "VisualClock.h"
 #include "Macros.h"
 #include "CustomShaders.h"
 #include "ProjectionMap.h"
@@ -78,6 +79,7 @@ public:
     PresetManager presets { state };
     Crossfader crossfader { state, presets, analyzer };   // Perform tab: morph between two looks
     CueSender cues { analyzer };
+    VisualClock visualClock;                  // the views' shared clocks, so the preview and stage match
     Launcher launcher { state, analyzer };   // presets, clips, Mutate...: on the beat, with a transition
     VideoRecorder recorder;
     Overlays overlays;

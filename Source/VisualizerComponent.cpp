@@ -37,6 +37,7 @@ namespace
         uniform float uWaveAmount;
         uniform sampler2D uPrev;
         uniform float uTrails;
+        uniform float uFrameScale;      // this frame's length in 60ths of a second: echo moves per frame
         uniform float uEchoZoom;
         uniform float uEchoTwist;
         uniform sampler2D uMedia;
@@ -834,7 +835,7 @@ namespace
             // Its own trails, separate from the scene's (nothing to read with trails off)
             vec4 previous = vec4 (0.0);
             if (uMediaTrails > 0.001)
-                previous = max (texture2D (uPrev, gl_FragCoord.xy / uResolution) * (uMediaTrails * 0.96) - 0.003, 0.0);
+                previous = max (texture2D (uPrev, gl_FragCoord.xy / uResolution) * pow (uMediaTrails * 0.96, uFrameScale) - 0.003 * uFrameScale, 0.0);
 
             gl_FragColor = vec4 (max (col * alpha, previous.rgb), max (alpha, previous.a));
         }
@@ -954,6 +955,9 @@ namespace
             // PresetWarpVertexShader): zoom with a curve, stretch about the centre, the warp
             // field, rotation about the centre, then drift. Then faded, behind the new frame.
             // With trails off there's nothing to bring back, so all of it is skipped.
+            // Each move is a 60th of a second's worth, scaled by this frame's length
+            // (uFrameScale), so the echo looks the same at any frame rate: on a 120 Hz screen
+            // and a 60 Hz projector alike.
             vec3 previous = vec3 (0.0);
             if (uTrails > 0.001)
             {
@@ -964,30 +968,30 @@ namespace
 
                 float rad = length (pos * aspect) / length (aspect);   // 0 in the middle, 1 in the corners
                 float zoom = 1.0 + (uEchoZoom - 0.5) * 0.06;
-                vec2 q = (st - 0.5) * aspect / pow (zoom, pow (uEchoCurve, rad * 2.0 - 1.0));
+                vec2 q = (st - 0.5) * aspect / pow (zoom, pow (uEchoCurve, rad * 2.0 - 1.0) * uFrameScale);
 
-                q = (q - centre) / uEchoStretch + centre;
+                q = (q - centre) / pow (uEchoStretch, vec2 (uFrameScale)) + centre;
 
                 vec4 f = uWarpFactors;
-                q.x += uEchoWarp * 0.0035 * sin (uWarpTime * 0.333 + uWarpScaleInverse * (pos.x * f.x - pos.y * f.w));
-                q.y += uEchoWarp * 0.0035 * cos (uWarpTime * 0.375 - uWarpScaleInverse * (pos.x * f.z + pos.y * f.y));
-                q.x += uEchoWarp * 0.0035 * cos (uWarpTime * 0.753 - uWarpScaleInverse * (pos.x * f.y - pos.y * f.z));
-                q.y += uEchoWarp * 0.0035 * sin (uWarpTime * 0.825 + uWarpScaleInverse * (pos.x * f.x + pos.y * f.w));
+                q.x += uEchoWarp * uFrameScale * 0.0035 * sin (uWarpTime * 0.333 + uWarpScaleInverse * (pos.x * f.x - pos.y * f.w));
+                q.y += uEchoWarp * uFrameScale * 0.0035 * cos (uWarpTime * 0.375 - uWarpScaleInverse * (pos.x * f.z + pos.y * f.y));
+                q.x += uEchoWarp * uFrameScale * 0.0035 * cos (uWarpTime * 0.753 - uWarpScaleInverse * (pos.x * f.y - pos.y * f.z));
+                q.y += uEchoWarp * uFrameScale * 0.0035 * sin (uWarpTime * 0.825 + uWarpScaleInverse * (pos.x * f.x + pos.y * f.w));
 
-                float tw = (uEchoTwist - 0.5) * 0.08;
+                float tw = (uEchoTwist - 0.5) * 0.08 * uFrameScale;
                 q = mat2 (cos (tw), -sin (tw), sin (tw), cos (tw)) * (q - centre) + centre;
-                q -= uEchoDrift;
-                q += uWarp * 0.004 * vec2 (sin (st.y * 12.0 + uTime * 2.0), cos (st.x * 12.0 + uTime * 1.7));
+                q -= uEchoDrift * uFrameScale;
+                q += uWarp * uFrameScale * 0.004 * vec2 (sin (st.y * 12.0 + uTime * 2.0), cos (st.x * 12.0 + uTime * 1.7));
 
                 previous = texture2D (uPrev, q / aspect + 0.5).rgb;
-                previous = max (previous * (uTrails * 0.96) - 0.003, 0.0);
+                previous = max (previous * pow (uTrails * 0.96, uFrameScale) - 0.003 * uFrameScale, 0.0);
 
                 // Darken Centre: a faint dark diamond in the middle each frame, so zooming in
                 // doesn't burn a bright spot there (MilkDrop's darken_center).
                 if (uDarkenCentre > 0.5)
                 {
                     vec2 d = abs ((st - 0.5) * aspect) / 0.035;
-                    previous *= 1.0 - (3.0 / 32.0) * max (0.0, 1.0 - (d.x + d.y));
+                    previous *= 1.0 - min (1.0, (3.0 / 32.0) * uFrameScale) * max (0.0, 1.0 - (d.x + d.y));
                 }
             }
 
@@ -2196,7 +2200,6 @@ void VisualizerComponent::renderModel (int width, int height, const std::array<f
 {
     using namespace Params;
 
-    modelAngle += dt * (v[modelSpin] - 0.5f) * 4.0f;   // 0.5 = still
     const auto tilt  = (v[modelTilt] - 0.5f) * juce::MathConstants<float>::pi;
     const auto style = (int) processor.state.getRawParameterValue (Params::modelStyle)->load();
 
@@ -2463,10 +2466,9 @@ void VisualizerComponent::updateTransitions (float dt)
         sceneTo   = scene;
         sceneMix  = 0.0f;
 
-        // Each change gets its own pattern (and, for Random, its own style).
-        const auto style = (int) processor.state.getRawParameterValue (Params::transitionStyle)->load();
-        transitionStyle = style >= 4 ? 1 + transitionRandom.nextInt (3) : style;
-        transitionSeed = { transitionRandom.nextFloat(), transitionRandom.nextFloat() };
+        // Each change gets its own pattern (and, for Random, its own style), the same in both views.
+        transitionStyle = sharedTransitionStyle;
+        transitionSeed = sharedTransitionSeed;
     }
 
     if (palette != paletteTo)
@@ -2574,25 +2576,40 @@ void VisualizerComponent::renderOpenGL()
     const auto v = processor.getModulatedVisuals();
     auto& analyzer = processor.analyzer;
 
-    time     += dt * (0.1f + v[speed] * 2.5f);
-    // Spin speeds: 0.5 = still, below = anticlockwise. Close to the middle counts as still,
-    // so a slider left a hair off centre doesn't slowly turn the picture.
-    auto spinSpeed = [] (float control) { return std::abs (control - 0.5f) < 0.02f ? 0.0f : (control - 0.5f) * 4.0f; };
-    angle      += dt * spinSpeed (v[rotation]);
-    mediaAngle += dt * spinSpeed (v[mediaSpin]);   // the media's own spin
-
-    // MilkDrop's warp field animates on its own clock, at Echo Warp Speed.
-    warpTime += dt * std::pow (4.0f, (v[echoWarpSpeed] - 0.5f) * 2.0f);
-    realTime += dt;
-
-    if (const auto recenter = processor.mediaRecenterCount.load(); recenter != shownRecenterCount)
+    // The running clocks are shared with the other view (see VisualClock), so the preview and
+    // the stage window show the same moment.
     {
-        shownRecenterCount = recenter;
-        mediaAngle = 0.0f;   // Recenter: upright again
+        // Spin speeds: 0.5 = still, below = anticlockwise. Close to the middle counts as still,
+        // so a slider left a hair off centre doesn't slowly turn the picture.
+        auto spinSpeed = [] (float control) { return std::abs (control - 0.5f) < 0.02f ? 0.0f : (control - 0.5f) * 4.0f; };
+
+        VisualClock::Rates rates;
+        rates.time       = 0.1f + v[speed] * 2.5f;
+        rates.angle      = spinSpeed (v[rotation]);
+        rates.mediaAngle = spinSpeed (v[mediaSpin]);   // the media's own spin
+        rates.warpTime   = std::pow (4.0f, (v[echoWarpSpeed] - 0.5f) * 2.0f);   // MilkDrop's warp field, at Echo Warp Speed
+        rates.hueDrift   = v[colourCycle] * v[colourCycle] * 0.5f;
+        rates.modelAngle = (v[modelSpin] - 0.5f) * 4.0f;   // 0.5 = still
+        rates.recenterCount     = processor.mediaRecenterCount.load();   // Recenter: upright again
+        rates.scene             = (int) processor.state.getRawParameterValue (Params::scene)->load();
+        rates.transitionSetting = (int) processor.state.getRawParameterValue (Params::transitionStyle)->load();
+
+        const auto clock = processor.visualClock.advance (now, rates);
+        time = clock.time;
+        angle = clock.angle;
+        mediaAngle = clock.mediaAngle;
+        warpTime = clock.warpTime;
+        realTime = clock.realTime;
+        hueDrift = clock.hueDrift;
+        modelAngle = clock.modelAngle;
+        sharedTransitionStyle = clock.transitionStyle;
+        sharedTransitionSeed = clock.transitionSeed;
     }
-    hueDrift += dt * v[colourCycle] * v[colourCycle] * 0.5f;
-    hueDrift -= std::floor (hueDrift);
     updateTransitions (dt);
+
+    // Trails and echo move once per frame: scale each frame's move by its length, so they look
+    // the same at any frame rate. Capped, so a stall doesn't throw the picture.
+    const auto frameScale = juce::jlimit (0.25f, 3.0f, dt * 60.0f);
     updateMediaTexture();
 
     // Perform pads and blackout. The pads act on the finished picture, so they hit the scene,
@@ -2770,6 +2787,7 @@ void VisualizerComponent::renderOpenGL()
             sceneShader->setUniform ("uBrightness", v[brightness]);
             sceneShader->setUniform ("uComplexity", v[complexity]);
             sceneShader->setUniform ("uTrails",     v[trails]);
+            sceneShader->setUniform ("uFrameScale", frameScale);
             sceneShader->setUniform ("uEchoZoom",   v[echoZoom]);
             sceneShader->setUniform ("uEchoTwist",  v[echoTwist]);
             sceneShader->setUniform ("uWaveAmount", v[wave]);
@@ -2827,6 +2845,7 @@ void VisualizerComponent::renderOpenGL()
             mediaShader->setUniform ("uMediaOffset",     v[mediaX] - 0.5f, v[mediaY] - 0.5f);
             mediaShader->setUniform ("uMediaWarp",       v[mediaWarp]);
             mediaShader->setUniform ("uMediaTrails",     v[mediaTrails]);
+            mediaShader->setUniform ("uFrameScale",      frameScale);
             mediaShader->setUniform ("uMediaBrightness", v[mediaBrightness]);
             mediaShader->setUniform ("uMediaSaturation", v[mediaSaturation]);
             mediaShader->setUniform ("uFxType",   layerTypes.data(),   (GLsizei) layerTypes.size());
@@ -2883,6 +2902,7 @@ void VisualizerComponent::renderOpenGL()
             }
             sf.targetFps = frameRateLimit > 0.0 ? frameRateLimit : 60.0;
             sf.quadVao = vao;
+            sf.followSharedTier = monitorOnly;
 
             if (const auto shaded = shaderRenderer.render (context, processor.shaders, sf); shaded.texture != finalTexture)
             {
