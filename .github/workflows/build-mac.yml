@@ -15,7 +15,9 @@ on:
 jobs:
   build:
     if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[mac build]')
-    runs-on: macos-latest
+    # Intel Macs: GitHub often has no Apple Silicon machine free. The build is universal
+    # either way (CMAKE_OSX_ARCHITECTURES), so it runs on both kinds of Mac.
+    runs-on: macos-15-intel
     timeout-minutes: 60
 
     steps:
