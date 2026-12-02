@@ -39,6 +39,8 @@ private:
     void timerCallback() override;
     void togglePopOut();
     void chooseMediaFile();
+    void chooseLayerBFile();
+    static juce::File tourFile();
     void chooseClips();
     void chooseLogo();
 

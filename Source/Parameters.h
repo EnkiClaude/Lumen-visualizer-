@@ -20,6 +20,7 @@ namespace Params
                   shader1Mix, shader1A, shader1B, shader1C, shader1D,
                   shader2Mix, shader2A, shader2B, shader2C, shader2D,
                   shader3Mix, shader3A, shader3B, shader3C, shader3D,
+                  layerBOpacity, layerBZoom, layerBX, layerBY,
                   numVisuals };
 
     // Custom shaders (see CustomShaders): each slot's mix and its A to D sliders.
@@ -39,7 +40,8 @@ namespace Params
                                                  "videoEcho", "videoEchoZoom", "cornerTint",
                                                  "shader1Mix", "shader1A", "shader1B", "shader1C", "shader1D",
                                                  "shader2Mix", "shader2A", "shader2B", "shader2C", "shader2D",
-                                                 "shader3Mix", "shader3A", "shader3B", "shader3C", "shader3D" };
+                                                 "shader3Mix", "shader3A", "shader3B", "shader3C", "shader3D",
+                                                 "layerBOpacity", "layerBZoom", "layerBX", "layerBY" };
     inline const juce::StringArray visualNames { "Zoom", "Rotation", "Warp", "Kaleido", "Hue",
                                                  "Saturation", "Brightness", "Flash", "Speed", "Complexity",
                                                  "Trails", "Echo Zoom", "Echo Twist", "Colour Cycle", "Wave", "Video Speed",
@@ -52,7 +54,8 @@ namespace Params
                                                  "Video Echo", "Video Echo Zoom", "Corner Tint",
                                                  "Shader 1 Mix", "Shader 1 A", "Shader 1 B", "Shader 1 C", "Shader 1 D",
                                                  "Shader 2 Mix", "Shader 2 A", "Shader 2 B", "Shader 2 C", "Shader 2 D",
-                                                 "Shader 3 Mix", "Shader 3 A", "Shader 3 B", "Shader 3 C", "Shader 3 D" };
+                                                 "Shader 3 Mix", "Shader 3 A", "Shader 3 B", "Shader 3 C", "Shader 3 D",
+                                                 "Layer B Opacity", "Layer B Zoom", "Layer B Position X", "Layer B Position Y" };
     inline constexpr float visualDefaults[numVisuals] { 0.5f, 0.5f, 0.2f, 0.3f, 0.0f,
                                                         0.7f, 0.6f, 0.0f, 0.3f, 0.5f,
                                                         0.6f, 0.6f, 0.5f, 0.15f, 0.3f, 0.5f,
@@ -63,7 +66,8 @@ namespace Params
                                                         0.5f, 0.5f, 0.0f, 0.5f, 0.0f,
                                                         1.0f, 0.5f, 0.5f, 0.5f, 0.5f,
                                                         1.0f, 0.5f, 0.5f, 0.5f, 0.5f,
-                                                        1.0f, 0.5f, 0.5f, 0.5f, 0.5f };
+                                                        1.0f, 0.5f, 0.5f, 0.5f, 0.5f,
+                                                        1.0f, 0.5f, 0.5f, 0.5f };
 
     // The visual settings that existed before effect layers became route destinations. Routes
     // number their destinations: None, these, the six layer amounts, then later settings,
@@ -119,17 +123,21 @@ namespace Params
                   srcKick, srcSnare, srcHat,
                   srcStickLX, srcStickLY, srcStickRX, srcStickRY, srcTriggerL, srcTriggerR,   // game controller
                   srcMacro3, srcMacro4, srcMacro5, srcMacro6, srcMacro7, srcMacro8,
+                  // The sidechain, heard at the same time as the main input (its own analyser)
+                  srcSideLevel, srcSideLow, srcSideMid, srcSideHigh, srcSideHit, srcSideKick, srcSideSnare, srcSideHat,
                   numSources };
 
     inline bool isDrumSource (int source)    { return source >= srcKick && source <= srcHat; }
     inline bool isGamepadSource (int source) { return source >= srcStickLX && source <= srcTriggerR; }
+    inline bool isSideSource (int source)    { return source >= srcSideLevel && source <= srcSideHat; }
 
     inline const juce::StringArray sourceNames { "None", "Level", "Low", "Mid", "High",
                                                  "Onset", "Brightness", "Beat Ramp", "Bar Ramp",
                                                  "LFO 1", "LFO 2", "LFO 3", "Steps", "Envelope", "Macro 1", "Macro 2",
                                                  "Kick", "Snare", "Hat",
                                                  "Stick L X", "Stick L Y", "Stick R X", "Stick R Y", "Trigger L", "Trigger R",
-                                                 "Macro 3", "Macro 4", "Macro 5", "Macro 6", "Macro 7", "Macro 8" };
+                                                 "Macro 3", "Macro 4", "Macro 5", "Macro 6", "Macro 7", "Macro 8",
+                                                 "SC Level", "SC Low", "SC Mid", "SC High", "SC Hit", "SC Kick", "SC Snare", "SC Hat" };
 
     // The source for a macro (0-based): Macro 1 and 2 came first, 3 to 8 were added later.
     inline int macroSource (int macro) { return macro < 2 ? srcMacro1 + macro : srcMacro3 + macro - 2; }
@@ -197,6 +205,17 @@ namespace Params
                               logoOpacity { "logoOpacity" }, logoPulse { "logoPulse" },
                               textShow { "textShow" }, textPosition { "textPosition" }, textSize { "textSize" },
                               textOpacity { "textOpacity" };
+
+    // The text's lines can be cues: a blank line between them, one shown at a time, stepped
+    // through by hand, a MIDI-learned button (Next Cue), OSC, or every few bars. It can move
+    // with the music (Motion, by React) and take its colour from the palette.
+    inline const juce::String textMotion { "textMotion" }, textReact { "textReact" }, textColour { "textColour" },
+                              textAdvance { "textAdvance" }, textNextCue { "textNextCue" };
+    enum TextMotion { motionStill, motionPulse, motionBounce, motionWobble, motionShake, motionGlitch, motionFlicker };
+    inline const juce::StringArray textMotionNames { "Still", "Pulse", "Bounce", "Wobble", "Shake", "Glitch", "Flicker" };
+    inline const juce::StringArray textColourNames { "Own colour", "Palette", "Palette cycle" };
+    inline const juce::StringArray textAdvanceNames { "By hand", "Every bar", "Every 2 bars", "Every 4 bars", "Every 8 bars", "Every 16 bars" };
+    inline constexpr int textAdvanceBars[] { 0, 1, 2, 4, 8, 16 };
     inline const juce::StringArray overlayPositionNames { "Top Left", "Top", "Top Right", "Left", "Centre", "Right",
                                                           "Bottom Left", "Bottom", "Bottom Right" };
     inline const juce::StringArray modelStyleNames { "Shaded", "Wireframe", "Points", "X-Ray", "Original" };
@@ -209,6 +228,13 @@ namespace Params
     inline const juce::String mediaBlend { "mediaBlend" };
     inline const juce::String mediaTile { "mediaTile" };   // no longer used (replaced by mediaEdges); kept so old projects load
     inline const juce::StringArray mediaBlendNames { "Screen", "Add", "Normal", "Multiply", "Difference", "Lighten" };
+
+    // Layer B: a second picture (image, video or camera) mixed into the media picture with
+    // its own blend, opacity, zoom and position (the layerB* visual settings), before the
+    // media channel's own zoom, spin, effects and trails, which then move both together.
+    inline const juce::String layerBBlend { "layerBBlend" };
+    inline const juce::StringArray layerBBlendNames { "Normal", "Add", "Screen", "Multiply", "Overlay", "Difference",
+                                                      "Lighten", "Darken", "Luma Key" };
 
     // How a custom shader's picture goes over what's below it (same order as the media's).
     inline juce::String shaderBlend (int slot) { return "shader" + juce::String (slot + 1) + "Blend"; }
@@ -397,6 +423,7 @@ namespace Params
         auto media = std::make_unique<juce::AudioProcessorParameterGroup> ("media", "Media", "|");
         media->addChild (std::make_unique<juce::AudioParameterChoice> (juce::ParameterID { mediaMode, 1 }, "Media Mode", mediaModeNames, 0));
         media->addChild (std::make_unique<juce::AudioParameterChoice> (juce::ParameterID { mediaBlend, 1 }, "Media Blend", mediaBlendNames, 0));
+        media->addChild (std::make_unique<juce::AudioParameterChoice> (juce::ParameterID { layerBBlend, 1 }, "Layer B Blend", layerBBlendNames, 0));
         media->addChild (std::make_unique<juce::AudioParameterBool> (juce::ParameterID { mediaTile, 1 }, "Media Tile", false));
         media->addChild (std::make_unique<juce::AudioParameterChoice> (juce::ParameterID { mediaFit, 1 }, "Media Scaling", mediaFitNames, 0));
         media->addChild (std::make_unique<juce::AudioParameterChoice> (juce::ParameterID { mediaEdges, 1 }, "Media Edges", mediaEdgeNames, 0));
@@ -443,6 +470,12 @@ namespace Params
                                                                           juce::NormalisableRange<float> (0.0f, 1.0f), 0.3f, twoDecimals()));
         overlay->addChild (std::make_unique<juce::AudioParameterFloat>  (juce::ParameterID { textOpacity, 1 }, "Text Opacity",
                                                                           juce::NormalisableRange<float> (0.0f, 1.0f), 1.0f, twoDecimals()));
+        overlay->addChild (std::make_unique<juce::AudioParameterChoice> (juce::ParameterID { textMotion, 1 }, "Text Motion", textMotionNames, 0));
+        overlay->addChild (std::make_unique<juce::AudioParameterFloat>  (juce::ParameterID { textReact, 1 }, "Text React",
+                                                                          juce::NormalisableRange<float> (0.0f, 1.0f), 0.5f, twoDecimals()));
+        overlay->addChild (std::make_unique<juce::AudioParameterChoice> (juce::ParameterID { textColour, 1 }, "Text Colour", textColourNames, 0));
+        overlay->addChild (std::make_unique<juce::AudioParameterChoice> (juce::ParameterID { textAdvance, 1 }, "Text Cue Advance", textAdvanceNames, 0));
+        overlay->addChild (std::make_unique<juce::AudioParameterBool>   (juce::ParameterID { textNextCue, 1 }, "Text Next Cue", false));
         layout.add (std::move (overlay));
 
         auto analysis = std::make_unique<juce::AudioProcessorParameterGroup> ("analysis", "Analysis", "|");

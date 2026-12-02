@@ -39,6 +39,8 @@ juce_add_plugin(Lumen
     AU_MAIN_TYPE kAudioUnitType_MusicEffect
     MICROPHONE_PERMISSION_ENABLED TRUE
     MICROPHONE_PERMISSION_TEXT "Lumen listens to audio input to drive its visuals."
+    CAMERA_PERMISSION_ENABLED TRUE
+    CAMERA_PERMISSION_TEXT "Lumen can show your camera in its visuals."
     HARDENED_RUNTIME_ENABLED TRUE
     HARDENED_RUNTIME_OPTIONS com.apple.security.device.audio-input)
 
@@ -73,14 +75,15 @@ target_sources(Lumen PRIVATE
 # Recording: AVAssetWriter on macOS (VideoRecorder_mac.mm); unavailable elsewhere.
 if(APPLE)
     set(LUMEN_MAC_SOURCES Source/MediaDecoders_mac.mm Source/FilePromises_mac.mm Source/ModelLoader_mac.mm
-                          Source/VideoRecorder_mac.mm Source/Gamepad_mac.mm)
+                          Source/VideoRecorder_mac.mm Source/Gamepad_mac.mm Source/Camera_mac.mm)
     target_sources(Lumen PRIVATE ${LUMEN_MAC_SOURCES})
     set_source_files_properties(${LUMEN_MAC_SOURCES} PROPERTIES COMPILE_FLAGS "-fobjc-arc")
     target_link_libraries(Lumen PRIVATE
         "-framework AVFoundation" "-framework CoreMedia" "-framework CoreVideo"
         "-framework ImageIO" "-framework ModelIO" "-framework GameController")
 else()
-    target_sources(Lumen PRIVATE Source/MediaDecoders_stub.cpp Source/VideoRecorder_stub.cpp Source/Gamepad_stub.cpp)
+    target_sources(Lumen PRIVATE Source/MediaDecoders_stub.cpp Source/VideoRecorder_stub.cpp Source/Gamepad_stub.cpp
+                                 Source/Camera_stub.cpp)
 
     # For checking the recording pipeline off macOS: saves the audio and some frames instead.
     option(LUMEN_TEST_RECORDER "Use the test recorder (WAV + PNG frames) on non-Apple platforms" OFF)

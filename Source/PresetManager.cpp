@@ -14,6 +14,7 @@ namespace
     {
         const char* name;
         std::initializer_list<std::pair<const char*, float>> values;
+        std::initializer_list<const char*> shaders = {};   // built-in custom shaders, slot 1 first
     };
 
     const FactoryPreset factoryPresets[]
@@ -60,6 +61,18 @@ namespace
                                  { "videoEchoZoom", 0.3f }, { "cornerTint", 0.4f }, { "transitionStyle", 1 } } },
         { "Solar Plasma",      { { "scene", 2 }, { "palette", 9 }, { "kaleido", 0.0f }, { "trails", 0.9f }, { "echoWarp", 0.9f },
                                  { "echoWarpSize", 0.3f }, { "echoDriftY", 0.6f }, { "filterSolarize", 1 }, { "transitionStyle", 3 } } },
+
+        // Starters: looks built on the custom shaders (Shaders tab). Shader blend: 0 Screen, 2 Normal.
+        { "Glass Tunnel",      { { "scene", 1 }, { "palette", 3 }, { "kaleido", 0.0f }, { "trails", 0.6f }, { "speed", 0.4f } },
+                               { "Liquid Glass" } },
+        { "Spectrum Halo",     { { "scene", 0 }, { "palette", 7 }, { "kaleido", 0.45f }, { "trails", 0.75f }, { "brightness", 0.45f } },
+                               { "Spectrum Halo", "Chroma Bloom" } },
+        { "Crystal Flight",    { { "scene", 2 }, { "palette", 6 }, { "kaleido", 0.0f }, { "trails", 0.4f }, { "shader1Blend", 2 } },
+                               { "Crystal Caverns", "Chroma Bloom" } },
+        { "Echo Bloom",        { { "scene", 3 }, { "palette", 9 }, { "kaleido", 0.3f }, { "trails", 0.5f } },
+                               { "Echo Feedback", "Chroma Bloom" } },
+        { "Cell Glitch",       { { "scene", 4 }, { "palette", 11 }, { "kaleido", 0.0f }, { "trails", 0.5f }, { "shader1Mix", 0.8f } },
+                               { "Voronoi Pulse", "Pixel Drift" } },
     };
 
     juce::String cleanName (const juce::String& name)
@@ -189,11 +202,61 @@ std::optional<PresetManager::Values> PresetManager::valuesFor (const juce::Strin
     return withBothWays (std::move (values));
 }
 
+static_assert (std::tuple_size<PresetManager::ShaderIds>::value == (size_t) Params::numShaderSlots);
+
+std::optional<PresetManager::ShaderIds> PresetManager::shadersFor (const juce::String& name) const
+{
+    for (auto& preset : factoryPresets)
+    {
+        if (name == preset.name)
+        {
+            ShaderIds ids;   // a built-in look without shaders clears the slots
+            size_t slot = 0;
+            for (auto* shader : preset.shaders)
+                if (slot < ids.size())
+                    ids[slot++] = juce::String ("builtin:") + shader;
+            return ids;
+        }
+    }
+
+    const auto xml = juce::XmlDocument::parse (fileFor (name));
+    const auto* shaders = xml != nullptr ? xml->getChildByName ("Shaders") : nullptr;
+    if (shaders == nullptr)
+        return std::nullopt;
+
+    ShaderIds ids;
+    for (size_t slot = 0; slot < ids.size(); ++slot)
+        ids[slot] = shaders->getStringAttribute ("slot" + juce::String ((int) slot + 1));
+    return ids;
+}
+
 bool PresetManager::load (const juce::String& name)
 {
-    const auto values = valuesFor (name);
+    auto values = valuesFor (name);
     if (! values.has_value())
         return false;
+
+    // Shaders first: loading one sets its slot's A to D and blend to the shader's own, which
+    // the preset's values then override where it has them.
+    if (const auto ids = shadersFor (name); ids.has_value() && setShaders != nullptr)
+    {
+        setShaders (*ids);
+
+        for (int slot = 0; slot < (int) ids->size(); ++slot)
+        {
+            if ((*ids)[(size_t) slot].isEmpty())
+                continue;
+
+            juce::StringArray keep { Params::shaderBlend (slot) };
+            for (int k = 0; k < 4; ++k)
+                keep.add (Params::visualIds[Params::shaderInput (slot, k)]);
+
+            for (auto& id : keep)
+                if (values->count (id) == 0)
+                    if (auto* param = dynamic_cast<juce::RangedAudioParameter*> (state.getParameter (id)))
+                        (*values)[id] = param->convertFrom0to1 (param->getValue());
+        }
+    }
 
     apply (*values);
     currentName = name;
@@ -246,6 +309,14 @@ bool PresetManager::save (const juce::String& name, juce::String& error)
         auto* param = xml.createNewChildElement ("Param");
         param->setAttribute ("id", id);
         param->setAttribute ("value", value);
+    }
+
+    if (getShaders != nullptr)
+    {
+        auto* shaders = xml.createNewChildElement ("Shaders");
+        const auto ids = getShaders();
+        for (size_t slot = 0; slot < ids.size(); ++slot)
+            shaders->setAttribute ("slot" + juce::String ((int) slot + 1), ids[slot]);
     }
 
     if (! getFolder().createDirectory() || ! xml.writeTo (fileFor (clean)))

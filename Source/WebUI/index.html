@@ -216,11 +216,38 @@
           </div>
         </div>
         <div class="row">
+          <span class="row-label">Camera</span>
+          <select id="media-camera" class="camera-select"></select>
+        </div>
+        <div class="row">
           <span class="row-label">Rotate</span>
           <select id="media-rotate"></select>
         </div>
         <div data-sliders="videoSpeed"></div>
       </div>
+
+      <h2><i class="dot-accent green"></i>Layer B</h2>
+      <div class="card">
+        <div class="dropzone compact" id="layerb-drop">
+          <div class="media-icon" id="layerb-icon"></div>
+          <div class="media-name" id="layerb-name">Empty</div>
+          <div class="media-detail" id="layerb-detail">A second image, video or camera, mixed into the media.</div>
+          <div class="media-buttons">
+            <button class="push" id="layerb-choose">Choose File&hellip;</button>
+            <button class="push" id="layerb-clear">Remove</button>
+          </div>
+        </div>
+        <div class="row">
+          <span class="row-label">Camera</span>
+          <select id="layerb-camera" class="camera-select"></select>
+        </div>
+        <div class="row">
+          <span class="row-label">Blend</span>
+          <select id="layerb-blend"></select>
+        </div>
+        <div id="layerb-sliders"></div>
+      </div>
+      <p class="note">Layer B is mixed into the media picture, so the Media Channel's zoom, spin, effect layers and trails below move both together. <b>Normal</b> at half Opacity crossfades between them; <b>Luma Key</b> shows only B's bright parts (a camera against a dark background, say). Drop a file on the visuals while holding <b>Option</b> to put it here. Cameras include an iPhone nearby, through Continuity Camera.</p>
 
       <h2><i class="dot-accent blue"></i>Media Channel</h2>
       <div class="card">
@@ -364,14 +391,20 @@
       <h2><i class="dot-accent blue"></i>Sidebar</h2>
       <div class="card">
         <div class="row"><span class="row-label">Size</span><div class="segmented compact wide" id="sidebar-zoom"></div></div>
+        <button class="push wide" id="tour-start">Take the tour</button>
       </div>
       <p class="note">Makes everything in the sidebar bigger or smaller (also <b>Cmd +</b> and <b>Cmd &minus;</b>, and <b>Cmd 0</b> for 100%). To make the sidebar wider, drag the edge between it and the visuals; double-click that edge for the usual width.</p>
 
       <h2><i class="dot-accent green"></i>Audio Input</h2>
       <div class="card">
         <div class="segmented" id="analyse-bus"></div>
+        <div class="row">
+          <span class="row-label">Sidechain</span>
+          <span class="status"><span class="dot" id="sidechain-dot"></span><span id="sidechain-status">Not connected</span></span>
+        </div>
         <div data-sliders="inputGain attack release onsetSensitivity fallbackBpm"></div>
       </div>
+      <p class="note"><b>Sidechain:</b> send a second track to Lumen (in Live, the <b>Sidechain</b> menu on Lumen's device) and it's heard at the same time as the main input, as its own cues: <b>SC Level</b>, <b>SC Low</b>, <b>SC Kick</b> and so on, in every route's and effect layer's menu. So the kick track alone can drive Zoom while the whole mix drives colour. <b>Analyse</b> chooses what the ordinary cues (Level, Low, Kick...) listen to.</p>
       <p class="note">Attack and Release smooth the Level, band and Brightness cues. Free BPM drives the beat ramps and auto cycle when the host isn't playing, and in the standalone app.</p>
 
       <h2>MIDI</h2>
@@ -488,14 +521,28 @@
           <span class="overlay-title">Text</span>
           <button class="switch" data-show="textShow" role="switch" title="Show the text (T)"><span></span></button>
         </div>
-        <textarea id="overlay-text" rows="2" placeholder="Artist, event or sponsor name" spellcheck="false"></textarea>
+        <textarea id="overlay-text" rows="3" placeholder="Artist, event or sponsor name&#10;&#10;A blank line starts the next cue" spellcheck="false"></textarea>
+        <div class="row" id="text-cue-row">
+          <span class="row-label" id="text-cue-label">Cue 1 of 1</span>
+          <span class="cue-buttons">
+            <button class="push small" id="text-cue-prev" title="The cue before">&lsaquo; Prev</button>
+            <button class="push small" id="text-cue-next" title="The next cue (or MIDI-learn Next Cue)">Next &rsaquo;</button>
+          </span>
+        </div>
+        <div class="row">
+          <span class="row-label">Next cue</span>
+          <select id="text-advance"></select>
+        </div>
         <div class="row">
           <span class="row-label">Font</span>
           <select id="overlay-font"></select>
         </div>
         <div class="row">
           <span class="row-label">Colour</span>
-          <input type="color" id="overlay-colour" value="#ffffff">
+          <span class="colour-pair">
+            <select id="text-colour-mode"></select>
+            <input type="color" id="overlay-colour" value="#ffffff">
+          </span>
         </div>
         <div class="row">
           <span class="row-label">Bold</span>
@@ -510,8 +557,14 @@
           <select id="text-position"></select>
         </div>
         <div data-sliders="textSize textOpacity"></div>
+        <div class="row">
+          <span class="row-label">Motion</span>
+          <select id="text-motion"></select>
+        </div>
+        <div data-sliders="textReact"></div>
       </div>
       <p class="note">Overlays are drawn into the picture itself, so they show in the stage window, Syphon and recordings, but only while switched on (they fade in and out). Press L or T on the visuals to toggle them, MIDI-learn the switches, or send <code>/lumen/logoShow 1</code> over OSC. A PNG with a transparent background, or an SVG, works best for logos.</p>
+      <p class="note"><b>Cues:</b> put a blank line between blocks of text (song titles, lyrics, shout-outs) and they show one at a time, each fading into the next. Step with <b>Next</b>, let <b>Next cue</b> move on every few bars, MIDI-learn the <b>Text Next Cue</b> setting to a pad, or send <code>/lumen/overlay/text/next</code>. <b>Motion</b> moves the text with the music (Pulse with the bass, Bounce on the beat, Glitch on hits...), as far as <b>React</b> says. <b>Colour</b> can follow the palette instead of its own.</p>
 
       <h2><i class="dot-accent red"></i>Record</h2>
       <div class="card" id="record-card">

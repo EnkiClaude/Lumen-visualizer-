@@ -86,6 +86,7 @@ private:
 
     std::unique_ptr<juce::OpenGLShaderProgram> sceneShader, presentShader, modelShader, overlayShader, mapShader, handleShader;
     std::unique_ptr<juce::OpenGLShaderProgram> mediaShader, compositeShader;   // the media channel
+    std::unique_ptr<juce::OpenGLShaderProgram> layerMixShader;                 // layer B into A
     std::unique_ptr<juce::OpenGLShaderProgram> transitionShader;               // launch transitions
     ShaderRenderer shaderRenderer;                                             // custom shaders (ISF)
 
@@ -97,6 +98,11 @@ private:
     // Logo and text overlays (render thread)
     juce::uint32 logoTexture = 0, textTexture = 0, logoTextureId = 0, textTextureId = 0;
     float logoFade = 0.0f, textFade = 0.0f;
+    juce::uint32 previousTextTexture = 0;   // the cue before, fading out
+    std::shared_ptr<const Overlays::Picture> shownTextPicture, previousTextPicture;
+    int shownTextCue = -1;
+    float cueFade = 1.0f, glitchSeed = 0.0f;
+    juce::Random overlayRandom;
     juce::uint32 vao = 0, vbo = 0;
 
     // Ping-pong offscreen buffers for the feedback trails
@@ -112,6 +118,14 @@ private:
     juce::uint32 mediaTexture = 0;
     juce::uint64 mediaFrameId = 0;
     int mediaWidth = 0, mediaHeight = 0, mediaFileTurns = 0;
+
+    // Layer B (render thread): its texture, and A and B mixed together
+    juce::uint32 layerBTexture = 0;
+    juce::uint64 layerBFrameId = 0;
+    int layerBWidth = 0, layerBHeight = 0, layerBTurns = 0;
+    juce::uint32 layerMixFramebuffer = 0, layerMixTexture = 0;
+    int layerMixWidth = 0, layerMixHeight = 0;
+    void updateLayerBTexture();
 
     // Black bars baked into the media: the picture's area, in 0..1 of the frame (render thread)
     juce::Rectangle<float> mediaContent { 0.0f, 0.0f, 1.0f, 1.0f };

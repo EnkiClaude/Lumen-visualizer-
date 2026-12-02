@@ -69,6 +69,8 @@ public:
 
     juce::AudioProcessorValueTreeState state;
     AudioAnalyzer analyzer;
+    AudioAnalyzer sideAnalyzer;   // the sidechain, always: its cues are the SC sources
+    std::atomic<bool> sidechainConnected { false };
     Modulators modulators { state, analyzer };
     Macros macros { state };   // eight knobs, each setting several settings over a range
     CustomShaders shaders { state };   // ISF shaders in three slots
@@ -94,6 +96,15 @@ public:
     // and, unless told otherwise, switches Media mode on if it was off.
     bool loadMedia (const juce::File&, bool switchMediaModeOn = true);
     void clearMedia();
+
+    // Layer B: a second picture mixed into the media (see Params::layerBBlend). Images and
+    // videos; images load in the background.
+    MediaSource layerB;
+    bool loadLayerB (const juce::File&);
+    void clearLayerB();
+
+    // Cameras, on layer A (0) or B (1). One camera can't be on both at once.
+    bool useCamera (int layer, const juce::String& cameraId, juce::String& error);
 
     // Clip list (message thread): a queue of images, videos and models to switch between,
     // by clicking, every N bars, from MIDI notes (C1 = clip 1) or over OSC.
@@ -224,6 +235,9 @@ private:
     float bassPeak = 0.0f, lastOnsetLevel = 0.0f;   // "Big hits" auto cycle
     double lastBigHitTime = 0.0;
     int mediaLoadGeneration = 0;   // so only the newest of several overlapping loads wins
+    int layerBLoadGeneration = 0;
+    bool textNextCueHeld = false;
+    juce::int64 lastTextAdvanceIndex = -1;
 
     juce::Array<juce::File> clips;
     juce::Array<int> clipTransitions;   // alongside clips

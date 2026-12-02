@@ -160,6 +160,39 @@ juce::WebBrowserComponent::Options LumenEditor::createWebOptions()
     add ("chooseMedia",   [this] (auto&)   { chooseMediaFile(); return juce::var(); });
     add ("clearMedia",    [this] (auto&)   { processor.clearMedia(); return juce::var(); });
     add ("mediaRecenter", [this] (auto&)   { processor.recenterMedia(); return juce::var(); });
+    // The tour, shown once: remembered with a small file next to the presets, so every copy
+    // of Lumen (each DAW, the app) knows.
+    add ("tourSeen", [] (auto&) { return juce::var (LumenEditor::tourFile().existsAsFile()); });
+    add ("tourDone", [] (auto&)
+    {
+        const auto file = LumenEditor::tourFile();
+        file.getParentDirectory().createDirectory();
+        file.replaceWithText ("The tour has been shown.\n");
+        return juce::var();
+    });
+    add ("textCue",       [this] (auto& a) { processor.overlays.stepCue ((int) a[0] < 0 ? -1 : 1); return juce::var(); });
+    add ("chooseLayerB",  [this] (auto&)   { chooseLayerBFile(); return juce::var(); });
+    add ("clearLayerB",   [this] (auto&)   { processor.clearLayerB(); return juce::var(); });
+
+    // Cameras: the list, and putting one on layer A (0) or B (1). Returns any problem.
+    add ("cameraList", [] (auto&)
+    {
+        juce::Array<juce::var> list;
+        for (const auto& camera : listCameras())
+        {
+            auto* item = new juce::DynamicObject();
+            item->setProperty ("id", camera.id);
+            item->setProperty ("name", camera.name);
+            list.add (juce::var (item));
+        }
+        return juce::var (list);
+    });
+    add ("useCamera", [this] (auto& a)
+    {
+        juce::String error;
+        processor.useCamera ((int) a[0] == 1 ? 1 : 0, a[1].toString(), error);
+        return juce::var (error);
+    });
 
     // Custom shaders
     add ("shaderLoad", [this] (auto& a)
@@ -769,12 +802,14 @@ juce::var LumenEditor::statusState() const
     state->setProperty ("oscConnected", processor.osc.isConnected());
     state->setProperty ("lastOsc", processor.osc.getLastMessage());
     state->setProperty ("popOut", popOutWindow != nullptr);
+    state->setProperty ("sidechain", processor.sidechainConnected.load());
 
     auto& media = processor.media;
     auto* mediaInfo = new juce::DynamicObject();
     mediaInfo->setProperty ("loaded", media.hasMedia());
-    mediaInfo->setProperty ("name",   media.hasMedia() ? media.getFile().getFileName() : juce::String());
-    mediaInfo->setProperty ("kind",   media.isModel() ? "Model" : media.isVideo() ? "Video" : "Image");
+    mediaInfo->setProperty ("name",   media.hasMedia() ? media.getDisplayName() : juce::String());
+    mediaInfo->setProperty ("kind",   media.isModel() ? "Model" : media.isCamera() ? "Camera" : media.isVideo() ? "Video" : "Image");
+    mediaInfo->setProperty ("camera", media.getCamera().id);
     mediaInfo->setProperty ("loading", media.getLoadingName());
     if (auto model = media.getModel())
         mediaInfo->setProperty ("triangles", (int) model->getNumTriangles());
@@ -782,6 +817,18 @@ juce::var LumenEditor::statusState() const
     mediaInfo->setProperty ("height", media.getSize().y);
     mediaInfo->setProperty ("error",  media.getLastError());
     state->setProperty ("media", juce::var (mediaInfo));
+
+    auto& layerB = processor.layerB;
+    auto* layerBInfo = new juce::DynamicObject();
+    layerBInfo->setProperty ("loaded",  layerB.hasMedia());
+    layerBInfo->setProperty ("name",    layerB.hasMedia() ? layerB.getDisplayName() : juce::String());
+    layerBInfo->setProperty ("kind",    layerB.isCamera() ? "Camera" : layerB.isVideo() ? "Video" : "Image");
+    layerBInfo->setProperty ("camera",  layerB.getCamera().id);
+    layerBInfo->setProperty ("loading", layerB.getLoadingName());
+    layerBInfo->setProperty ("width",   layerB.getSize().x);
+    layerBInfo->setProperty ("height",  layerB.getSize().y);
+    layerBInfo->setProperty ("error",   layerB.getLastError());
+    state->setProperty ("layerB", juce::var (layerBInfo));
 
     // Presets
     auto* preset = new juce::DynamicObject();
@@ -855,6 +902,9 @@ juce::var LumenEditor::statusState() const
     overlay->setProperty ("bold",       textStyle.bold);
     overlay->setProperty ("shadow",     textStyle.shadow);
     overlay->setProperty ("colour",     "#" + textStyle.colour.toDisplayString (false).toLowerCase());
+    overlay->setProperty ("cue",        processor.overlays.getCue());
+    overlay->setProperty ("cues",       processor.overlays.getNumCues());
+    overlay->setProperty ("colourMode", (int) processor.state.getRawParameterValue (Params::textColour)->load());
     state->setProperty ("overlay", juce::var (overlay));
 
     // Rendering
@@ -1099,6 +1149,33 @@ void LumenEditor::chooseMediaFile()
     {
         if (const auto file = chooser.getResult(); file.existsAsFile())
             processor.loadMedia (file);
+    });
+}
+
+juce::File LumenEditor::tourFile()
+{
+    return juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory)
+       #if JUCE_MAC
+        .getChildFile ("Application Support")
+       #endif
+        .getChildFile ("Lumen").getChildFile ("tour-seen.txt");
+}
+
+void LumenEditor::chooseLayerBFile()
+{
+    juce::StringArray patterns;
+    for (auto& extension : MediaSource::imageExtensions()) patterns.add ("*." + extension);
+    for (auto& extension : MediaSource::videoExtensions()) patterns.add ("*." + extension);
+
+    fileChooser = std::make_unique<juce::FileChooser> ("Choose an image or video for layer B",
+                                                       processor.layerB.getFile().getParentDirectory(),
+                                                       patterns.joinIntoString (";"));
+
+    fileChooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
+                              [this] (const juce::FileChooser& chooser)
+    {
+        if (const auto file = chooser.getResult(); file.existsAsFile())
+            processor.loadLayerB (file);
     });
 }
 

@@ -39,6 +39,14 @@ public:
 
     static bool isLookParameter (const juce::String& paramID);
 
+    // Which custom shader each slot holds is part of a look too (ids as CustomShaders uses
+    // them; empty for none). The processor connects these. Presets saved before shaders were
+    // kept leave the slots as they are.
+    using ShaderIds = std::array<juce::String, 3>;
+    std::function<ShaderIds()> getShaders;
+    std::function<void (const ShaderIds&)> setShaders;
+    std::optional<ShaderIds> shadersFor (const juce::String& name) const;
+
     using Values = std::map<juce::String, float>;   // parameter ID -> real (not 0..1) value
     Values capture() const;                                             // the current look
     std::optional<Values> valuesFor (const juce::String& name) const;   // a preset's look

@@ -101,13 +101,59 @@ void Overlays::setText (const TextStyle& newStyle)
     renderText();
 }
 
-void Overlays::renderText()
+juce::Array<juce::StringArray> Overlays::splitCues (const juce::String& text)
 {
     juce::StringArray lines;
-    lines.addLines (style.text);
-    while (! lines.isEmpty() && lines[lines.size() - 1].trim().isEmpty())
-        lines.remove (lines.size() - 1);
-    lines.removeRange (maxLines, lines.size());
+    lines.addLines (text);
+
+    juce::Array<juce::StringArray> cues;
+    juce::StringArray block;
+    for (auto& line : lines)
+    {
+        if (line.trim().isEmpty())
+        {
+            if (! block.isEmpty())
+                cues.add (block);
+            block.clear();
+        }
+        else if (block.size() < maxLines)
+        {
+            block.add (line);
+        }
+    }
+    if (! block.isEmpty())
+        cues.add (block);
+    return cues;
+}
+
+int Overlays::getNumCues() const
+{
+    return splitCues (style.text).size();
+}
+
+void Overlays::setCue (int newCue)
+{
+    const auto count = getNumCues();
+    newCue = count > 0 ? juce::jlimit (0, count - 1, newCue) : 0;
+    if (newCue == cue)
+        return;
+
+    cue = newCue;
+    renderText();
+}
+
+void Overlays::stepCue (int delta)
+{
+    const auto count = getNumCues();
+    if (count > 1)
+        setCue (((cue + delta) % count + count) % count);
+}
+
+void Overlays::renderText()
+{
+    const auto cues = splitCues (style.text);
+    cue = juce::jlimit (0, juce::jmax (0, cues.size() - 1), cue);
+    const auto lines = cues.isEmpty() ? juce::StringArray() : cues[cue];
 
     std::shared_ptr<Picture> picture;
 
@@ -121,7 +167,9 @@ void Overlays::renderText()
         float widest = 1.0f;
         for (auto& line : lines)
             widest = juce::jmax (widest, juce::GlyphArrangement::getStringWidth (font, line));
-        widest = juce::jmin (widest, 7800.0f);
+        // A little slack: measured to the pixel, a line can come out a hair wider when laid
+        // out, and would wrap onto a line the picture has no room for.
+        widest = juce::jmin (std::ceil (widest) + 12.0f, 7800.0f);
 
         const auto justification = style.align < 0 ? juce::Justification::left
                                  : style.align > 0 ? juce::Justification::right : juce::Justification::horizontallyCentred;
@@ -143,7 +191,7 @@ void Overlays::renderText()
             if (style.shadow)   // keeps light text readable over bright visuals
                 juce::DropShadow (juce::Colours::black.withAlpha (0.8f), 28, { 0, 6 }).drawForPath (g, path);
 
-            g.setColour (style.colour);
+            g.setColour (juce::Colours::white);   // tinted when drawn (its own colour, or the palette's)
             g.fillPath (path);
         }
 
@@ -156,4 +204,7 @@ void Overlays::renderText()
     const juce::SpinLock::ScopedLockType sl (lock);
     current.text = std::move (picture);
     current.textId = nextId++;
+    current.textColour = style.colour;
+    current.cue = cue;
+    current.numCues = cues.size();
 }

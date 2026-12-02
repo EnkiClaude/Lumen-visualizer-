@@ -22,6 +22,8 @@ public:
     {
         std::shared_ptr<const Picture> logo, text;
         juce::uint32 logoId = 0, textId = 0;   // change whenever the picture does
+        juce::Colour textColour { juce::Colours::white };   // the text is drawn white, then tinted
+        int cue = 0, numCues = 0;
     };
 
     struct TextStyle
@@ -47,6 +49,13 @@ public:
     void setText (const TextStyle&);
     const TextStyle& getTextStyle() const noexcept { return style; }
 
+    // Cues: the text's blocks, split at blank lines, shown one at a time (0-based).
+    static juce::Array<juce::StringArray> splitCues (const juce::String& text);
+    int getNumCues() const;
+    int getCue() const noexcept { return cue; }
+    void setCue (int);
+    void stepCue (int delta);   // wraps around
+
     static juce::StringArray logoExtensions();   // images, plus SVG
     static juce::String defaultFont();
 
@@ -60,5 +69,6 @@ private:
     Snapshot current;
     juce::File logoFile;
     TextStyle style;
+    int cue = 0;
     juce::uint32 nextId = 1;
 };

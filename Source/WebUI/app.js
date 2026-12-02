@@ -18,11 +18,16 @@ const native = Object.fromEntries(
    "previewToggle", "mutate", "deckSetPreset", "deckGrab", "crossfadeGo", "setSidebarZoom", "mapSurfaceSelect", "mapSurfaceAdd", "mapSurfaceRemove", "mapSurfaceSet", "mapSplit", "mapSetEnabled", "mapEdit", "mapReset", "mapSetCurved", "mapAddPoints", "mapClearPoints",
    "macroAssign", "macroSet", "macroRemove", "macroRename",
    "shaderLoad", "shaderChoose", "shaderRetry", "shaderQuality", "shaderSetInput", "shaderLibrary", "shaderReveal",
-   "gamepadEnable", "gamepadAdd", "gamepadRemove", "gamepadLearn", "gamepadReset", "gamepadSaveDefault", "gamepadSet", "logoChoose", "logoClear", "overlaySetText", "routeAdd", "mediaRecenter"]
+   "gamepadEnable", "gamepadAdd", "gamepadRemove", "gamepadLearn", "gamepadReset", "gamepadSaveDefault", "gamepadSet", "logoChoose", "logoClear", "overlaySetText", "routeAdd", "mediaRecenter",
+   "chooseLayerB", "clearLayerB", "cameraList", "useCamera", "textCue", "tourSeen", "tourDone"]
     .map((name) => [name, Juce.getNativeFunction(name)]));
 
 // Shorter labels than the host-facing parameter names, where those are long.
 const labels = {
+  layerBOpacity: "Opacity",
+  layerBZoom: "Zoom",
+  layerBX: "Position X",
+  layerBY: "Position Y",
   fallbackBpm: "Free BPM",
   onsetSensitivity: "Onset Sensitivity",
   colourCycle: "Colour Cycle",
@@ -35,6 +40,7 @@ const labels = {
   logoPulse: "Bass Pulse",
   textSize: "Size",
   textOpacity: "Opacity",
+  textReact: "React",
   stepsGlide: "Glide",
   particleGravity: "Gravity",
   particleFlow: "Flow",
@@ -503,6 +509,30 @@ function buildMedia() {
   $("#media-choose").onclick = () => native.chooseMedia();
   $("#media-clear").onclick = () => native.clearMedia();
 
+  // Layer B
+  $("#layerb-icon").innerHTML = icons.photo;
+  $("#layerb-choose").onclick = () => native.chooseLayerB();
+  $("#layerb-clear").onclick = () => native.clearLayerB();
+  bindSelect($("#layerb-blend"), "layerBBlend");
+  const centredB = new Set(["layerBZoom", "layerBX", "layerBY"]);
+  for (const id of ["layerBOpacity", "layerBZoom", "layerBX", "layerBY"])
+    $("#layerb-sliders").append(createSliderRow(id, { bipolar: centredB.has(id) }));
+
+  // Cameras: listed when a menu is opened (one may have been plugged in since).
+  for (const [select, layer] of [[$("#media-camera"), 0], [$("#layerb-camera"), 1]]) {
+    select.append(new Option("None", ""));
+    select.addEventListener("mousedown", refreshCameras);
+    select.addEventListener("focus", refreshCameras);
+    select.addEventListener("change", () => {
+      if (select.value === "") {
+        if (cameraOn[layer]) (layer === 0 ? native.clearMedia() : native.clearLayerB());
+        return;
+      }
+      native.useCamera(layer, select.value);
+    });
+  }
+  refreshCameras();
+
   // Files dropped on the web page can't be opened by path, so point people at the visuals.
   const zone = $("#media-drop");
   const isFileDrag = (event) => [...(event.dataTransfer?.types ?? [])].includes("Files");
@@ -519,7 +549,53 @@ function buildMedia() {
   });
 }
 
+// The camera menus: "None", then each camera; the one in use selected.
+let cameras = [];
+const cameraOn = ["", ""];
+
+function refreshCameras() {
+  native.cameraList().then((list) => {
+    cameras = list ?? [];
+    for (const [select, layer] of [[$("#media-camera"), 0], [$("#layerb-camera"), 1]]) {
+      const wanted = cameraOn[layer];
+      select.replaceChildren(new Option("None", ""), ...cameras.map((c) => new Option(c.name, c.id)));
+      if (cameras.length === 0) {
+        const none = new Option("No cameras found", "-");
+        none.disabled = true;
+        select.append(none);
+      }
+      select.value = wanted;
+    }
+  });
+}
+
+function showCamera(layer, id) {
+  cameraOn[layer] = id || "";
+  const select = layer === 0 ? $("#media-camera") : $("#layerb-camera");
+  if (document.activeElement !== select && select.value !== cameraOn[layer]) {
+    if (cameraOn[layer] && ![...select.options].some((o) => o.value === cameraOn[layer])) refreshCameras();
+    select.value = cameraOn[layer];
+  }
+}
+
+function applyLayerBStatus(layer) {
+  const zone = $("#layerb-drop");
+  const detail = $("#layerb-detail");
+  zone.classList.toggle("loaded", layer.loaded);
+  $("#layerb-icon").innerHTML = layer.kind === "Video" || layer.kind === "Camera" ? icons.video : icons.photo;
+  $("#layerb-name").textContent = layer.loading ? layer.loading : layer.loaded ? layer.name : "Empty";
+  $("#layerb-clear").disabled = !layer.loaded;
+  showCamera(1, layer.camera);
+
+  detail.classList.toggle("error", !!layer.error);
+  if (layer.error) detail.textContent = layer.error;
+  else if (layer.loading) detail.textContent = "Loading...";
+  else if (layer.loaded) detail.textContent = layer.width > 0 ? `${layer.kind}, ${layer.width} \u00d7 ${layer.height}` : `${layer.kind}, starting`;
+  else detail.textContent = "A second image, video or camera, mixed into the media.";
+}
+
 function applyMediaStatus(media) {
+  showCamera(0, media.camera);
   const zone = $("#media-drop");
   const detail = $("#media-detail");
   const isModel = media.loaded && media.kind === "Model";
@@ -1811,6 +1887,11 @@ function buildOverlays() {
   $$("[data-show]").forEach((button) => bindShowSwitch(button, button.dataset.show));
   bindSelect($("#logo-position"), "logoPosition");
   bindSelect($("#text-position"), "textPosition");
+  bindSelect($("#text-motion"), "textMotion");
+  bindSelect($("#text-colour-mode"), "textColour");
+  bindSelect($("#text-advance"), "textAdvance");
+  $("#text-cue-prev").onclick = () => native.textCue(-1);
+  $("#text-cue-next").onclick = () => native.textCue(1);
   $("#logo-choose").onclick = () => native.logoChoose();
   $("#logo-clear").onclick = () => native.logoClear().then(applyStatus);
 
@@ -1827,6 +1908,12 @@ function buildOverlays() {
 }
 
 function applyOverlayStatus(overlay, previewPaused) {
+  const cues = Math.max(1, overlay.cues ?? 1);
+  $("#text-cue-label").textContent = `Cue ${(overlay.cue ?? 0) + 1} of ${cues}`;
+  $("#text-cue-prev").disabled = cues < 2;
+  $("#text-cue-next").disabled = cues < 2;
+  $("#overlay-colour").hidden = (overlay.colourMode ?? 0) !== 0;
+
   $("#logo-name").textContent = overlay.logoError || (overlay.logo ? `${overlay.logo}, ${overlay.logoWidth} \u00d7 ${overlay.logoHeight}` : "No logo");
   $("#logo-name").classList.toggle("error", !!overlay.logoError);
   $("#logo-clear").disabled = !overlay.logo;
@@ -2164,7 +2251,10 @@ function applyStatus(status) {
   $("#osc-status").textContent = status.oscConnected ? "Listening" : "Port unavailable";
   $("#osc-last").textContent = status.lastOsc || "None yet";
   $("#popout-button").classList.toggle("on", status.popOut);
+  $("#sidechain-dot").className = "dot " + (status.sidechain ? "ok" : "");
+  $("#sidechain-status").textContent = status.sidechain ? "Connected: the SC cues follow it" : "Not connected";
   if (status.media) applyMediaStatus(status.media);
+  if (status.layerB) applyLayerBStatus(status.layerB);
   if (status.presets) applyLibraryStatus(status);
   if (status.syphon) applySyphonStatus(status.syphon);
   if (status.record) applyRecordStatus(status.record);
@@ -2209,7 +2299,7 @@ function groupOf(id) {
   if (/^shader/.test(id)) return "Shaders";
   if (/^mod\d/.test(id)) return "Routes";
   if (/^(lfo|step|env)/.test(id)) return "Modulators";
-  if (/^fx\d/.test(id) || id.startsWith("media") || id.startsWith("model")) return "Media";
+  if (/^fx\d/.test(id) || id.startsWith("media") || id.startsWith("model") || id.startsWith("layerB")) return "Media";
   if (["inputGain", "attack", "release", "onsetSensitivity", "fallbackBpm", "analyseBus"].includes(id)) return "Audio";
   if (id.startsWith("cycle") || id === "transition") return "Auto Cycle";
   if (id.startsWith("clip")) return "Library";
@@ -2218,7 +2308,7 @@ function groupOf(id) {
 
 const searchIndex = info.params.filter((p) => !/^lfo\dBipolar$/.test(p.id)).map((p) => {
   // Numbered controls (layers, routes) need their full name to make sense out of context.
-  const label = /^(fx|mod|lfo)\d|^model|^steps|^env|^particle/.test(p.id) ? p.name : nameOf(p.id);
+  const label = /^(fx|mod|lfo)\d|^model|^steps|^env|^particle|^layerB/.test(p.id) ? p.name : nameOf(p.id);
   return { id: p.id, label, group: groupOf(p.id), text: `${label} ${p.name} ${groupOf(p.id)}`.toLowerCase() };
 });
 const resultRows = new Map();   // built on first match, then reused
@@ -2468,8 +2558,74 @@ function init() {
     applySidebarZoom(state.sidebarZoom ?? 100);
   });
 
+  // The first time Lumen opens, a short tour of where things are.
+  $("#tour-start").onclick = () => startTour();
+  native.tourSeen().then((seen) => { if (!seen) startTour(); });
+
   // No browser context menu ("Reload" etc.) inside a plugin.
   document.addEventListener("contextmenu", (event) => event.preventDefault());
+}
+
+// ---------------------------------------------------------------------------
+// Tour: a few cards, each on a tab, pointing at what's there. Shown once, the first time
+// Lumen opens; again from Control > Sidebar > Take the tour.
+
+const tourSteps = [
+  { page: null, title: "Welcome to Lumen",
+    text: "Lumen turns the sound coming into it into visuals. This quick tour shows where everything is. It takes a minute, and you can leave it any time." },
+  { page: "visuals", title: "Visuals",
+    text: "Pick a <b>scene</b> (the pattern) and a <b>palette</b> (the colours). The sliders below shape it. Everything already moves with the music." },
+  { page: "library", title: "Library",
+    text: "<b>Presets</b> are complete looks: click one to switch. New here? Try the starters at the end of the list, like <b>Glass Tunnel</b> and <b>Spectrum Halo</b>. <b>Clips</b> are your own pictures and videos, to step through." },
+  { page: "perform", title: "Perform",
+    text: "For playing live: <b>Blackout</b>, the <b>Pads</b> (Strobe, Flash...), eight <b>Macro</b> knobs that each move several settings, and <b>Launch</b>, which makes changes wait for the next beat and fade in." },
+  { page: "media", title: "Media",
+    text: "Drop a photo, video or 3D model onto the visuals, or choose your <b>camera</b> (an iPhone nearby works too). <b>Layer B</b> mixes in a second one. <b>Effect Layers</b> add glitch, glow and more." },
+  { page: "shaders", title: "Shaders",
+    text: "Extra effects and pictures, made by others or by you (ISF files). <b>Quality: Auto</b> keeps things smooth on any Mac." },
+  { page: "modulation", title: "Routes",
+    text: "A route connects a sound (the bass, the kick, a sidechained track's <b>SC</b> cues...) to a setting, so it moves when that sound plays. A few are set up already." },
+  { page: "output", title: "Output",
+    text: "Open the <b>stage window</b> for a projector or second screen (the square button at the top, or double-click the visuals). Add your name or lyrics as <b>Text</b>, map onto surfaces, or <b>Record</b> a video." },
+  { page: null, title: "That's it",
+    text: "To find any control, type in the <b>search</b> box at the top. MIDI Learn (the knob button) puts any slider on your controller. You can take this tour again from <b>Control</b> &rsaquo; Sidebar." },
+];
+let tourIndex = -1;
+
+function startTour() {
+  tourIndex = 0;
+  if (!$("#tour")) {
+    const card = el("div", "tour-card");
+    card.id = "tour";
+    card.innerHTML = `<div class="tour-step" id="tour-step"></div><h3 id="tour-title"></h3><p id="tour-text"></p>
+      <div class="tour-buttons"><button class="push small" id="tour-skip">Skip</button><span></span>
+      <button class="push small" id="tour-back">Back</button><button class="push small primary" id="tour-next">Next</button></div>`;
+    document.body.append(card);
+    $("#tour-skip").onclick = endTour;
+    $("#tour-back").onclick = () => showTourStep(tourIndex - 1);
+    $("#tour-next").onclick = () => (tourIndex >= tourSteps.length - 1 ? endTour() : showTourStep(tourIndex + 1));
+  }
+  $("#tour").hidden = false;
+  showTourStep(0);
+}
+
+function showTourStep(index) {
+  tourIndex = Math.max(0, Math.min(tourSteps.length - 1, index));
+  const step = tourSteps[tourIndex];
+  $("#tour-step").textContent = `${tourIndex + 1} / ${tourSteps.length}`;
+  $("#tour-title").textContent = step.title;
+  $("#tour-text").innerHTML = step.text;
+  $("#tour-back").disabled = tourIndex === 0;
+  $("#tour-next").textContent = tourIndex === tourSteps.length - 1 ? "Done" : "Next";
+  $$("#tabs button").forEach((tab) => tab.classList.toggle("tour-target", tab.dataset.page === step.page));
+  if (step.page) $(`#tabs [data-page=${step.page}]`).click();
+}
+
+function endTour() {
+  $("#tour").hidden = true;
+  $$("#tabs button").forEach((tab) => tab.classList.remove("tour-target"));
+  tourIndex = -1;
+  native.tourDone();
 }
 
 init();

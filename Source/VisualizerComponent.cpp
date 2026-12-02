@@ -1029,6 +1029,70 @@ namespace
         }
     )";
 
+    // Layer B: a second picture mixed into layer A's, in A's own frame (upright, any black bars
+    // cropped away), so the media channel's zoom, spin, effects and trails then move both
+    // together. B fills the frame, keeping its proportions, at its own zoom and position.
+    const char* layerMixFragmentShader = R"(
+        uniform sampler2D uA;
+        uniform sampler2D uB;
+        uniform vec2  uSize;        // this picture's size in pixels (A's proportions)
+        uniform float uATurns;      // clockwise quarter turns to stand A upright
+        uniform vec4  uACrop;       // A without its black bars: left, top, right, bottom (0..1)
+        uniform float uBTurns;
+        uniform float uBAspect;     // B's width / height, upright
+        uniform float uBZoom;       // 0.5 fills the frame
+        uniform vec2  uBOffset;     // -0.5..0.5 of the frame
+        uniform float uBOpacity;
+        uniform float uBBlend;      // Params::layerBBlendNames
+
+        // Upright position (-0.5..0.5, y up) -> texture coordinate, as the media pass does.
+        vec2 turned (vec2 d, float turns)
+        {
+            for (int i = 0; i < 3; ++i)
+                if (float (i) < turns - 0.5)
+                    d = vec2 (-d.y, d.x);
+            return d;
+        }
+
+        float luma (vec3 c) { return dot (c, vec3 (0.299, 0.587, 0.114)); }
+
+        void main()
+        {
+            // Top row first, like the textures the media pass reads: y up, from the top.
+            vec2 st = gl_FragCoord.xy / uSize;
+            vec2 d = vec2 (st.x - 0.5, 0.5 - st.y);
+
+            vec2 da = turned (d, uATurns);
+            vec3 a = texture2D (uA, mix (uACrop.xy, uACrop.zw, vec2 (da.x + 0.5, 0.5 - da.y))).rgb;
+
+            float aspect = uSize.x / uSize.y;
+            vec2 p = (d - uBOffset) * vec2 (aspect, 1.0);
+            p /= pow (4.0, (uBZoom - 0.5) * 2.0);
+            float h = max (aspect / uBAspect, 1.0);   // B covers the frame
+            vec2 db = p / vec2 (h * uBAspect, h);
+            float inside = step (abs (db.x), 0.5) * step (abs (db.y), 0.5);
+            db = turned (db, uBTurns);
+            vec3 b = texture2D (uB, vec2 (db.x + 0.5, 0.5 - db.y)).rgb;
+
+            vec3 blended;
+            if (uBBlend < 0.5)      blended = b;                                   // Normal
+            else if (uBBlend < 1.5) blended = a + b;                               // Add
+            else if (uBBlend < 2.5) blended = 1.0 - (1.0 - a) * (1.0 - b);         // Screen
+            else if (uBBlend < 3.5) blended = a * b;                               // Multiply
+            else if (uBBlend < 4.5) blended = mix (2.0 * a * b, 1.0 - 2.0 * (1.0 - a) * (1.0 - b), step (0.5, a));   // Overlay
+            else if (uBBlend < 5.5) blended = abs (a - b);                         // Difference
+            else if (uBBlend < 6.5) blended = max (a, b);                          // Lighten
+            else if (uBBlend < 7.5) blended = min (a, b);                          // Darken
+            else                    blended = b;                                   // Luma Key: B's bright parts only
+
+            float alpha = clamp (uBOpacity, 0.0, 1.0) * inside;
+            if (uBBlend > 7.5)
+                alpha *= smoothstep (0.12, 0.4, luma (b));
+
+            gl_FragColor = vec4 (mix (a, clamp (blended, 0.0, 1.0), alpha), 1.0);
+        }
+    )";
+
     // The final picture: MilkDrop's composite stage (video echo, corner tint, filters), then
     // vignette and flash. This only changes what's shown, not the feedback.
     const char* presentFragmentShader = R"(
@@ -1181,22 +1245,49 @@ namespace
     const char* overlayVertexShader = R"(
         attribute vec2 position;
         uniform vec4 uRect;     // left, bottom, right, top in clip space
+        uniform float uAngle;   // turned about its centre (text Wobble)
+        uniform float uAspect;  // the screen's width / height, so turning keeps its shape
         varying vec2 vUv;
         void main()
         {
             vec2 t = position * 0.5 + 0.5;
             vUv = vec2 (t.x, 1.0 - t.y);   // pictures are stored top row first
-            gl_Position = vec4 (mix (uRect.xy, uRect.zw, t), 0.0, 1.0);
+            vec2 p = mix (uRect.xy, uRect.zw, t);
+            vec2 centre = (uRect.xy + uRect.zw) * 0.5;
+            vec2 q = (p - centre) * vec2 (uAspect, 1.0);
+            q = mat2 (cos (uAngle), sin (uAngle), -sin (uAngle), cos (uAngle)) * q;
+            gl_Position = vec4 (centre + q / vec2 (uAspect, 1.0), 0.0, 1.0);
         }
     )";
 
     const char* overlayFragmentShader = R"(
         uniform sampler2D uImage;
         uniform float uOpacity;
+        uniform vec3  uTint;     // text: drawn white, so this is its colour (shadows stay dark)
+        uniform float uGlitch;   // text Glitch: slices jump sideways, colours split
+        uniform float uSeed;
         varying vec2 vUv;
         void main()
         {
-            gl_FragColor = texture2D (uImage, vUv) * uOpacity;
+            vec2 uv = vUv;
+            vec4 c;
+            if (uGlitch > 0.001)
+            {
+                float slice = floor (uv.y * 14.0);
+                float h = fract (sin (slice * 12.9898 + uSeed * 78.233) * 43758.5453);
+                if (h > 0.55)
+                    uv.x += (h - 0.775) * uGlitch * 0.6;
+                float split = uGlitch * 0.025;
+                c = texture2D (uImage, uv);
+                vec4 r = texture2D (uImage, uv + vec2 (split, 0.0));
+                vec4 b = texture2D (uImage, uv - vec2 (split, 0.0));
+                c = vec4 (r.r, c.g, b.b, max (c.a, max (r.a, b.a)));
+            }
+            else
+            {
+                c = texture2D (uImage, uv);
+            }
+            gl_FragColor = vec4 (c.rgb * uTint, c.a) * uOpacity;
         }
     )";
 
@@ -1818,6 +1909,16 @@ void VisualizerComponent::filesDropped (const juce::StringArray& files, int, int
 
     const juce::File file (files[0]);
 
+    // Held Option (Alt): onto layer B instead.
+    if (juce::ModifierKeys::getCurrentModifiersRealtime().isAltDown())
+    {
+        if (processor.loadLayerB (file))
+            showMessage ("Layer B: " + file.getFileName());
+        else
+            showMessage ("Couldn't load " + file.getFileName() + " on layer B: " + processor.layerB.getLastError());
+        return;
+    }
+
     if (processor.loadMedia (file))
         showMessage (file.getFileName());
     else
@@ -2003,6 +2104,7 @@ void VisualizerComponent::newOpenGLContextCreated()
     handleShader  = buildProgram (context, handleFragmentShader);
     mediaShader   = buildProgram (context, (juce::String ("#define MEDIA_PASS 1\n") + sceneFragmentShader).toRawUTF8());
     compositeShader = buildProgram (context, compositeFragmentShader);
+    layerMixShader  = buildProgram (context, layerMixFragmentShader);
     transitionShader = buildProgram (context, transitionFragmentShader);
     setShaderError (shaderErrorLog);
 
@@ -2041,6 +2143,14 @@ void VisualizerComponent::openGLContextClosing()
     mediaFrameId = 0;
     mediaWidth = mediaHeight = 0;
 
+    if (layerBTexture != 0) glDeleteTextures (1, &layerBTexture);
+    if (layerMixTexture != 0) glDeleteTextures (1, &layerMixTexture);
+    if (layerMixFramebuffer != 0) glDeleteFramebuffers (1, &layerMixFramebuffer);
+    layerBTexture = layerMixTexture = layerMixFramebuffer = 0;
+    layerBFrameId = 0;
+    layerBWidth = layerBHeight = layerMixWidth = layerMixHeight = 0;
+    layerMixShader.reset();
+
     syphon.stop();
     releaseReadback();
     releaseOutputTarget();
@@ -2061,13 +2171,17 @@ void VisualizerComponent::openGLContextClosing()
     modelIndexCount = 0;
     modelShader.reset();
 
-    for (auto* texture : { &logoTexture, &textTexture })
+    for (auto* texture : { &logoTexture, &textTexture, &previousTextTexture })
     {
         if (*texture != 0)
             glDeleteTextures (1, texture);
         *texture = 0;
     }
     logoTextureId = textTextureId = 0;
+    shownTextPicture.reset();
+    previousTextPicture.reset();
+    shownTextCue = -1;
+    cueFade = 1.0f;
     overlayShader.reset();
     mapShader.reset();
     handleShader.reset();
@@ -2196,7 +2310,7 @@ void VisualizerComponent::releaseModelTarget()
 }
 
 // Draws the 3D model into its own buffer. Leaves that buffer bound.
-void VisualizerComponent::renderModel (int width, int height, const std::array<float, Params::numVisuals>& v, float dt)
+void VisualizerComponent::renderModel (int width, int height, const std::array<float, Params::numVisuals>& v, float)
 {
     using namespace Params;
 
@@ -2324,6 +2438,43 @@ void VisualizerComponent::updateMediaTexture()
         glBindTexture (GL_TEXTURE_2D, 0);
 
         updateBarDetection (frame, media.getLoadCount());
+    });
+}
+
+void VisualizerComponent::updateLayerBTexture()
+{
+    auto& layer = processor.layerB;
+    layer.update();
+
+    layer.uploadIfChanged (layerBFrameId, [this] (const MediaFrame& frame)
+    {
+        if (frame.width == 0 || frame.pixels.empty())
+        {
+            layerBWidth = layerBHeight = 0;
+            return;
+        }
+
+        if (layerBTexture == 0)
+        {
+            glGenTextures (1, &layerBTexture);
+            glBindTexture (GL_TEXTURE_2D, layerBTexture);
+            glTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+            glTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+            glTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_MIRRORED_REPEAT);
+            glTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_MIRRORED_REPEAT);
+        }
+
+        glBindTexture (GL_TEXTURE_2D, layerBTexture);
+        glPixelStorei (GL_UNPACK_ALIGNMENT, 4);
+        if (frame.width == layerBWidth && frame.height == layerBHeight)
+            glTexSubImage2D (GL_TEXTURE_2D, 0, 0, 0, frame.width, frame.height, GL_BGRA, bgraPixels, frame.pixels.data());
+        else
+            glTexImage2D (GL_TEXTURE_2D, 0, GL_RGBA8, frame.width, frame.height, 0, GL_BGRA, bgraPixels, frame.pixels.data());
+
+        layerBWidth = frame.width;
+        layerBHeight = frame.height;
+        layerBTurns = frame.quarterTurns;
+        glBindTexture (GL_TEXTURE_2D, 0);
     });
 }
 
@@ -2611,6 +2762,7 @@ void VisualizerComponent::renderOpenGL()
     // the same at any frame rate. Capped, so a stall doesn't throw the picture.
     const auto frameScale = juce::jlimit (0.25f, 3.0f, dt * 60.0f);
     updateMediaTexture();
+    updateLayerBTexture();
 
     // Perform pads and blackout. The pads act on the finished picture, so they hit the scene,
     // media and trails alike; Zoom Punch and White Flash ease off when released.
@@ -2726,8 +2878,10 @@ void VisualizerComponent::renderOpenGL()
         // The media channel's inputs: the picture, video frame or model, and its proportions.
         const auto mediaMode = (int) processor.state.getRawParameterValue (Params::mediaMode)->load();
         const auto rotate = (int) processor.state.getRawParameterValue (Params::mediaRotate)->load();
-        const auto turns = ((showModel ? 0 : mediaFileTurns) + rotate) % 4;
-        const auto hasFrame = showModel || (processor.media.hasMedia() && mediaWidth > 0);
+        auto turns = ((showModel ? 0 : mediaFileTurns) + rotate) % 4;
+        const auto hasA = showModel || (processor.media.hasMedia() && mediaWidth > 0);
+        const auto hasB = processor.layerB.hasMedia() && layerBWidth > 0 && layerBTexture != 0;
+        const auto hasFrame = hasA || hasB;
         const auto showMedia = hasFrame && mediaMode != mediaOff && mediaShader != nullptr && compositeShader != nullptr;
         const auto showScene = ! showMedia || mediaMode == mediaOverScene;
 
@@ -2736,9 +2890,74 @@ void VisualizerComponent::renderOpenGL()
         const auto pictureWidth  = showModel ? (float) width  : (float) mediaWidth;
         const auto pictureHeight = showModel ? (float) height : (float) mediaHeight;
         const auto autoCrop = processor.state.getRawParameterValue (Params::mediaAutoCrop)->load() > 0.5f;
-        const auto crop = (showModel || ! autoCrop) ? juce::Rectangle<float> (0.0f, 0.0f, 1.0f, 1.0f) : mediaContent;
-        const auto croppedWidth  = pictureWidth  * crop.getWidth();
-        const auto croppedHeight = juce::jmax (1.0f, pictureHeight * crop.getHeight());
+        auto crop = (showModel || ! autoCrop) ? juce::Rectangle<float> (0.0f, 0.0f, 1.0f, 1.0f) : mediaContent;
+        auto croppedWidth  = pictureWidth  * crop.getWidth();
+        auto croppedHeight = juce::jmax (1.0f, pictureHeight * crop.getHeight());
+        juce::uint32 pictureTexture = showModel ? modelTarget.texture : mediaTexture;
+
+        if (showMedia && hasB && ! hasA)
+        {
+            // Only layer B: it's the picture.
+            pictureTexture = layerBTexture;
+            turns = (layerBTurns + rotate) % 4;
+            crop = { 0.0f, 0.0f, 1.0f, 1.0f };
+            croppedWidth = (float) layerBWidth;
+            croppedHeight = (float) juce::jmax (1, layerBHeight);
+        }
+        else if (showMedia && hasB && layerMixShader != nullptr)
+        {
+            // --- Pass 1a: layer B mixed into A's picture, upright and cropped, at A's proportions
+            auto mixWidth  = turns % 2 == 0 ? croppedWidth : croppedHeight;
+            auto mixHeight = turns % 2 == 0 ? croppedHeight : croppedWidth;
+            const auto shrink = juce::jmin (1.0f, 1920.0f / juce::jmax (mixWidth, mixHeight));
+            const auto mw = juce::jmax (16, juce::roundToInt (mixWidth * shrink));
+            const auto mh = juce::jmax (16, juce::roundToInt (mixHeight * shrink));
+
+            if (mw != layerMixWidth || mh != layerMixHeight || layerMixFramebuffer == 0)
+            {
+                if (layerMixTexture == 0) glGenTextures (1, &layerMixTexture);
+                if (layerMixFramebuffer == 0) glGenFramebuffers (1, &layerMixFramebuffer);
+                glBindTexture (GL_TEXTURE_2D, layerMixTexture);
+                glTexImage2D (GL_TEXTURE_2D, 0, GL_RGBA8, mw, mh, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+                glTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+                glTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+                glTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_MIRRORED_REPEAT);
+                glTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_MIRRORED_REPEAT);
+                glBindFramebuffer (GL_FRAMEBUFFER, layerMixFramebuffer);
+                glFramebufferTexture2D (GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, layerMixTexture, 0);
+                layerMixWidth = mw;
+                layerMixHeight = mh;
+            }
+
+            glBindFramebuffer (GL_FRAMEBUFFER, layerMixFramebuffer);
+            glViewport (0, 0, mw, mh);
+            glActiveTexture (GL_TEXTURE1);
+            glBindTexture (GL_TEXTURE_2D, layerBTexture);
+            glActiveTexture (GL_TEXTURE0);
+            glBindTexture (GL_TEXTURE_2D, pictureTexture);
+
+            const auto bTurns = layerBTurns % 4;
+            layerMixShader->use();
+            layerMixShader->setUniform ("uA", 0);
+            layerMixShader->setUniform ("uB", 1);
+            layerMixShader->setUniform ("uSize", (GLfloat) mw, (GLfloat) mh);
+            layerMixShader->setUniform ("uATurns", (GLfloat) turns);
+            layerMixShader->setUniform ("uACrop", crop.getX(), crop.getY(), crop.getRight(), crop.getBottom());
+            layerMixShader->setUniform ("uBTurns", (GLfloat) bTurns);
+            layerMixShader->setUniform ("uBAspect", bTurns % 2 == 0 ? (float) layerBWidth / (float) juce::jmax (1, layerBHeight)
+                                                                    : (float) layerBHeight / (float) juce::jmax (1, layerBWidth));
+            layerMixShader->setUniform ("uBZoom", v[layerBZoom]);
+            layerMixShader->setUniform ("uBOffset", v[layerBX] - 0.5f, v[layerBY] - 0.5f);
+            layerMixShader->setUniform ("uBOpacity", v[layerBOpacity]);
+            layerMixShader->setUniform ("uBBlend", processor.state.getRawParameterValue (Params::layerBBlend)->load());
+            drawQuad();
+
+            pictureTexture = layerMixTexture;
+            turns = 0;
+            crop = { 0.0f, 0.0f, 1.0f, 1.0f };
+            croppedWidth = (float) mw;
+            croppedHeight = (float) mh;
+        }
 
         const auto layers = processor.getEffectLayers();
         std::array<GLfloat, Params::numEffectLayers> layerTypes, layerAmounts;
@@ -2827,7 +3046,7 @@ void VisualizerComponent::renderOpenGL()
             glBindFramebuffer (GL_FRAMEBUFFER, mediaDest.framebuffer);
             glViewport (0, 0, width, height);
             glActiveTexture (GL_TEXTURE1);
-            glBindTexture (GL_TEXTURE_2D, showModel ? modelTarget.texture : mediaTexture);
+            glBindTexture (GL_TEXTURE_2D, pictureTexture);
             glActiveTexture (GL_TEXTURE0);
             glBindTexture (GL_TEXTURE_2D, mediaSource.texture);
 
@@ -3399,7 +3618,21 @@ void VisualizerComponent::drawOverlays (int width, int height, float dt)
     };
 
     upload (logoTexture, logoTextureId, snapshot.logoId, snapshot.logo.get());
+
+    // A new cue crossfades from the one before; other changes (typing, a new font) are instant.
+    if (snapshot.textId != textTextureId)
+    {
+        if (snapshot.cue != shownTextCue && shownTextPicture != nullptr && snapshot.text != nullptr && textTexture != 0)
+        {
+            std::swap (textTexture, previousTextTexture);
+            previousTextPicture = shownTextPicture;
+            cueFade = 0.0f;
+        }
+        shownTextCue = snapshot.cue;
+        shownTextPicture = snapshot.text;
+    }
     upload (textTexture, textTextureId, snapshot.textId, snapshot.text.get());
+    cueFade = juce::jmin (1.0f, cueFade + dt / 0.35f);
 
     // Sizes in pixels: the logo by its height, the text by its line height.
     const auto W = (float) width, H = (float) height;
@@ -3415,13 +3648,17 @@ void VisualizerComponent::drawOverlays (int width, int height, float dt)
         logoSize = { w, h };
     }
 
-    if (snapshot.text != nullptr)
+    auto sizeOfText = [&] (const Overlays::Picture& picture)
     {
-        const auto& f = snapshot.text->frame;
-        const auto scale = H * (0.02f + param (Params::textSize) * 0.18f) / juce::jmax (1.0f, snapshot.text->lineHeight);
-        textSize = { (float) f.width * scale, (float) f.height * scale };
-        if (textSize.x > W) textSize *= W / textSize.x;
-    }
+        const auto& f = picture.frame;
+        const auto scale = H * (0.02f + param (Params::textSize) * 0.18f) / juce::jmax (1.0f, picture.lineHeight);
+        juce::Point<float> size { (float) f.width * scale, (float) f.height * scale };
+        if (size.x > W) size *= W / size.x;
+        return size;
+    };
+
+    if (snapshot.text != nullptr)
+        textSize = sizeOfText (*snapshot.text);
 
     // Place each in its corner/edge; if both share a position, stack them (logo first,
     // or above the text at the bottom).
@@ -3464,13 +3701,77 @@ void VisualizerComponent::drawOverlays (int width, int height, float dt)
     const auto pulse = 1.0f + param (Params::logoPulse) * 0.3f * processor.analyzer.getSource (Params::srcLow);
     logoRect = logoRect.withSizeKeepingCentre (logoRect.getWidth() * pulse, logoRect.getHeight() * pulse);
 
+    // The text's Motion, by React: pushed by the music.
+    using namespace Params;
+    const auto motion = (int) param (Params::textMotion);
+    const auto react = param (Params::textReact);
+    auto& audio = processor.analyzer;
+    float textScale = 1.0f, textAngle = 0.0f, glitch = 0.0f, flicker = 1.0f;
+    juce::Point<float> textShift;
+
+    switch (motion)
+    {
+        case motionPulse:   textScale = 1.0f + react * 0.45f * audio.getSource (srcLow); break;
+        case motionBounce:
+        {
+            const auto k = 1.0f - audio.getSource (srcBeat);   // up on the beat, falling back
+            textShift.y = -react * H * 0.06f * k * k * k;
+            break;
+        }
+        case motionWobble:
+            textAngle = (float) std::sin (realTime * 1.6) * react * 0.14f;
+            textShift.x = (float) std::sin (realTime * 0.9) * react * W * 0.01f;
+            break;
+        case motionShake:
+        {
+            const auto hit = audio.getSource (srcOnset);
+            textShift = { (overlayRandom.nextFloat() - 0.5f) * react * H * 0.05f * hit,
+                          (overlayRandom.nextFloat() - 0.5f) * react * H * 0.05f * hit };
+            break;
+        }
+        case motionGlitch:
+            glitch = react * juce::jmax (audio.getSource (srcOnset), audio.getDrum (AudioAnalyzer::snare));
+            if (glitch > 0.05f)
+                glitchSeed = overlayRandom.nextFloat() * 100.0f;
+            break;
+        case motionFlicker:
+            flicker = 1.0f - react * 0.9f * audio.getSource (srcHigh) * overlayRandom.nextFloat();
+            break;
+        default: break;
+    }
+
+    // Colour: its own, or from the palette (the brightest colour, or cycling through them),
+    // brightened so it stays readable.
+    auto tint = snapshot.textColour;
+    if (const auto mode = (int) param (Params::textColour); mode > 0)
+    {
+        juce::Vector3D<float> c;
+        if (mode == 1)
+        {
+            auto best = -1.0f;
+            for (auto& stop : paletteShown)
+                if (const auto luma = stop.x * 0.3f + stop.y * 0.6f + stop.z * 0.1f; luma > best) { best = luma; c = stop; }
+        }
+        else
+        {
+            const auto position = (float) std::fmod (realTime * 0.12, 1.0) * (float) paletteShown.size();
+            const auto i = (int) position % (int) paletteShown.size();
+            const auto& a = paletteShown[(size_t) i];
+            const auto& b = paletteShown[(size_t) ((i + 1) % (int) paletteShown.size())];
+            c = a + (b - a) * (position - std::floor (position));
+        }
+        const auto peak = juce::jmax (0.05f, c.x, c.y, c.z);
+        tint = juce::Colour::fromFloatRGBA (c.x / peak, c.y / peak, c.z / peak, 1.0f);
+    }
+
     glEnable (GL_BLEND);
     glBlendFunc (GL_ONE, GL_ONE_MINUS_SRC_ALPHA);   // premultiplied alpha
     glActiveTexture (GL_TEXTURE0);
     overlayShader->use();
     overlayShader->setUniform ("uImage", 0);
+    overlayShader->setUniform ("uAspect", W / H);
 
-    auto draw = [&] (juce::uint32 texture, juce::Rectangle<float> r, float opacity)
+    auto draw = [&] (juce::uint32 texture, juce::Rectangle<float> r, float opacity, juce::Colour colour, float turn, float glitchAmount)
     {
         if (texture == 0 || opacity <= 0.0f || r.isEmpty())
             return;
@@ -3479,11 +3780,34 @@ void VisualizerComponent::drawOverlays (int width, int height, float dt)
         overlayShader->setUniform ("uRect", r.getX() / W * 2.0f - 1.0f, 1.0f - r.getBottom() / H * 2.0f,
                                             r.getRight() / W * 2.0f - 1.0f, 1.0f - r.getY() / H * 2.0f);
         overlayShader->setUniform ("uOpacity", opacity);
+        overlayShader->setUniform ("uTint", colour.getFloatRed(), colour.getFloatGreen(), colour.getFloatBlue());
+        overlayShader->setUniform ("uAngle", turn);
+        overlayShader->setUniform ("uGlitch", glitchAmount);
+        overlayShader->setUniform ("uSeed", glitchSeed);
         drawQuad();
     };
 
-    if (snapshot.logo != nullptr) draw (logoTexture, logoRect, visible * logoFade * param (Params::logoOpacity));
-    if (snapshot.text != nullptr) draw (textTexture, textRect, visible * textFade * param (Params::textOpacity));
+    if (snapshot.logo != nullptr)
+        draw (logoTexture, logoRect, visible * logoFade * param (Params::logoOpacity), juce::Colours::white, 0.0f, 0.0f);
+
+    if (snapshot.text != nullptr)
+    {
+        const auto opacity = visible * textFade * param (Params::textOpacity) * flicker;
+        auto moved = [&] (juce::Rectangle<float> r)
+        {
+            return r.withSizeKeepingCentre (r.getWidth() * textScale, r.getHeight() * textScale) + textShift;
+        };
+
+        // The cue before, fading out where it was (same position, its own size)
+        if (cueFade < 1.0f && previousTextPicture != nullptr)
+        {
+            const auto size = sizeOfText (*previousTextPicture);
+            const auto previousRect = juce::Rectangle<float> (size.x, size.y).withCentre (textRect.getCentre());
+            draw (previousTextTexture, moved (previousRect), opacity * (1.0f - cueFade), tint, textAngle, glitch);
+        }
+
+        draw (textTexture, moved (textRect), opacity * cueFade, tint, textAngle, glitch);
+    }
 
     glDisable (GL_BLEND);
 }

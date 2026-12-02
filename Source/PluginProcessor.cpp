@@ -12,6 +12,11 @@ LumenProcessor::LumenProcessor()
                   state.getRawParameterValue (Params::release),
                   state.getRawParameterValue (Params::sensitivity),
                   state.getRawParameterValue (Params::fallbackBpm) }),
+      sideAnalyzer ({ state.getRawParameterValue (Params::inputGain),
+                      state.getRawParameterValue (Params::attack),
+                      state.getRawParameterValue (Params::release),
+                      state.getRawParameterValue (Params::sensitivity),
+                      state.getRawParameterValue (Params::fallbackBpm) }),
       midiLearn (*this),
       osc (state)
 {
@@ -36,6 +41,24 @@ LumenProcessor::LumenProcessor()
         layerSources[(size_t) l] = state.getRawParameterValue (Params::layerSource (l));
         layerDepths[(size_t) l]  = state.getRawParameterValue (Params::layerDepth (l));
     }
+
+    // A look includes which custom shader each slot holds.
+    presets.getShaders = [this]
+    {
+        PresetManager::ShaderIds ids;
+        for (int slot = 0; slot < (int) ids.size(); ++slot)
+            ids[(size_t) slot] = shaders.getSlot (slot).id;
+        return ids;
+    };
+    presets.setShaders = [this] (const PresetManager::ShaderIds& ids)
+    {
+        for (int slot = 0; slot < (int) ids.size(); ++slot)
+        {
+            juce::String error;
+            if (ids[(size_t) slot].isEmpty() || ! shaders.load (slot, ids[(size_t) slot], error))
+                shaders.clear (slot);
+        }
+    };
 
     setOscPort (defaultOscPort);
     osc.onCommand = [this] (const juce::String& command, const juce::OSCMessage& message) { handleOscCommand (command, message); };
@@ -72,6 +95,7 @@ bool LumenProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
 void LumenProcessor::prepareToPlay (double sampleRate, int)
 {
     analyzer.prepare (sampleRate);
+    sideAnalyzer.prepare (sampleRate);
     recorder.prepareAudio (sampleRate);
 }
 
@@ -120,12 +144,17 @@ void LumenProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiB
     }
 
     // Choose what to analyse: main input, or the sidechain if it's selected and connected.
-    const auto useSidechain = analyseBusParam->load() > 0.5f
-                           && getBusCount (true) > 1
-                           && getBus (true, 1)->isEnabled();
+    // A connected sidechain is also always heard by its own analyser, for the SC cues, so one
+    // track (say the kick) can drive some settings while the whole mix drives the rest.
+    const auto sidechain = getBusCount (true) > 1 && getBus (true, 1)->isEnabled()
+                        && getBus (true, 1)->getNumberOfChannels() > 0;
+    sidechainConnected.store (sidechain);
+    const auto useSidechain = sidechain && analyseBusParam->load() > 0.5f;
 
     analyzer.pushSamples (useSidechain ? getBusBuffer (buffer, true, 1)
                                        : getBusBuffer (buffer, true, 0));
+    if (sidechain)
+        sideAnalyzer.pushSamples (getBusBuffer (buffer, true, 1));
 
     // Recordings get the audio passing through (or the mic, in the standalone app).
     recorder.pushAudio (getBusBuffer (buffer, true, 0));
@@ -144,6 +173,15 @@ float LumenProcessor::getSourceValue (int source, bool bothWays) const
     if (Params::isGamepadSource (source))   // sticks rest in the middle: "both ways" swings around it
     {
         const auto value = gamepad.getAxisSource (source - Params::srcStickLX);
+        return bothWays ? value * 2.0f - 1.0f : value;
+    }
+
+    if (Params::isSideSource (source))
+    {
+        const auto value = ! sidechainConnected.load() ? 0.0f
+                         : source >= Params::srcSideKick ? sideAnalyzer.getDrum (source - Params::srcSideKick)
+                         : sideAnalyzer.getSource (source == Params::srcSideHit ? Params::srcOnset
+                                                                                : Params::srcLevel + (source - Params::srcSideLevel));
         return bothWays ? value * 2.0f - 1.0f : value;
     }
 
@@ -503,8 +541,27 @@ void LumenProcessor::handleOscCommand (const juce::String& command, const juce::
     const auto number = message.isEmpty() ? 0 : message[0].isInt32()   ? message[0].getInt32()
                                               : message[0].isFloat32() ? juce::roundToInt (message[0].getFloat32()) : 0;
 
+    // A camera by part of its name, or its number in the list (from 1).
+    auto cameraCommand = [&] (int layer)
+    {
+        const auto cameras = listCameras();
+        juce::String id;
+        for (size_t i = 0; i < cameras.size(); ++i)
+            if (hasString ? cameras[i].name.containsIgnoreCase (message[0].getString()) : (int) i == number - 1)
+                id = cameras[i].id;
+        juce::String error;
+        if (id.isEmpty())
+            (layer == 0 ? media : layerB).setLoadError ("No camera like that");
+        else
+            useCamera (layer, id, error);
+    };
+
     if      (command == "media/load" && hasString)  loadMedia (juce::File (message[0].getString()));
     else if (command == "media/clear")              clearMedia();
+    else if (command == "media/camera")             cameraCommand (0);
+    else if (command == "media/b/load" && hasString) loadLayerB (juce::File (message[0].getString()));
+    else if (command == "media/b/clear")            clearLayerB();
+    else if (command == "media/b/camera")           cameraCommand (1);
     else if (command == "media/recenter")           recenterMedia();
     else if (command == "clip/load")                launchClip (number - 1);   // clips are numbered from 1
     else if (command == "clip/next")                launchClipStep (1);
@@ -526,6 +583,9 @@ void LumenProcessor::handleOscCommand (const juce::String& command, const juce::
         style.text = message[0].getString().replace ("\\n", "\n");   // "\n" in the string starts a new line
         setOverlayText (style);
     }
+    else if (command == "overlay/text/next")        overlays.stepCue (1);
+    else if (command == "overlay/text/prev")        overlays.stepCue (-1);
+    else if (command == "overlay/text/cue")         overlays.setCue (number - 1);   // numbered from 1
     else if (command == "overlay/logo" && hasString)
     {
         juce::String error;
@@ -570,6 +630,106 @@ void LumenProcessor::clearMedia()
 {
     ++mediaLoadGeneration;   // drop any model still loading
     media.clear();
+}
+
+bool LumenProcessor::loadLayerB (const juce::File& file)
+{
+    const auto generation = ++layerBLoadGeneration;
+
+    if (ModelLoader::isModelFile (file))
+    {
+        layerB.setLoadError (file.getFileName() + ": 3D models go on layer A");
+        return false;
+    }
+
+    if (! MediaCache::isCacheable (file))   // video
+    {
+        juce::String error;
+        if (! layerB.load (file, error))
+            return false;
+        if ((int) state.getRawParameterValue (Params::mediaMode)->load() == Params::mediaOff)
+            setChoice (Params::mediaMode, Params::mediaOnly);
+        return true;
+    }
+
+    auto show = [this] (const MediaCache::Item& item, const juce::File& f)
+    {
+        layerB.setImage (item.image, f);
+        if ((int) state.getRawParameterValue (Params::mediaMode)->load() == Params::mediaOff)
+            setChoice (Params::mediaMode, Params::mediaOnly);
+    };
+
+    if (auto item = cache.find (file))
+    {
+        show (*item, file);
+        return true;
+    }
+
+    if (! file.existsAsFile())
+    {
+        layerB.setLoadError (file.getFileName() + ": File not found");
+        return false;
+    }
+
+    layerB.setLoading (file.getFileName());
+    juce::Thread::launch ([weak = juce::WeakReference<LumenProcessor> (this), file, generation, show]
+    {
+        juce::String error;
+        auto item = MediaCache::decode (file, error);
+
+        juce::MessageManager::callAsync ([weak, file, generation, item, error, show]
+        {
+            if (weak == nullptr)
+                return;
+            if (item.has_value())
+                weak->cache.insert (file, *item);
+            if (weak->layerBLoadGeneration != generation)
+                return;
+
+            if (! item.has_value() || item->image == nullptr)
+                weak->layerB.setLoadError (file.getFileName() + ": " + error);
+            else
+                show (*item, file);
+        });
+    });
+    return true;
+}
+
+void LumenProcessor::clearLayerB()
+{
+    ++layerBLoadGeneration;
+    layerB.clear();
+}
+
+bool LumenProcessor::useCamera (int layer, const juce::String& cameraId, juce::String& error)
+{
+    auto& target = layer == 0 ? media : layerB;
+    auto& other  = layer == 0 ? layerB : media;
+
+    if (other.isCamera() && other.getCamera().id == cameraId)
+    {
+        error = "That camera is already on layer " + juce::String (layer == 0 ? "B" : "A");
+        target.setLoadError (error);
+        return false;
+    }
+
+    for (const auto& camera : listCameras())
+    {
+        if (camera.id != cameraId)
+            continue;
+
+        ++(layer == 0 ? mediaLoadGeneration : layerBLoadGeneration);   // drop anything still loading
+        if (! target.loadCamera (camera, error))
+            return false;
+
+        if ((int) state.getRawParameterValue (Params::mediaMode)->load() == Params::mediaOff)
+            setChoice (Params::mediaMode, Params::mediaOnly);
+        return true;
+    }
+
+    error = "That camera isn't connected";
+    target.setLoadError (error);
+    return false;
 }
 
 void LumenProcessor::setOscPort (int port)
@@ -642,6 +802,8 @@ void LumenProcessor::performAction (const juce::String& action)
     else if (action == "nextClip")      launchClipStep (1);
     else if (action == "prevClip")      launchClipStep (-1);
     else if (action == "recenterMedia") recenterMedia();
+    else if (action == "nextTextCue")   overlays.stepCue (1);
+    else if (action == "prevTextCue")   overlays.stepCue (-1);
     else if (action == "recordToggle")  recorder.isRecording() ? recorder.stop() : (void) recorder.start();
     else if (action == "blackout")
     {
@@ -694,8 +856,29 @@ void LumenProcessor::timerCallback()
         style.align != (int) state.getRawParameterValue (Params::textPosition)->load() % 3 - 1)
         setOverlayText (style);
 
+    // Text cues: Next Cue steps on each press (MIDI-learned, OSC), Advance every few bars.
+    const auto nextCueHeld = state.getRawParameterValue (Params::textNextCue)->load() > 0.5f;
+    if (nextCueHeld && ! textNextCueHeld)
+        overlays.stepCue (1);
+    textNextCueHeld = nextCueHeld;
+
+    const auto advance = juce::jlimit (0, (int) std::size (Params::textAdvanceBars) - 1,
+                                       (int) state.getRawParameterValue (Params::textAdvance)->load());
+    if (advance > 0)
+    {
+        const auto index = barCounter (Params::textAdvanceBars[advance]);
+        if (lastTextAdvanceIndex >= 0 && index != lastTextAdvanceIndex)
+            overlays.stepCue (1);
+        lastTextAdvanceIndex = index;
+    }
+    else
+    {
+        lastTextAdvanceIndex = -1;
+    }
+
     // Video Speed: 0.5 = normal, 0 = about a third, 1 = about three times as fast
     media.setPlaybackRate (std::pow (2.0f, (getModulatedVisuals()[Params::videoSpeed] - 0.5f) * 3.0f));
+    layerB.setPlaybackRate (std::pow (2.0f, (getModulatedVisuals()[Params::videoSpeed] - 0.5f) * 3.0f));
 
     // Auto Cycle: a new scene / palette / look every N bars.
     const auto mode = (int) state.getRawParameterValue (Params::cycleMode)->load();
@@ -778,7 +961,10 @@ void LumenProcessor::getStateInformation (juce::MemoryBlock& destData)
     tree.appendChild (macros.toValueTree(), nullptr);
     tree.removeChild (tree.getChildWithName (CustomShaders::treeType), nullptr);
     tree.appendChild (shaders.toValueTree(), nullptr);
-    tree.setProperty ("mediaPath", media.hasMedia() ? media.getFile().getFullPathName() : juce::String(), nullptr);
+    tree.setProperty ("mediaPath", media.hasMedia() && ! media.isCamera() ? media.getFile().getFullPathName() : juce::String(), nullptr);
+    tree.setProperty ("mediaCamera", media.getCamera().id, nullptr);
+    tree.setProperty ("layerBPath", layerB.hasMedia() && ! layerB.isCamera() ? layerB.getFile().getFullPathName() : juce::String(), nullptr);
+    tree.setProperty ("layerBCamera", layerB.getCamera().id, nullptr);
     tree.setProperty ("preset", presets.getCurrentName(), nullptr);
     tree.setProperty ("syphon", syphonEnabled.load(), nullptr);
     tree.setProperty ("clipIndex", currentClip, nullptr);
@@ -795,6 +981,7 @@ void LumenProcessor::getStateInformation (juce::MemoryBlock& destData)
     const auto& textStyle = overlays.getTextStyle();
     tree.setProperty ("logoPath", overlays.getLogoFile().getFullPathName(), nullptr);
     tree.setProperty ("overlayText", textStyle.text, nullptr);
+    tree.setProperty ("overlayCue", overlays.getCue(), nullptr);
     tree.setProperty ("overlayFont", textStyle.font, nullptr);
     tree.setProperty ("overlayBold", textStyle.bold, nullptr);
     tree.setProperty ("overlayShadow", textStyle.shadow, nullptr);
@@ -891,6 +1078,7 @@ void LumenProcessor::setStateInformation (const void* data, int sizeInBytes)
     textStyle.shadow = (bool) tree.getProperty ("overlayShadow", true);
     textStyle.colour = juce::Colour::fromString ("ff" + tree.getProperty ("overlayColour", "ffffff").toString());
     const juce::File logoFile (tree.getProperty ("logoPath").toString());
+    const auto textCue = (int) tree.getProperty ("overlayCue", 0);
 
     cues.setTarget (tree.getProperty ("cueHost", "127.0.0.1").toString(), (int) tree.getProperty ("cuePort", CueSender::defaultPort));
     cues.setEnabled ((bool) tree.getProperty ("cueOut", false));
@@ -908,6 +1096,9 @@ void LumenProcessor::setStateInformation (const void* data, int sizeInBytes)
     // Reload the project's image/video if it's still there. Video playback must start on
     // the message thread, and some hosts restore state from another thread.
     const juce::File mediaFile (tree.getProperty ("mediaPath").toString());
+    const auto mediaCamera = tree.getProperty ("mediaCamera").toString();
+    const juce::File layerBFile (tree.getProperty ("layerBPath").toString());
+    const auto layerBCamera = tree.getProperty ("layerBCamera").toString();
     const auto presetName = tree.getProperty ("preset").toString();
     const auto clipIndex = (int) tree.getProperty ("clipIndex", -1);
 
@@ -920,12 +1111,13 @@ void LumenProcessor::setStateInformation (const void* data, int sizeInBytes)
     }
 
     auto restoreMedia = [weak = juce::WeakReference<LumenProcessor> (this), mediaFile, presetName, clipIndex, savedClips,
-                         savedTransitions, textStyle, logoFile]
+                         savedTransitions, textStyle, logoFile, mediaCamera, layerBFile, layerBCamera, textCue]
     {
         if (weak == nullptr)
             return;
 
         weak->setOverlayText (textStyle);
+        weak->overlays.setCue (textCue);
         juce::String logoError;
         if (logoFile.existsAsFile())
             weak->overlays.loadLogo (logoFile, logoError);
@@ -940,10 +1132,20 @@ void LumenProcessor::setStateInformation (const void* data, int sizeInBytes)
         weak->currentClip = juce::isPositiveAndBelow (clipIndex, savedClips.size()) ? clipIndex : -1;
         weak->preloadClips();
 
-        if (mediaFile.existsAsFile())
+        juce::String cameraError;
+        if (mediaCamera.isNotEmpty())
+            weak->useCamera (0, mediaCamera, cameraError);
+        else if (mediaFile.existsAsFile())
             weak->loadMedia (mediaFile, false);
         else
             weak->media.clear();
+
+        if (layerBCamera.isNotEmpty())
+            weak->useCamera (1, layerBCamera, cameraError);
+        else if (layerBFile.existsAsFile())
+            weak->loadLayerB (layerBFile);
+        else
+            weak->clearLayerB();
     };
 
     if (juce::MessageManager::existsAndIsCurrentThread())

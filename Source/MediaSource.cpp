@@ -73,6 +73,7 @@ bool MediaSource::load (const juce::File& newFile, juce::String& error)
 
     file = newFile;
     decoder = std::move (newDecoder);
+    camera = false;
     frame = {};   // filled when the first video frame arrives
     still.reset();
     model.reset();
@@ -89,6 +90,43 @@ bool MediaSource::load (const juce::File& newFile, juce::String& error)
     return true;
 }
 
+bool MediaSource::loadCamera (const CameraInfo& info, juce::String& error)
+{
+    auto newDecoder = openCamera (info.id, error);
+
+    const juce::ScopedLock sl (lock);
+    lastError = error;
+    if (newDecoder == nullptr)
+        return false;
+
+    file = juce::File();
+    cameraInfo = info;
+    decoder = std::move (newDecoder);
+    frame = {};   // filled when the first picture arrives
+    still.reset();
+    model.reset();
+    loadingName.clear();
+    modelLoaded = false;
+    video = true;
+    camera = true;
+    loaded = true;
+    ++frameId;
+    ++loadCount;
+    return true;
+}
+
+CameraInfo MediaSource::getCamera() const
+{
+    const juce::ScopedLock sl (lock);
+    return camera.load() ? cameraInfo : CameraInfo {};
+}
+
+juce::String MediaSource::getDisplayName() const
+{
+    const juce::ScopedLock sl (lock);
+    return camera.load() ? cameraInfo.name : file.getFileName();
+}
+
 void MediaSource::clear()
 {
     const juce::ScopedLock sl (lock);
@@ -97,6 +135,7 @@ void MediaSource::clear()
     still.reset();
     model.reset();
     file = juce::File();
+    camera = false;
     lastError.clear();
     loadingName.clear();
     loaded = false;
@@ -123,6 +162,7 @@ void MediaSource::setImage (std::shared_ptr<const MediaFrame> image, const juce:
     decoder.reset();
     frame = {};
     still = std::move (image);
+    camera = false;
     model.reset();
     file = newFile;
     lastError.clear();
@@ -141,6 +181,7 @@ void MediaSource::setModel (std::shared_ptr<const ModelMesh> newModel, const juc
     frame = {};
     still.reset();
     model = std::move (newModel);
+    camera = false;
     file = newFile;
     lastError.clear();
     loadingName.clear();

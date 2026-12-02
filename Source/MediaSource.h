@@ -22,6 +22,12 @@ public:
     virtual juce::String getError() const { return {}; }
 };
 
+// Cameras (Camera_mac.mm: built-in, USB and an iPhone through Continuity Camera). A camera
+// opens as a VideoDecoder that hands over its newest frame. Message thread.
+struct CameraInfo { juce::String id, name; };
+std::vector<CameraInfo> listCameras();
+std::unique_ptr<VideoDecoder> openCamera (const juce::String& id, juce::String& error);
+
 // Platform image decoding with better format support (HEIC, TIFF, WebP and EXIF rotation
 // on macOS). Returns false if the platform has no native decoder or it failed.
 bool loadImageNatively (const juce::File&, MediaFrame& frame, int maxSize);
@@ -42,6 +48,7 @@ public:
 
     // Message thread
     bool load (const juce::File& file, juce::String& error);
+    bool loadCamera (const CameraInfo&, juce::String& error);
     void clear();
     void setPlaybackRate (float rate);
 
@@ -60,6 +67,9 @@ public:
     bool hasMedia() const noexcept { return loaded.load(); }
     bool isVideo() const noexcept  { return video.load(); }
     bool isModel() const noexcept  { return modelLoaded.load(); }
+    bool isCamera() const noexcept { return camera.load(); }
+    CameraInfo getCamera() const;
+    juce::String getDisplayName() const;   // the file's name, or the camera's
     std::shared_ptr<const ModelMesh> getModel() const;
     juce::String getLastError() const;
     juce::Point<int> getSize() const;
@@ -93,7 +103,8 @@ private:
     juce::String lastError, loadingName;
     std::atomic<juce::uint64> frameId { 0 };
     std::atomic<juce::uint32> loadCount { 0 };
-    std::atomic<bool> loaded { false }, video { false }, modelLoaded { false };
+    CameraInfo cameraInfo;
+    std::atomic<bool> loaded { false }, video { false }, modelLoaded { false }, camera { false };
     float lastRate = 1.0f;
 
     JUCE_DECLARE_NON_COPYABLE (MediaSource)

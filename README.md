@@ -49,6 +49,8 @@ MIDI CC (learned), OSC (UDP), DAW automation ───────────�
 | OSC receiver | `Source/OscController.*` |
 | Shader renderer | `Source/VisualizerComponent.*` |
 | Image/video loading (AVFoundation and ImageIO on macOS) | `Source/MediaSource.*`, `Source/MediaDecoders_*` |
+| Camera input (AVFoundation capture on macOS) | `Source/Camera_*` |
+| Shared animation clock (preview and stage in step) | `Source/VisualClock.h` |
 | 3D model loading (OBJ/STL, glTF via [cgltf](https://github.com/jkuhlmann/cgltf), USD via ModelIO) | `Source/ModelLoader*`, `Source/ThirdParty/cgltf.h` |
 | Modulators: LFOs, step sequencer, envelope, macros | `Source/Modulators.*` |
 | Particle Fluid simulation (GPU) | `Source/ParticleSystem.*` |
@@ -199,6 +201,30 @@ All of these can be routed from LFOs and audio cues on the Routes tab, like any 
 
 The project stores the file's location, not the file itself. If you move or rename the file, load it again.
 
+### Camera
+The **Camera** menu on the **Media** tab puts a live camera on the media layer (or on
+[Layer B](#layer-b)): the Mac's own camera, a USB camera, or an iPhone nearby through
+Continuity Camera. The menu lists what's connected each time you open it. The camera goes
+through the media channel like a video, so effect layers, trails, Luma Key and the rest all
+apply. The project remembers which camera was on.
+
+The first time, macOS asks whether the app Lumen runs in may use the camera. If you said no,
+turn it on in **System Settings › Privacy & Security › Camera**, then choose the camera again.
+A plug-in can only use the camera if its host app allows plug-ins to (by declaring what it's
+for); if it doesn't, Lumen says so instead of trying, since macOS would otherwise quit the
+host. The standalone Lumen app always can. One camera can be on one layer at a time.
+
+### Layer B
+**Layer B**, on the **Media** tab, mixes a second picture into the media: an image, a video or
+a camera. *Choose File...*, pick a camera, or hold **Option** while dropping a file on the
+visuals.
+
+- **Blend:** *Normal* (with **Opacity** at half, a crossfade between A and B), *Add*, *Screen*, *Multiply*, *Overlay*, *Difference*, *Lighten*, *Darken*, or *Luma Key*, which shows only B's bright parts, such as a camera against a dark background.
+- **Zoom** and **Position** move B within the picture. B fills the frame at Zoom 0.5, keeping its proportions.
+- B is mixed in before the Media Channel's own Zoom, Spin, effect layers and trails, so those move both layers together.
+- With only B loaded, B is the media picture. 3D models go on layer A.
+- Opacity, Zoom and Position are settings like any other: route them, automate them, MIDI-learn them. B's file or camera is saved with the project, not in presets.
+
 ### 3D models
 Drag a 3D model onto the visuals, or choose one on the **Media** tab.
 
@@ -217,9 +243,13 @@ Drag a 3D model onto the visuals, or choose one on the **Media** tab.
 
 ### Presets
 The **Library** tab saves and recalls *looks*: the scene, palette, every slider, the
-modulation routes and the effect layers. Audio setup (input gain, smoothing, onset
-sensitivity, Free BPM, sidechain) and clip playback aren't part of a look, and neither is
-the media file; the clip list handles media.
+modulation routes, the effect layers and which custom shaders are loaded. Audio setup
+(input gain, smoothing, onset sensitivity, Free BPM, sidechain) and clip playback aren't
+part of a look, and neither is the media file; the clip list handles media.
+
+The last five built-in presets are **starters** built on the custom shaders: *Glass Tunnel*,
+*Spectrum Halo*, *Crystal Flight*, *Echo Bloom* and *Cell Glitch*. Presets saved before
+shaders were kept in them leave the shader slots as they are.
 
 - Click a preset to load it, or step through with the arrows. **EDITED** means you've changed something since loading it.
 - Type a name and press **Save**. Saving under an existing name of yours replaces it (the button says *Replace*). The built-in presets can't be overwritten.
@@ -243,6 +273,9 @@ stage window, Syphon and recordings, and only when you switch them on.
 
 - **Logo:** *Choose...* a PNG (with a transparent background), SVG, JPEG, HEIC or TIFF. Choose its **Position** (any corner, edge or the centre), **Size**, **Opacity** and **Bass Pulse** (the logo swells with the kick).
 - **Text:** type up to six lines, then pick a **Font** (any installed on your Mac), **Colour**, **Bold** and **Shadow** (keeps it readable over bright visuals), plus **Position**, **Size** and **Opacity**. Text on the left of the screen is left-aligned, on the right right-aligned.
+- **Cues:** put a blank line between blocks of text (song titles, lyrics, shout-outs) and they show one at a time, each fading into the next. Step through them with **Prev** and **Next**, let **Next cue** move on every 1 to 16 bars, MIDI-learn the **Text Next Cue** setting to a pad, or send `/lumen/overlay/text/next` (also `/prev`, and `/cue 3` for the third).
+- **Colour** can be the text's own, the palette's brightest colour (**Palette**), or a colour cycling through the palette (**Palette cycle**).
+- **Motion** moves the text with the music, as far as **React** says: *Pulse* swells with the bass, *Bounce* jumps on each beat, *Wobble* sways, *Shake* jolts on hits, *Glitch* slices and splits on hits and snares, *Flicker* flickers with the highs.
 - If the logo and text share a position, they stack neatly; if they'd overlap, the text moves clear of the logo.
 - Each fades in and out over 0.4 seconds when switched.
 - **Switching them during a show:** press **L** (logo) or **T** (text) on the visuals, MIDI-learn the switches and sliders like any other control, automate them in your DAW, or use OSC: `/lumen/logoShow 1`, `/lumen/textShow 0`, `/lumen/textSize 0.4`, and so on.
@@ -332,8 +365,12 @@ the middle, so the setting moves less in both directions.) Modulators also appea
 automated, MIDI-learned or sent over OSC like any other control.
 
 ### Sidechain
-Enable the sidechain input in your DAW and choose *Sidechain* under **Audio Input** on the **Control** tab. The visuals
-then follow, say, the kick drum, while Lumen sits on another track.
+Send a second track to Lumen's sidechain (in Live, the **Sidechain** menu at the top of Lumen's device; in Logic, the
+sidechain menu on the plugin header). Lumen hears it at the same time as its main input, through its own analyser, as
+the **SC** cues: **SC Level**, **SC Low**, **SC Mid**, **SC High**, **SC Hit**, **SC Kick**, **SC Snare** and **SC Hat**.
+They're in every route's and effect layer's menu, so the kick track alone can drive Zoom while the whole mix drives
+colour. **Audio Input** on the **Control** tab shows whether the sidechain is connected; its **Analyse** choice says what
+the ordinary cues (Level, Low, Kick...) listen to: the main input, or the sidechain instead.
 
 ### Perform
 The **Perform** tab is for playing the visuals live.
@@ -384,7 +421,8 @@ that takes far longer than a frame for most of a second is **switched off** rath
 stalling the show; **Retry** turns it back on. A shader that doesn't compile shows the error.
 Shaders compile when they're chosen, never in the middle of a launch.
 
-Shader choices and their other settings are saved with the project (presets keep Mix and A to D).
+Shader choices and their other settings are saved with the project, and presets keep which
+shader each slot holds along with Mix and A to D.
 Over OSC: `/lumen/shader/1/load "Liquid Glass"` (a built-in's name or a file's full path),
 `/lumen/shader/1/clear`, `/lumen/shader/quality 0-4` (Auto, Low, Medium, High, Ultra).
 
@@ -444,6 +482,11 @@ clips and presets:
 ```
 /lumen/media/load     string   full path of an image, video or 3D model
 /lumen/media/clear
+/lumen/media/camera   string   part of a camera's name (or an int: its place in the Camera menu)
+/lumen/media/b/load   string   full path of an image or video for Layer B
+/lumen/media/b/clear
+/lumen/media/b/camera string   a camera for Layer B
+/lumen/overlay/text/next       the text's next cue (also /prev, and /cue with a number)
 /lumen/clip/add       string   full path; adds it to the clip list
 /lumen/clip/load      int      clip number, starting at 1
 /lumen/clip/next
@@ -564,6 +607,9 @@ spread out to fill it); double-click that edge for the usual width. **Size** und
 on the **Control** tab makes everything in it bigger or smaller, from 90% to 150%, as do
 **Cmd +**, **Cmd −** and **Cmd 0** while the sidebar has focus. Both are remembered with the
 project.
+
+The first time Lumen opens, a short **tour** walks through the tabs. Take it again from
+**Control › Sidebar › Take the tour**.
 
 ## Roadmap ideas
 - Set lists: ordered cues of presets, clips and transitions
