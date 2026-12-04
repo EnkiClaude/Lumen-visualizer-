@@ -112,6 +112,9 @@ public:
 
     Frame advance (double nowMs, const Inputs&);
 
+    // The lights as last drawn (after motion and audio reaction), for the sidebar's light panel.
+    std::array<Light, numLights> getLastLights() const;
+
 private:
     struct Slot { int key = -1; float amp = 0.0f, target = 0.0f, phase = 0.0f; bool selected = false; };
     using Slots = std::array<Slot, 8>;
@@ -119,7 +122,8 @@ private:
     void setTargets (Slots&, const int* keys, const float* weights, int count, float drive);
     void smooth (Slots&, float dt, float responseMs, float decayMs);
 
-    juce::SpinLock lock;
+    mutable juce::SpinLock lock;
+    std::array<Light, numLights> lastLights;
     double lastMs = 0.0;
     Slots membraneSlots, faradaySlots;
     float membraneWeight = 0.0f, faradayWeight = 1.0f;

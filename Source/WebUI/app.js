@@ -2209,6 +2209,8 @@ function buildCymatics() {
     preset.value = "";
   };
 
+  const plane = makeLightPlane($("#cym-plane"), (light) => tabs.children[light].click());
+
   // One panel per light, one shown at a time.
   const tabs = $("#cym-light-tabs");
   const panels = [];
@@ -2231,7 +2233,7 @@ function buildCymatics() {
 
     const centred = new Set([id("X"), id("Y"), id("Rotation")]);
     const sliders = el("div");
-    for (const setting of ["X", "Y", "Size", "Intensity", "Height", "Softness", "Aspect", "Rotation", "Detail", "Count", "Rows",
+    for (const setting of ["Size", "Height", "Softness", "Intensity", "X", "Y", "Aspect", "Rotation", "Detail", "Count", "Rows",
                            "Hue", "Sat", "Kelvin"])
       sliders.append(createSliderRow(id(setting), { bipolar: centred.has(id(setting)) }));
 
@@ -2263,6 +2265,7 @@ function buildCymatics() {
     tab.onclick = () => {
       panels.forEach((p, i) => { p.hidden = i !== l - 1; });
       [...tabs.children].forEach((t) => t.classList.toggle("selected", t === tab));
+      plane.select(l - 1);
     };
     tabs.append(tab);
     // A dot on lights that are on.
@@ -2290,6 +2293,253 @@ function buildCells() {
   button.addEventListener("pointerdown", () => set(true));
   for (const type of ["pointerup", "pointerleave", "pointercancel"])
     button.addEventListener(type, () => { if (state.getNormalisedValue() > 0.5) set(false); });
+}
+
+// The Cymatics light panel: the four lights seen from above, over the dish, drawn where they
+// are right now (moving and pulsing, from the "cymLights" event), each in its own colour.
+// Dragging one sets its position; the dot marks where it's set, which motion and routes move
+// the light away from. onPick (light) selects that light's settings below.
+function makeLightPlane(canvas, onPick) {
+  const span = 1.65;                      // dish radii from the centre to the panel's top edge
+  const live = [];                        // per light: { x, y, w, h, rot, on, colour }
+  let selected = 0, drag = null, queued = false;
+
+  const id = (l, setting) => `cymL${l + 1}${setting}`;
+  const slider = (l, setting) => Juce.getSliderState(id(l, setting));
+  const choice = (l, setting) => Juce.getComboBoxState(id(l, setting)).getChoiceIndex();
+  const setPos = (l) => ({ x: (slider(l, "X").getNormalisedValue() - 0.5) * 3, y: (slider(l, "Y").getNormalisedValue() - 0.5) * 3 });
+  const isOn = (l) => slider(l, "On").getNormalisedValue() > 0.5;
+
+  // Until the first update arrives: the lights as set, unmoved.
+  function guess(l) {
+    const p = setPos(l);
+    const size = 0.03 + Math.pow(slider(l, "Size").getNormalisedValue(), 1.5) * 1.5;
+    const stretch = Math.sqrt(Math.max(0.05, slider(l, "Aspect").getScaledValue()));
+    return { x: p.x, y: p.y, w: size * stretch, h: size / stretch, rot: slider(l, "Rotation").getScaledValue() * Math.PI / 180,
+             on: isOn(l), colour: null };
+  }
+
+  let scale = 1, cx = 0, cy = 0;
+  const toScreen = (x, y) => [cx + x * scale, cy - y * scale];
+  const toPlane = (px, py) => [(px - cx) / scale, (cy - py) / scale];
+
+  // A light's outline in its own unit square (the shader's lightShape), as a path.
+  function shapePath(l) {
+    const path = new Path2D();
+    const shape = choice(l, "Shape");
+    const t = Math.min(1, Math.max(0, slider(l, "Detail").getScaledValue()));
+    const count = Math.round(slider(l, "Count").getScaledValue());
+    const rows = Math.round(slider(l, "Rows").getScaledValue());
+    const circle = (r) => { path.moveTo(r, 0); path.arc(0, 0, r, 0, Math.PI * 2); };
+
+    if (shape === 0) circle(1);
+    else if (shape === 1) { circle(1); circle(Math.max(0.05, 1 - 0.04 - t * 0.5)); }
+    else if (shape === 2) path.roundRect(-1, -1, 2, 2, Math.max(0.001, t));
+    else if (shape === 3) { const r = 0.02 + t * 0.3; path.roundRect(-1 - r, -r, 2 + 2 * r, 2 * r, r); }
+    else if (shape === 4) {
+      path.rect(-1, -1, 2, 2);
+      for (let i = 1; i < count; i++) { const x = -1 + 2 * i / count; path.moveTo(x, -1); path.lineTo(x, 1); }
+      for (let j = 1; j < rows; j++) { const y = -1 + 2 * j / rows; path.moveTo(-1, y); path.lineTo(1, y); }
+    }
+    else if (shape === 5) {
+      const n = Math.max(3, count);
+      const inner = Math.cos(Math.PI / n) * (1 - 0.75 * t);
+      for (let k = 0; k < n * 2; k++) {
+        const a = Math.PI / 2 + k * Math.PI / n, r = k % 2 ? inner : 1;
+        k ? path.lineTo(r * Math.cos(a), r * Math.sin(a)) : path.moveTo(r * Math.cos(a), r * Math.sin(a));
+      }
+      path.closePath();
+    }
+    else for (let k = 1; k <= Math.max(1, count); k++) circle(k / Math.max(1, count));
+    return path;
+  }
+
+  function colourOf(l, light) {
+    if (!light.colour) return "rgba(200, 200, 210, 0.9)";
+    const [r, g, b] = light.colour, top = Math.max(r, g, b);
+    if (top < 0.02) return "rgba(120, 120, 130, 0.8)";   // switched down to nothing
+    const c = (v) => Math.round(60 + 195 * Math.min(1, v / top));
+    return `rgb(${c(r)}, ${c(g)}, ${c(b)})`;
+  }
+
+  function draw() {
+    queued = false;
+    const ratio = window.devicePixelRatio || 1;
+    const width = canvas.clientWidth, height = canvas.clientHeight;
+    if (!width || !height) return;
+    if (canvas.width !== Math.round(width * ratio) || canvas.height !== Math.round(height * ratio)) {
+      canvas.width = Math.round(width * ratio);
+      canvas.height = Math.round(height * ratio);
+    }
+    const ctx = canvas.getContext("2d");
+    ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+    ctx.clearRect(0, 0, width, height);
+    scale = height / 2 / span;
+    cx = width / 2;
+    cy = height / 2;
+
+    // The dish, with a faint grid every half radius
+    ctx.lineWidth = 1;
+    ctx.strokeStyle = "rgba(255, 255, 255, 0.04)";
+    ctx.beginPath();
+    for (let g = -3; g <= 3; g++) {
+      const [gx] = toScreen(g * 0.5, 0), [, gy] = toScreen(0, g * 0.5);
+      ctx.moveTo(gx, 0); ctx.lineTo(gx, height);
+      ctx.moveTo(0, gy); ctx.lineTo(width, gy);
+    }
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(cx, cy, scale, 0, Math.PI * 2);
+    ctx.fillStyle = "rgba(255, 255, 255, 0.025)";
+    ctx.fill();
+    ctx.strokeStyle = "rgba(255, 255, 255, 0.22)";
+    ctx.stroke();
+
+    // The lights: the selected one on top
+    const order = [0, 1, 2, 3].filter((l) => l !== selected).concat(selected);
+    ctx.font = "600 10px " + getComputedStyle(document.body).getPropertyValue("--font");
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+
+    for (const l of order) {
+      const light = live[l] ?? guess(l);
+      const on = isOn(l), chosen = l === selected;
+      const colour = on ? colourOf(l, light) : "rgba(150, 150, 160, 0.5)";
+      const [sx, sy] = toScreen(light.x, light.y);
+      const matrix = new DOMMatrix([light.w * scale * Math.cos(light.rot), -light.w * scale * Math.sin(light.rot),
+                                    -light.h * scale * Math.sin(light.rot), -light.h * scale * Math.cos(light.rot), sx, sy]);
+      const outline = new Path2D();
+      outline.addPath(shapePath(l), matrix);
+
+      ctx.save();
+      ctx.globalAlpha = on ? 1 : 0.6;
+      ctx.setLineDash(on ? [] : [3, 3]);
+      if (on && chosen) {
+        ctx.globalAlpha = 0.18;
+        ctx.fillStyle = colour;
+        ctx.fill(outline, "evenodd");
+        ctx.globalAlpha = 1;
+      }
+      ctx.lineWidth = chosen ? 1.8 : 1.1;
+      ctx.strokeStyle = colour;
+      if (on) { ctx.shadowColor = colour; ctx.shadowBlur = chosen ? 8 : 4; }
+      ctx.stroke(outline);
+      ctx.restore();
+
+      // The handle, where the light is set; a line to it if motion has carried the light off.
+      const p = setPos(l);
+      const [hx, hy] = toScreen(p.x, p.y);
+      if (Math.hypot(hx - sx, hy - sy) > 3) {
+        ctx.save();
+        ctx.setLineDash([2, 3]);
+        ctx.strokeStyle = "rgba(255, 255, 255, 0.25)";
+        ctx.beginPath(); ctx.moveTo(hx, hy); ctx.lineTo(sx, sy); ctx.stroke();
+        ctx.restore();
+      }
+      ctx.beginPath();
+      ctx.arc(hx, hy, chosen ? 8 : 7, 0, Math.PI * 2);
+      ctx.fillStyle = chosen ? colour : "rgba(20, 20, 24, 0.9)";
+      ctx.globalAlpha = on ? 1 : 0.6;
+      ctx.fill();
+      ctx.lineWidth = 1.5;
+      ctx.strokeStyle = colour;
+      ctx.stroke();
+      ctx.fillStyle = chosen ? "#111" : colour;
+      ctx.fillText(String(l + 1), hx, hy + 0.5);
+      ctx.globalAlpha = 1;
+    }
+  }
+
+  const redraw = () => { if (!queued) { queued = true; requestAnimationFrame(draw); } };
+
+  // The light under the pointer: a handle first (the selected light's wins), then a shape.
+  function pick(px, py) {
+    const byHandle = [selected, 0, 1, 2, 3].find((l) => {
+      const p = setPos(l), [hx, hy] = toScreen(p.x, p.y);
+      return Math.hypot(px - hx, py - hy) < 11;
+    });
+    if (byHandle !== undefined) return byHandle;
+    const ctx = canvas.getContext("2d");
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    for (const l of [selected, 0, 1, 2, 3].filter(isOn)) {
+      const light = live[l] ?? guess(l);
+      const [sx, sy] = toScreen(light.x, light.y);
+      const matrix = new DOMMatrix([light.w * scale * Math.cos(light.rot), -light.w * scale * Math.sin(light.rot),
+                                    -light.h * scale * Math.sin(light.rot), -light.h * scale * Math.cos(light.rot), sx, sy]);
+      const area = new Path2D();
+      area.addPath(shapePath(l), matrix);
+      if (ctx.isPointInPath(area, px, py, "nonzero")) return l;
+    }
+    return undefined;
+  }
+
+  const local = (event) => {
+    const box = canvas.getBoundingClientRect();
+    return [event.clientX - box.left, event.clientY - box.top];
+  };
+
+  function moveTo(l, x, y, snap) {
+    if (snap) { x = Math.round(x * 10) / 10; y = Math.round(y * 10) / 10; }
+    const clamp = (v) => Math.min(1, Math.max(0, v / 3 + 0.5));
+    slider(l, "X").setNormalisedValue(clamp(x));
+    slider(l, "Y").setNormalisedValue(clamp(y));
+    redraw();
+  }
+
+  canvas.addEventListener("pointerdown", (event) => {
+    if (event.button !== 0) return;
+    const [px, py] = local(event);
+    const l = pick(px, py);
+    if (l === undefined) return;
+    if (l !== selected) onPick(l);
+    const p = setPos(l), [x, y] = toPlane(px, py);
+    drag = { light: l, dx: p.x - x, dy: p.y - y, pointer: event.pointerId };
+    canvas.setPointerCapture(event.pointerId);
+    canvas.classList.add("dragging");
+    slider(l, "X").sliderDragStarted();
+    slider(l, "Y").sliderDragStarted();
+  });
+  canvas.addEventListener("pointermove", (event) => {
+    if (!drag || event.pointerId !== drag.pointer) return;
+    const [x, y] = toPlane(...local(event));
+    moveTo(drag.light, x + drag.dx, y + drag.dy, event.shiftKey);
+  });
+  const endDrag = (event) => {
+    if (!drag || event.pointerId !== drag.pointer) return;
+    slider(drag.light, "X").sliderDragEnded();
+    slider(drag.light, "Y").sliderDragEnded();
+    canvas.releasePointerCapture(event.pointerId);
+    canvas.classList.remove("dragging");
+    drag = null;
+  };
+  canvas.addEventListener("pointerup", endDrag);
+  canvas.addEventListener("pointercancel", endDrag);
+  canvas.addEventListener("dblclick", (event) => {
+    const l = pick(...local(event));
+    if (l === undefined) return;
+    slider(l, "X").sliderDragStarted(); slider(l, "Y").sliderDragStarted();
+    moveTo(l, 0, 0, false);
+    slider(l, "X").sliderDragEnded(); slider(l, "Y").sliderDragEnded();
+  });
+
+  // Redraw when any light's setting changes, and with each live update.
+  for (let l = 0; l < 4; l++) {
+    for (const setting of ["On", "X", "Y", "Size", "Aspect", "Rotation", "Detail", "Count", "Rows"])
+      slider(l, setting).valueChangedEvent.addListener(redraw);
+    Juce.getComboBoxState(id(l, "Shape")).valueChangedEvent.addListener(redraw);
+  }
+  backend.addEventListener("cymLights", (values) => {
+    for (let l = 0; l < 4; l++) {
+      const v = values.slice(l * 9, l * 9 + 9);
+      if (v.length < 9) return;
+      live[l] = { x: v[0], y: v[1], w: v[2], h: v[3], rot: v[4], on: v[5] > 0.5, colour: [v[6], v[7], v[8]] };
+    }
+    redraw();
+  });
+  new ResizeObserver(redraw).observe(canvas);
+  redraw();
+
+  return { select(l) { selected = l; redraw(); } };
 }
 
 function applyCymaticsStatus(cym) {

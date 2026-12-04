@@ -1344,6 +1344,18 @@ h2.collapsed .chevron { transform: rotate(0deg); }
 /* ---------- Cymatics ---------- */
 
 .cym-light .row select + select { margin-left: 6px; }
+#cym-plane {
+  display: block;
+  width: 100%;
+  height: 220px;
+  margin: 2px 0 10px;
+  border-radius: 8px;
+  background: var(--groove);
+  box-shadow: var(--groove-shadow);
+  cursor: grab;
+  touch-action: none;
+}
+#cym-plane.dragging { cursor: grabbing; }
 #cym-light-tabs button.lit::after {
   content: "";
   display: inline-block;

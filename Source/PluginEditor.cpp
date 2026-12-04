@@ -1103,6 +1103,18 @@ void LumenEditor::timerCallback()
         modulated.add (layer.amount);
     browser->emitEventIfBrowserIsVisible ("modulation", modulated);
 
+    // The Cymatics lights where they are right now (moving, pulsing), for the light panel:
+    // x, y, width, height, rotation, on, red, green, blue for each.
+    if (juce::roundToInt (processor.state.getRawParameterValue (Params::scene)->load()) == Params::cymaticsSceneIndex)
+    {
+        juce::Array<juce::var> lights;
+        for (auto& light : processor.cymatics.getLastLights())
+            for (auto value : { light.x, light.y, light.sizeX, light.sizeY, light.rotation, light.on ? 1.0f : 0.0f,
+                                light.red, light.green, light.blue })
+                lights.add (value);
+        browser->emitEventIfBrowserIsVisible ("cymLights", lights);
+    }
+
     // Game controller: the mapping when it changes, and which inputs are active right now.
     {
         auto& pad = processor.gamepad;

@@ -357,5 +357,12 @@ Cymatics::Frame Cymatics::advance (double nowMs, const Inputs& in)
         light.blue  = blend.getFloatBlue()  * brightness;
     }
 
+    lastLights = frame.lights;
     return frame;
+}
+
+std::array<Cymatics::Light, Cymatics::numLights> Cymatics::getLastLights() const
+{
+    const juce::SpinLock::ScopedLockType sl (lock);
+    return lastLights;
 }
