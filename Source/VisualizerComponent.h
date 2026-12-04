@@ -5,6 +5,7 @@
 #include "ShaderRenderer.h"
 #include "ProjectionMap.h"
 #include "ParticleSystem.h"
+#include "CymaticsRenderer.h"
 #include "SyphonOutput.h"
 
 // GLSL renderer driven by the processor's modulated visual parameters.
@@ -91,6 +92,8 @@ private:
     ShaderRenderer shaderRenderer;                                             // custom shaders (ISF)
 
     ParticleSystem particles;   // the Particle Fluid scene (render thread)
+    CymaticsRenderer cymaticsRenderer;   // the Cymatics scene (render thread)
+    juce::uint32 renderCymatics (int width, int height, const std::array<float, Params::numVisuals>& visuals);
 
     juce::CriticalSection shaderErrorLock;
     juce::String shaderError;   // compile errors, shown over the visuals

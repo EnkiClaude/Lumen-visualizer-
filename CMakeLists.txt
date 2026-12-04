@@ -67,7 +67,9 @@ target_sources(Lumen PRIVATE
     Source/VideoRecorder.cpp
     Source/Overlays.cpp
     Source/Modulators.cpp
-    Source/ParticleSystem.cpp)
+    Source/ParticleSystem.cpp
+    Source/Cymatics.cpp
+    Source/CymaticsRenderer.cpp)
 
 # Video and image decoding: AVFoundation/ImageIO on macOS, JUCE's image loader elsewhere.
 # FilePromises_mac.mm receives originals dragged from apps like Photos.
@@ -178,6 +180,7 @@ juce_add_binary_data(LumenWebUI SOURCES
     Source/WebUI/scene-11.jpg
     Source/WebUI/scene-12.jpg
     Source/WebUI/scene-13.jpg
+    Source/WebUI/scene-14.jpg
     ${JUCE_MODULES_DIR}/juce_gui_extra/native/javascript/index.js
     ${JUCE_MODULES_DIR}/juce_gui_extra/native/javascript/check_native_interop.js)
 

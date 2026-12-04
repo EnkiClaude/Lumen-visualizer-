@@ -77,8 +77,17 @@ public:
         return juce::isPositiveAndBelow (drum, (int) numDrums) ? drumTimeOut[(size_t) drum].load() : -1.0e9;
     }
 
+    // Pitch (the Cymatics scene): the fundamental of the input in Hz, found with YIN on this
+    // class's thread, and how sure it is (0..1). Only worked out while someone wants it.
+    // The last pitch is held through silence and noise, so a pattern doesn't reset.
+    void setPitchWanted (bool wanted) noexcept { pitchWanted.store (wanted, std::memory_order_relaxed); }
+    float getPitchHz() const noexcept          { return pitchHzOut.load (std::memory_order_relaxed); }
+    float getPitchConfidence() const noexcept  { return pitchConfidenceOut.load (std::memory_order_relaxed); }
+
 private:
     void run() override;
+    void collectPitchSamples (const float* samples, int count);
+    void detectPitch();
     void analyseFrame (float dtSeconds, bool newAudio);
     void analyseSpectrum();
     void updateWaveform();
@@ -124,6 +133,18 @@ private:
     std::array<double, numDrums> drumLastHit { -1.0e9, -1.0e9, -1.0e9 };
     double pendingHat = 0.0;   // a hat waiting one step, in case it's really a snare
     std::array<std::atomic<float>, numDrums> drumOut {};
+
+    // Pitch: the input averaged down to about 16 kHz (plenty for notes up to a few kHz, and
+    // a quarter of the work), the latest pitchSize samples kept in order.
+    static constexpr int pitchSize = 1024;
+    std::atomic<bool> pitchWanted { false };
+    std::vector<float> pitchRing = std::vector<float> ((size_t) pitchSize);      // written round and round
+    std::vector<float> pitchHistory = std::vector<float> ((size_t) pitchSize);   // the ring in order, oldest first
+    int pitchWrite = 0;
+    std::vector<float> yinBuffer = std::vector<float> ((size_t) pitchSize / 2);
+    float decimateSum = 0.0f;
+    int decimateCount = 0, decimateFactor = 3, pitchSamplesSince = 0;
+    std::atomic<float> pitchHzOut { 220.0f }, pitchConfidenceOut { 0.0f };
     std::array<std::atomic<double>, numDrums> drumTimeOut {};
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (AudioAnalyzer)

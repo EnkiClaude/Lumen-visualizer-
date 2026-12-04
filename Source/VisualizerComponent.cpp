@@ -47,6 +47,7 @@ namespace
         uniform float uFxType[6];
         uniform float uFxAmount[6];
         uniform sampler2D uParticles;   // the Particle Fluid scene's image (ParticleSystem)
+        uniform sampler2D uCymatics;    // the Cymatics scene's image (CymaticsRenderer)
 
         // MilkDrop-style feedback motion (the warp mesh) and scene transitions
         uniform float uEchoCurve;       // MilkDrop zoomexp: 1 = even, else centre and edges zoom differently
@@ -500,8 +501,21 @@ namespace
             return 1.0 - exp (-c * 1.6);   // soft highlights where many overlap
         }
 
+        // Cymatics: drawn by its own passes, shown the same way.
+        vec3 cymaticsScene (vec2 p)
+        {
+            vec2 q = p / 1.7 * 2.0;
+            vec2 st = vec2 (q.x / (uResolution.x / uResolution.y), q.y) * 0.5 + 0.5;
+            if (st.x < 0.0 || st.y < 0.0 || st.x > 1.0 || st.y > 1.0)
+                return vec3 (0.0);
+            return texture2D (uCymatics, st).rgb;
+        }
+
         vec3 shade (float id, vec2 p, vec2 p3)
         {
+            if (id > 13.5)
+                return cymaticsScene (p3);   // a real dish: zoomed and turned, never folded or warped
+
             if (id > 12.5)
                 return particleScene (p);
 
@@ -2200,6 +2214,7 @@ void VisualizerComponent::openGLContextClosing()
     launchRunning = false;
     shaderRenderer.release();
     particles.release();
+    cymaticsRenderer.release();
 
     sceneShader.reset();
     presentShader.reset();
@@ -2310,6 +2325,88 @@ void VisualizerComponent::releaseModelTarget()
 }
 
 // Draws the 3D model into its own buffer. Leaves that buffer bound.
+// The Cymatics scene: its inputs gathered (pitch from MIDI, the input or by hand; drive from
+// the level), the shared physics moved on, and the surface drawn.
+juce::uint32 VisualizerComponent::renderCymatics (int width, int height, const std::array<float, Params::numVisuals>& v)
+{
+    using namespace Params;
+    auto raw = [this] (const juce::String& id) { return processor.state.getRawParameterValue (id)->load(); };
+    auto& analyzer = processor.analyzer;
+
+    Cymatics::Inputs in;
+    const auto pitchSource = juce::roundToInt (raw (cymPitchSource));
+    const auto level = analyzer.getSource (srcLevel);
+
+    // How hard the speaker pushes: the input's level, eased in so quiet noise leaves the
+    // surface still. A held MIDI key pushes at its velocity too. Idle Motion keeps it moving
+    // a little in silence.
+    auto drive = juce::jlimit (0.0f, 1.0f, (level - 0.08f) / 0.75f);
+    if (pitchSource == pitchMidi)
+        drive = juce::jmax (drive, processor.midiNoteVelocity.load());
+    in.drive = juce::jmax (drive, raw (cymIdle));
+
+    in.pitchHz = pitchSource == pitchMidi  ? processor.midiNoteHz.load()
+               : pitchSource == pitchAudio ? analyzer.getPitchHz()
+                                           : raw (cymManualHz);
+    in.mode = juce::roundToInt (raw (cymMode));
+    in.mix = v[cymMix];
+    in.complexity = raw (cymComplexity);
+    in.symmetry = 2 + juce::roundToInt (raw (cymSymmetry));
+    in.responseMs = raw (cymResponse);
+    in.decayMs = raw (cymDecay);
+    in.spin = raw (cymSpin);
+    in.shimmer = raw (cymShimmer);
+    in.beats = analyzer.getBeatsNow();
+    in.level = level;
+    in.onset = analyzer.getSource (srcOnset);
+
+    for (int l = 0; l < numCymLights; ++l)
+    {
+        auto& light = in.lights[(size_t) l];
+        light.on = raw (cymLightId (l, "On")) > 0.5f;
+        light.shape = juce::roundToInt (raw (cymLightId (l, "Shape")));
+        light.x = (v[(size_t) cymLightVisual (l, 0)] - 0.5f) * 3.0f;   // ±1.5 dish radii
+        light.y = (v[(size_t) cymLightVisual (l, 1)] - 0.5f) * 3.0f;
+        light.size = 0.03f + std::pow (v[(size_t) cymLightVisual (l, 2)], 1.5f) * 1.5f;
+        light.intensity = v[(size_t) cymLightVisual (l, 3)] * 4.0f;
+        light.height = raw (cymLightId (l, "Height"));
+        light.aspect = raw (cymLightId (l, "Aspect"));
+        light.rotationDegrees = raw (cymLightId (l, "Rotation"));
+        light.detail = raw (cymLightId (l, "Detail"));
+        light.count = juce::roundToInt (raw (cymLightId (l, "Count")));
+        light.rows = juce::roundToInt (raw (cymLightId (l, "Rows")));
+        light.softness = raw (cymLightId (l, "Softness"));
+        light.hue = raw (cymLightId (l, "Hue"));
+        light.saturation = raw (cymLightId (l, "Sat"));
+        light.kelvin = raw (cymLightId (l, "Kelvin"));
+        light.motion = juce::roundToInt (raw (cymLightId (l, "Motion")));
+        light.motionBeats = divisionBeats[juce::jlimit (0, (int) std::size (divisionBeats) - 1, juce::roundToInt (raw (cymLightId (l, "Rate"))))];
+        light.travel = raw (cymLightId (l, "Travel"));
+        light.react = raw (cymLightId (l, "React"));
+    }
+
+    const auto frame = processor.cymatics.advance (juce::Time::getMillisecondCounterHiRes(), in);
+
+    CymaticsRenderer::Look look;
+    look.waveHeight = v[cymHeight];
+    look.refraction = v[cymRefraction];
+    look.iridescence = v[cymIridescence];
+    look.nodal = v[cymNodal];
+    look.tilt = v[cymTilt];
+    look.damping = raw (cymDamping);
+    look.reflectivity = raw (cymReflect);
+    look.liquidHue = raw (cymLiquidHue);
+    look.liquidTone = raw (cymLiquidTone);
+    look.grain = raw (cymGrain);
+    look.lightBlend = juce::roundToInt (raw (cymLightBlend));
+    look.time = (float) realTime;
+
+    const auto texture = cymaticsRenderer.render (context, frame, look, width, height);
+    if (texture == 0 && cymaticsRenderer.getError().isNotEmpty())
+        setShaderError ("Cymatics: " + cymaticsRenderer.getError());
+    return texture;
+}
+
 void VisualizerComponent::renderModel (int width, int height, const std::array<float, Params::numVisuals>& v, float)
 {
     using namespace Params;
@@ -2847,7 +2944,6 @@ void VisualizerComponent::renderOpenGL()
             renderModel (width, height, v, dt);
 
         // --- Pass 0b: the Particle Fluid scene runs its simulation and draws its own image
-        constexpr int particleSceneIndex = 13;
         juce::uint32 particleTexture = 0;
         const auto paletteStops = paletteStopsFlat();
 
@@ -2874,6 +2970,11 @@ void VisualizerComponent::renderOpenGL()
             if (particleTexture == 0 && particles.getError().isNotEmpty())
                 setShaderError ("Particle Fluid: " + particles.getError());
         }
+
+        // --- Pass 0c: the Cymatics scene's surface and its reflections
+        const auto showsCymatics = sceneTo == cymaticsSceneIndex || (sceneMix < 0.999f && sceneFrom == cymaticsSceneIndex);
+        analyzer.setPitchWanted (showsCymatics);
+        const auto cymaticsTexture = showsCymatics ? renderCymatics (width, height, v) : 0u;
 
         // The media channel's inputs: the picture, video frame or model, and its proportions.
         const auto mediaMode = (int) processor.state.getRawParameterValue (Params::mediaMode)->load();
@@ -2991,6 +3092,8 @@ void VisualizerComponent::renderOpenGL()
             glViewport (0, 0, width, height);
             glActiveTexture (GL_TEXTURE2);
             glBindTexture (GL_TEXTURE_2D, particleTexture);
+            glActiveTexture (GL_TEXTURE3);
+            glBindTexture (GL_TEXTURE_2D, cymaticsTexture);
             glActiveTexture (GL_TEXTURE0);
             glBindTexture (GL_TEXTURE_2D, source.texture);
 
@@ -2998,6 +3101,7 @@ void VisualizerComponent::renderOpenGL()
             setShared (*sceneShader);
             sceneShader->setUniform ("uPrev",       0);
             sceneShader->setUniform ("uParticles",  2);
+            sceneShader->setUniform ("uCymatics",   3);
             sceneShader->setUniform ("uAngle",      angle);
             sceneShader->setUniform ("uZoom",       v[zoom]);
             sceneShader->setUniform ("uWarp",       v[warp]);

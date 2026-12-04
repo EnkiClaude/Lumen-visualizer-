@@ -21,7 +21,17 @@ namespace Params
                   shader2Mix, shader2A, shader2B, shader2C, shader2D,
                   shader3Mix, shader3A, shader3B, shader3C, shader3D,
                   layerBOpacity, layerBZoom, layerBX, layerBY,
+                  // The Cymatics scene (see Cymatics.h): the settings worth routing and automating
+                  // smoothly. Its other settings are in the "cymatics" group below.
+                  cymHeight, cymMix, cymRefraction, cymIridescence, cymNodal, cymTilt,
+                  cymL1X, cymL1Y, cymL1Size, cymL1Intensity,
+                  cymL2X, cymL2Y, cymL2Size, cymL2Intensity,
+                  cymL3X, cymL3Y, cymL3Size, cymL3Intensity,
+                  cymL4X, cymL4Y, cymL4Size, cymL4Intensity,
                   numVisuals };
+
+    // A Cymatics light's routable settings: X, Y, Size, Intensity (k = 0..3).
+    inline constexpr int cymLightVisual (int light, int k) { return cymL1X + light * 4 + k; }
 
     // Custom shaders (see CustomShaders): each slot's mix and its A to D sliders.
     inline constexpr int numShaderSlots = 3, shaderSlotSettings = 5;
@@ -41,7 +51,12 @@ namespace Params
                                                  "shader1Mix", "shader1A", "shader1B", "shader1C", "shader1D",
                                                  "shader2Mix", "shader2A", "shader2B", "shader2C", "shader2D",
                                                  "shader3Mix", "shader3A", "shader3B", "shader3C", "shader3D",
-                                                 "layerBOpacity", "layerBZoom", "layerBX", "layerBY" };
+                                                 "layerBOpacity", "layerBZoom", "layerBX", "layerBY",
+                                                 "cymHeight", "cymMix", "cymRefraction", "cymIridescence", "cymNodal", "cymTilt",
+                                                 "cymL1X", "cymL1Y", "cymL1Size", "cymL1Intensity",
+                                                 "cymL2X", "cymL2Y", "cymL2Size", "cymL2Intensity",
+                                                 "cymL3X", "cymL3Y", "cymL3Size", "cymL3Intensity",
+                                                 "cymL4X", "cymL4Y", "cymL4Size", "cymL4Intensity" };
     inline const juce::StringArray visualNames { "Zoom", "Rotation", "Warp", "Kaleido", "Hue",
                                                  "Saturation", "Brightness", "Flash", "Speed", "Complexity",
                                                  "Trails", "Echo Zoom", "Echo Twist", "Colour Cycle", "Wave", "Video Speed",
@@ -55,7 +70,13 @@ namespace Params
                                                  "Shader 1 Mix", "Shader 1 A", "Shader 1 B", "Shader 1 C", "Shader 1 D",
                                                  "Shader 2 Mix", "Shader 2 A", "Shader 2 B", "Shader 2 C", "Shader 2 D",
                                                  "Shader 3 Mix", "Shader 3 A", "Shader 3 B", "Shader 3 C", "Shader 3 D",
-                                                 "Layer B Opacity", "Layer B Zoom", "Layer B Position X", "Layer B Position Y" };
+                                                 "Layer B Opacity", "Layer B Zoom", "Layer B Position X", "Layer B Position Y",
+                                                 "Cymatics Wave Height", "Cymatics Membrane/Faraday", "Cymatics Refraction",
+                                                 "Cymatics Iridescence", "Cymatics Nodal Lines", "Cymatics Camera Tilt",
+                                                 "Light 1 Position X", "Light 1 Position Y", "Light 1 Size", "Light 1 Intensity",
+                                                 "Light 2 Position X", "Light 2 Position Y", "Light 2 Size", "Light 2 Intensity",
+                                                 "Light 3 Position X", "Light 3 Position Y", "Light 3 Size", "Light 3 Intensity",
+                                                 "Light 4 Position X", "Light 4 Position Y", "Light 4 Size", "Light 4 Intensity" };
     inline constexpr float visualDefaults[numVisuals] { 0.5f, 0.5f, 0.2f, 0.3f, 0.0f,
                                                         0.7f, 0.6f, 0.0f, 0.3f, 0.5f,
                                                         0.6f, 0.6f, 0.5f, 0.15f, 0.3f, 0.5f,
@@ -67,7 +88,12 @@ namespace Params
                                                         1.0f, 0.5f, 0.5f, 0.5f, 0.5f,
                                                         1.0f, 0.5f, 0.5f, 0.5f, 0.5f,
                                                         1.0f, 0.5f, 0.5f, 0.5f, 0.5f,
-                                                        1.0f, 0.5f, 0.5f, 0.5f };
+                                                        1.0f, 0.5f, 0.5f, 0.5f,
+                                                        0.5f, 0.0f, 0.3f, 0.0f, 0.0f, 0.0f,
+                                                        0.6f, 0.62f, 0.45f, 0.5f,    // light 1: the window, up and to the right
+                                                        0.5f, 0.5f, 0.5f, 0.5f,
+                                                        0.25f, 0.5f, 0.4f, 0.5f,
+                                                        0.75f, 0.5f, 0.2f, 0.5f };
 
     // The visual settings that existed before effect layers became route destinations. Routes
     // number their destinations: None, these, the six layer amounts, then later settings,
@@ -88,7 +114,44 @@ namespace Params
     inline const juce::StringArray sceneNames { "Kaleido Rings", "Tunnel", "Plasma", "Starburst",
                                                 "Wave Ring", "Scope", "Julia",
                                                 "Orb Field", "Metaballs", "Synth Terrain", "Gyroid Cave",
-                                                "Fractal Sponge", "Equalizer City", "Particle Fluid" };
+                                                "Fractal Sponge", "Equalizer City", "Particle Fluid", "Cymatics" };
+    inline constexpr int particleSceneIndex = 13, cymaticsSceneIndex = 14;
+
+    //==============================================================================
+    // Cymatics (see Cymatics.h): a liquid or soap film in a dark dish on a speaker, its
+    // standing waves following the pitch, seen by the reflections of up to four lights.
+    inline const juce::String cymMode { "cymMode" }, cymPitchSource { "cymPitchSource" }, cymManualHz { "cymManualHz" },
+                              cymComplexity { "cymComplexity" }, cymSymmetry { "cymSymmetry" },
+                              cymResponse { "cymResponse" }, cymDecay { "cymDecay" }, cymIdle { "cymIdle" },
+                              cymDamping { "cymDamping" }, cymReflect { "cymReflect" },
+                              cymLiquidHue { "cymLiquidHue" }, cymLiquidTone { "cymLiquidTone" },
+                              cymSpin { "cymSpin" }, cymShimmer { "cymShimmer" }, cymGrain { "cymGrain" },
+                              cymLightBlend { "cymLightBlend" };
+    enum CymMode { cymMembrane, cymFaraday, cymBlend };
+    inline const juce::StringArray cymModeNames { "Membrane", "Faraday", "Blend" };
+    enum CymPitchSource { pitchMidi, pitchAudio, pitchManual };
+    inline const juce::StringArray cymPitchSourceNames { "MIDI", "Audio", "Manual" };
+    inline const juce::StringArray cymSymmetryNames { "2: Squares", "3: Hexagons", "4: Quasicrystal", "5", "6", "7", "8" };
+    inline const juce::StringArray cymLightBlendNames { "Add", "Screen" };
+
+    inline constexpr int numCymLights = 4;
+    inline juce::String cymLightId (int light, const char* setting) { return "cymL" + juce::String (light + 1) + setting; }   // e.g. cymL1Shape
+    enum CymShape { shapeDisc, shapeRing, shapeSoftbox, shapeStrip, shapeGrid, shapeStar, shapeRings };
+    inline const juce::StringArray cymShapeNames { "Disc", "Ring", "Softbox", "Strip", "Window Grid", "Polygon / Star", "Concentric Rings" };
+    enum CymMotion { motionNone, motionCircle, motionFigure8, motionWander };
+    inline const juce::StringArray cymMotionNames { "Still", "Circle", "Figure 8", "Wander" };
+
+    // Ready-made lighting for the four lights (LumenProcessor::applyCymLightPreset).
+    inline const juce::StringArray cymLightPresetNames { "Single Ring Light", "Overhead Softbox", "Window Grid", "Twin Strips", "RGB Trio" };
+
+    struct DefaultLight { bool on; int shape; float height, aspect, rotation, detail; int count, rows; float softness, hue, saturation, kelvin; };
+    inline constexpr DefaultLight defaultLights[numCymLights]
+    {
+        { true,  shapeGrid,  1.2f, 1.3f,  0.0f, 0.12f, 3, 2, 0.12f, 0.08f, 0.0f, 5600.0f },   // a window
+        { false, shapeRing,  1.0f, 1.0f,  0.0f, 0.12f, 6, 3, 0.10f, 0.55f, 0.0f, 6500.0f },   // a ring light
+        { false, shapeStrip, 1.0f, 1.0f, 90.0f, 0.06f, 5, 3, 0.10f, 0.00f, 0.0f, 4000.0f },   // an LED bar
+        { false, shapeDisc,  1.5f, 1.0f,  0.0f, 0.30f, 5, 3, 0.20f, 0.00f, 0.0f, 3200.0f },   // a bulb
+    };
 
     // MilkDrop-style finishing (see the README's "MilkDrop" notes): applied to the displayed
     // picture only, like MilkDrop's composite stage. Darken Centre works in the feedback.
@@ -410,6 +473,67 @@ namespace Params
         group->addChild (std::make_unique<juce::AudioParameterBool>   (juce::ParameterID { filterInvert, 1 }, "Filter Invert", false));
         group->addChild (std::make_unique<juce::AudioParameterChoice> (juce::ParameterID { waveShape, 1 }, "Wave Shape", waveShapeNames, 0));
         layout.add (std::move (group));
+
+        auto cym = std::make_unique<juce::AudioProcessorParameterGroup> ("cymatics", "Cymatics", "|");
+        {
+            using Range = juce::NormalisableRange<float>;
+            auto unit = [] (const char* label, int decimals)
+            {
+                return juce::AudioParameterFloatAttributes().withLabel (label)
+                           .withStringFromValueFunction ([decimals] (float v, int) { return juce::String (v, decimals); });
+            };
+            auto addFloat = [&] (const juce::String& id, const juce::String& name, Range range, float value,
+                                 juce::AudioParameterFloatAttributes attributes = twoDecimals())
+            {
+                cym->addChild (std::make_unique<juce::AudioParameterFloat> (juce::ParameterID { id, 1 }, name, range, value, attributes));
+            };
+            auto addChoice = [&] (const juce::String& id, const juce::String& name, const juce::StringArray& names, int value)
+            {
+                cym->addChild (std::make_unique<juce::AudioParameterChoice> (juce::ParameterID { id, 1 }, name, names, value));
+            };
+
+            addChoice (cymMode, "Cymatics Mode", cymModeNames, cymFaraday);
+            addChoice (cymPitchSource, "Cymatics Pitch Source", cymPitchSourceNames, pitchAudio);
+            addFloat (cymManualHz, "Cymatics Manual Frequency", Range (20.0f, 2000.0f, 0.0f, 0.3f), 220.0f, unit ("Hz", 0));
+            addFloat (cymComplexity, "Cymatics Complexity", Range (0.0f, 1.0f), 0.6f);
+            addChoice (cymSymmetry, "Cymatics Symmetry", cymSymmetryNames, 1);
+            addFloat (cymResponse, "Cymatics Response Time", Range (10.0f, 1000.0f, 0.0f, 0.4f), 150.0f, unit ("ms", 0));
+            addFloat (cymDecay, "Cymatics Decay", Range (50.0f, 4000.0f, 0.0f, 0.4f), 400.0f, unit ("ms", 0));
+            addFloat (cymIdle, "Cymatics Idle Motion", Range (0.0f, 1.0f), 0.0f);
+            addFloat (cymDamping, "Cymatics Edge Damping", Range (0.0f, 1.0f), 0.4f);
+            addFloat (cymReflect, "Cymatics Reflectivity", Range (0.0f, 1.0f), 0.5f);
+            addFloat (cymLiquidHue, "Cymatics Liquid Hue", Range (0.0f, 1.0f), 0.6f);
+            addFloat (cymLiquidTone, "Cymatics Liquid Brightness", Range (0.0f, 1.0f), 0.15f);
+            addFloat (cymSpin, "Cymatics Rotation Speed", Range (-1.0f, 1.0f), 0.0f);
+            addFloat (cymShimmer, "Cymatics Shimmer", Range (0.0f, 1.0f), 0.4f);
+            addFloat (cymGrain, "Cymatics Grain", Range (0.0f, 1.0f), 0.15f);
+            addChoice (cymLightBlend, "Cymatics Light Blend", cymLightBlendNames, 0);
+
+            for (int l = 0; l < numCymLights; ++l)
+            {
+                const auto& d = defaultLights[l];
+                const auto prefix = "Light " + juce::String (l + 1) + " ";
+                Range aspect (0.2f, 5.0f);
+                aspect.setSkewForCentre (1.0f);
+                cym->addChild (std::make_unique<juce::AudioParameterBool> (juce::ParameterID { cymLightId (l, "On"), 1 }, prefix + "On", d.on));
+                addChoice (cymLightId (l, "Shape"), prefix + "Shape", cymShapeNames, d.shape);
+                addFloat (cymLightId (l, "Height"), prefix + "Height", Range (0.1f, 3.0f), d.height);
+                addFloat (cymLightId (l, "Aspect"), prefix + "Aspect", aspect, d.aspect);
+                addFloat (cymLightId (l, "Rotation"), prefix + "Rotation", Range (-180.0f, 180.0f), d.rotation, unit ("deg", 0));
+                addFloat (cymLightId (l, "Detail"), prefix + "Thickness", Range (0.0f, 1.0f), d.detail);
+                cym->addChild (std::make_unique<juce::AudioParameterInt> (juce::ParameterID { cymLightId (l, "Count"), 1 }, prefix + "Sides / Columns", 2, 12, d.count));
+                cym->addChild (std::make_unique<juce::AudioParameterInt> (juce::ParameterID { cymLightId (l, "Rows"), 1 }, prefix + "Rows", 1, 12, d.rows));
+                addFloat (cymLightId (l, "Softness"), prefix + "Softness", Range (0.0f, 1.0f), d.softness);
+                addFloat (cymLightId (l, "Hue"), prefix + "Hue", Range (0.0f, 1.0f), d.hue);
+                addFloat (cymLightId (l, "Sat"), prefix + "Saturation", Range (0.0f, 1.0f), d.saturation);
+                addFloat (cymLightId (l, "Kelvin"), prefix + "Temperature", Range (1500.0f, 12000.0f, 0.0f, 0.5f), d.kelvin, unit ("K", 0));
+                addChoice (cymLightId (l, "Motion"), prefix + "Motion", cymMotionNames, motionNone);
+                addChoice (cymLightId (l, "Rate"), prefix + "Motion Rate", divisionNames, 1);
+                addFloat (cymLightId (l, "Travel"), prefix + "Motion Size", Range (0.0f, 1.0f), 0.3f);
+                addFloat (cymLightId (l, "React"), prefix + "Audio React", Range (0.0f, 1.0f), 0.0f);
+            }
+        }
+        layout.add (std::move (cym));
 
         auto cycle = std::make_unique<juce::AudioProcessorParameterGroup> ("cycle", "Auto Cycle", "|");
         cycle->addChild (std::make_unique<juce::AudioParameterChoice> (juce::ParameterID { cycleMode, 1 }, "Auto Cycle", cycleModeNames, 0));

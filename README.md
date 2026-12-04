@@ -54,6 +54,7 @@ MIDI CC (learned), OSC (UDP), DAW automation ───────────�
 | 3D model loading (OBJ/STL, glTF via [cgltf](https://github.com/jkuhlmann/cgltf), USD via ModelIO) | `Source/ModelLoader*`, `Source/ThirdParty/cgltf.h` |
 | Modulators: LFOs, step sequencer, envelope, macros | `Source/Modulators.*` |
 | Particle Fluid simulation (GPU) | `Source/ParticleSystem.*` |
+| Cymatics: standing-wave physics, and its height and reflection shaders | `Source/Cymatics.*`, `Source/CymaticsRenderer.*` |
 | Presets (factory and user) | `Source/PresetManager.*` |
 | Decoded-media cache for fast clip switching | `Source/MediaCache.*` |
 | Syphon video output | `Source/SyphonOutput*` |
@@ -78,7 +79,7 @@ black, 1 the strongest).
 - To restyle the interface, edit `Source/WebUI/style.css`, or `index.html` and `app.js`, then rebuild. The files are embedded into the plugin, so nothing extra needs installing.
 
 ### Scenes, palettes and trails (MilkDrop-style)
-- **Scene**: the base pattern. Seven are flat, MilkDrop-style patterns: Kaleido Rings, Tunnel, Plasma, Starburst, Wave Ring, Scope (oscilloscope) and Julia (fractal). Six are real 3D worlds, lit and fogged, that the camera flies through, and Particle Fluid is a live particle simulation (see below).
+- **Scene**: the base pattern. Seven are flat, MilkDrop-style patterns: Kaleido Rings, Tunnel, Plasma, Starburst, Wave Ring, Scope (oscilloscope) and Julia (fractal). Six are real 3D worlds, lit and fogged, that the camera flies through, Particle Fluid is a live particle simulation, and Cymatics is a dish of liquid on a speaker (both below).
 - **Palette**: the colour scheme. Spectrum, Fire, Ocean, Neon, Toxic, Vapor, Sunset, Ice, Lava, Gold, Forest, Acid or Mono. Pick one from the swatches on the Visuals tab.
 - **Trails / Echo Zoom / Echo Twist**: each frame keeps a faded copy of the last one, slightly zoomed and rotated. This is the classic MilkDrop smear. Turn Trails to 0 to switch it off.
 - **Colour Cycle** slowly rotates through the palette; **Wave** draws the live waveform as a ring over any scene.
@@ -109,6 +110,26 @@ like a liquid. Its controls appear on the Visuals tab while it's the scene:
 | **Size** | The glow of each particle. |
 | **Audio Push** | How hard the music throws them: the bass breathes them outward, hits kick them, highs make them shimmer. |
 | **Particles** | 16K, 65K, 262K or 1M. More looks richer but needs a faster Mac; lower it (or the render resolution) if it stutters. |
+
+**Cymatics.** A thin layer of liquid (or a soap film) in a round, dark dish sitting on a
+speaker. The sound sets its surface into standing waves whose shape follows the pitch, and
+you see them the way you would in a real one: in how they bend the reflections of the lights
+above. A flat, still surface shows each light as it is; waves ripple, split and kaleidoscope
+it. Silence leaves the surface flat. Its controls appear on the Visuals tab while it's the
+scene. The scene's Zoom and Rotation still apply, but the kaleidoscope and warp don't (a
+dish doesn't fold).
+
+- **Model:** *Membrane* rings like a drum skin, in rings and lobes (the circular membrane's Bessel modes: more rings and lobes for higher notes). *Faraday* is a shaken liquid, in a lattice of waves: **Symmetry** 2 gives squares, 3 hexagons, 4 and up quasicrystals. Its wavelength follows how real water waves behave at each pitch. *Blend* mixes the two by **Membrane / Faraday**.
+- **Pitch from:** *Audio* follows the note playing into Lumen (one note at a time; chords and noise keep the last clear note), *MIDI* follows the last key held (and its velocity pushes the waves too, so it works without sound), *Manual* uses **Frequency**. The sidebar shows the pitch being read. Pitch changes morph: the new pattern builds over **Response Time** while the old one fades. 50 Hz to 2 kHz spans the simplest to the most detailed patterns; **Complexity** sets how detailed that is.
+- **Wave Height**, **Edge Damping** (calmer toward the rim), **Shimmer** (the surface breathing; the real thing moves too fast to see, so it's shown slowed down), **Rotation**, **Decay** (how long it takes to settle when the sound stops) and **Idle Motion** (a little movement in silence).
+- **Surface:** **Reflectivity** (real water reflects only 2% looking straight down; raise it to see more of the lights), **Refraction** (the dish floor seen bent through the liquid), **Iridescence** (a soap film's rainbow colours, from the film's thickness), **Nodal Lines** (bright lines where the surface stays still, like sand on a Chladni plate), the liquid's colour, **Camera Tilt** (straight down to 40 degrees) and **Grain**.
+- **Lights:** up to four, each a Disc, Ring, Softbox, Strip, Window Grid, Polygon / Star or Concentric Rings, with its position, size, height, softness, colour (a hue, or white at a colour temperature) and intensity. A higher light warps more, as in a real dish: the same tilt of the surface swings its reflection further. **Motion** moves a light in a circle, a figure 8 or a wander, in time with the music; **Audio React** makes it brighten with the level and swell on hits. **Lighting** sets up all four at once: *Single Ring Light*, *Overhead Softbox*, *Window Grid*, *Twin Strips* or *RGB Trio*. **Blend** adds the lights together or screens them.
+
+Every Cymatics setting is a host parameter (automate it in Live, or map it), and the most
+useful ones (Wave Height, the Membrane / Faraday mix, Refraction, Iridescence, Nodal Lines,
+Camera Tilt, and each light's position, size and intensity) are route destinations too.
+Three built-in presets start from it: *Faraday Dark Dish + Window Grid*, *Soap Film
+Iridescent + Ring Light* and *Chladni Nodal Lines*.
 
 All five sliders can be routed from LFOs and audio cues: an LFO on Gravity makes the swarm
 gather and burst in time with the music. Speed sets the pace; Kaleido, Zoom, Rotation and
@@ -249,7 +270,8 @@ part of a look, and neither is the media file; the clip list handles media.
 
 The last five built-in presets are **starters** built on the custom shaders: *Glass Tunnel*,
 *Spectrum Halo*, *Crystal Flight*, *Echo Bloom* and *Cell Glitch*. Presets saved before
-shaders were kept in them leave the shader slots as they are.
+shaders were kept in them leave the shader slots as they are. After them come three
+[Cymatics](#scenes-palettes-and-trails-milkdrop-style) looks.
 
 - Click a preset to load it, or step through with the arrows. **EDITED** means you've changed something since loading it.
 - Type a name and press **Save**. Saving under an existing name of yours replaces it (the button says *Replace*). The built-in presets can't be overwritten.
@@ -435,6 +457,9 @@ Mappings are saved with the project.
 In the standalone app, choose your MIDI device under **Options → Audio/MIDI Settings**.
 In a DAW, route MIDI to the plugin. In Ableton, send a MIDI track's output to the Lumen
 device; in Logic, use the MIDI FX sidechain menu on the plugin header.
+
+Notes from C1 up play clips, except while the Cymatics scene takes its pitch from MIDI:
+then notes play the dish instead.
 
 ### Game controllers
 Xbox and PlayStation controllers (DualShock 4 and DualSense), and other standard gamepads,

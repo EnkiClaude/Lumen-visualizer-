@@ -6,6 +6,7 @@
 #include "Gamepad.h"
 #include "Launcher.h"
 #include "VisualClock.h"
+#include "Cymatics.h"
 #include "Macros.h"
 #include "CustomShaders.h"
 #include "ProjectionMap.h"
@@ -82,9 +83,17 @@ public:
     Crossfader crossfader { state, presets, analyzer };   // Perform tab: morph between two looks
     CueSender cues { analyzer };
     VisualClock visualClock;                  // the views' shared clocks, so the preview and stage match
+    Cymatics cymatics;                        // the Cymatics scene's waves and lights, shared by the views
+
+    // The Cymatics scene's MIDI pitch: the most recently pressed key still held, and its
+    // velocity (0 once every key is up). Written by the audio thread.
+    std::atomic<float> midiNoteHz { 220.0f }, midiNoteVelocity { 0.0f };
     Launcher launcher { state, analyzer };   // presets, clips, Mutate...: on the beat, with a transition
     VideoRecorder recorder;
     Overlays overlays;
+
+    // Message thread: sets up the Cymatics lights as one of Params::cymLightPresetNames.
+    void applyCymLightPreset (int preset);
 
     // Message thread: overlay text and its style (the text follows its position's column).
     void setOverlayText (Overlays::TextStyle);
@@ -250,6 +259,14 @@ private:
     std::array<std::atomic<float>*, Params::numVisuals> visualValues {};
     std::array<std::atomic<float>*, Params::numModSlots> slotSources {}, slotDestinations {}, slotAmounts {}, slotBothWays {};
     std::atomic<float>* analyseBusParam = nullptr;
+    std::atomic<float>* sceneParam = nullptr;
+    std::atomic<float>* cymPitchSourceParam = nullptr;
+
+    // Audio thread: the keys held down, oldest first (for the Cymatics scene's MIDI pitch).
+    std::array<int, 16> heldNotes {};
+    std::array<float, 16> heldVelocities {};
+    int numHeldNotes = 0;
+    void noteChanged (int note, float velocity);   // velocity 0: released
     std::array<std::atomic<float>*, Params::numEffectLayers> layerTypes {}, layerAmounts {}, layerSources {}, layerDepths {};
 
     JUCE_DECLARE_WEAK_REFERENCEABLE (LumenProcessor)

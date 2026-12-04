@@ -118,6 +118,9 @@ void AudioAnalyzer::run()
 
             const auto toCopy = juce::jmin (available, fftSize);
             std::copy_n (scratch.data() + (available - toCopy), toCopy, history.data() + (fftSize - toCopy));
+
+            if (pitchWanted.load (std::memory_order_relaxed))
+                collectPitchSamples (scratch.data(), available);
         }
 
         const auto now = juce::Time::getMillisecondCounterHiRes();
@@ -126,6 +129,111 @@ void AudioAnalyzer::run()
 
         analyseFrame (dt, available > 0);
     }
+}
+
+//==============================================================================
+void AudioAnalyzer::collectPitchSamples (const float* samples, int count)
+{
+    decimateFactor = juce::jmax (1, juce::roundToInt (sampleRate.load() / 16000.0));
+
+    // Averaging each few samples is a rough low-pass: enough to keep loud highs from folding
+    // down into the range pitch is looked for in.
+    for (int i = 0; i < count; ++i)
+    {
+        decimateSum += samples[i];
+        if (++decimateCount < decimateFactor)
+            continue;
+
+        pitchRing[(size_t) pitchWrite] = decimateSum / (float) decimateFactor;
+        pitchWrite = (pitchWrite + 1) % pitchSize;
+        decimateSum = 0.0f;
+        decimateCount = 0;
+        ++pitchSamplesSince;
+    }
+
+    // Look again every ~20 ms of audio.
+    const auto rate = sampleRate.load() / decimateFactor;
+    if (pitchSamplesSince >= (int) (rate * 0.02))
+    {
+        pitchSamplesSince = 0;
+        detectPitch();
+    }
+}
+
+// YIN (de Cheveigné & Kawahara, 2002). For each lag tau, the squared difference between the
+// signal and itself tau samples later. Dividing by its running mean (the "cumulative mean
+// normalised difference") makes it ~1 for unrelated lags and near 0 at the period; the first
+// dip under a threshold is the period, refined by fitting a parabola through its neighbours.
+void AudioAnalyzer::detectPitch()
+{
+    const auto rate = (float) (sampleRate.load() / decimateFactor);
+    const auto maxLag = juce::jmin ((int) yinBuffer.size() - 1, (int) (rate / 45.0f));    // down to ~45 Hz
+    const auto minLag = juce::jmax (2, (int) (rate / 3000.0f));                           // up to ~3 kHz
+    const auto span = pitchSize - maxLag;
+
+    std::copy (pitchRing.begin() + pitchWrite, pitchRing.end(), pitchHistory.begin());
+    std::copy (pitchRing.begin(), pitchRing.begin() + pitchWrite, pitchHistory.begin() + (pitchSize - pitchWrite));
+
+    // Too quiet to say: hold the last pitch.
+    float energy = 0.0f;
+    for (int j = pitchSize - span; j < pitchSize; ++j)
+        energy += pitchHistory[(size_t) j] * pitchHistory[(size_t) j];
+    if (energy / (float) span < 1.0e-7f)   // about -70 dBFS
+    {
+        pitchConfidenceOut.store (0.0f, std::memory_order_relaxed);
+        return;
+    }
+
+    const auto* x = pitchHistory.data();
+    yinBuffer[0] = 1.0f;
+    float running = 0.0f;
+    for (int tau = 1; tau <= maxLag; ++tau)
+    {
+        float sum = 0.0f;
+        for (int j = 0; j < span; ++j)
+        {
+            const auto d = x[j] - x[j + tau];
+            sum += d * d;
+        }
+        running += sum;
+        yinBuffer[(size_t) tau] = running > 0.0f ? sum * (float) tau / running : 1.0f;
+    }
+
+    // The first dip below the threshold (else the deepest one).
+    int best = -1;
+    for (int tau = minLag; tau <= maxLag; ++tau)
+    {
+        if (yinBuffer[(size_t) tau] < 0.15f)
+        {
+            while (tau + 1 <= maxLag && yinBuffer[(size_t) tau + 1] < yinBuffer[(size_t) tau])
+                ++tau;
+            best = tau;
+            break;
+        }
+    }
+    if (best < 0)
+    {
+        best = minLag;
+        for (int tau = minLag; tau <= maxLag; ++tau)
+            if (yinBuffer[(size_t) tau] < yinBuffer[(size_t) best])
+                best = tau;
+    }
+
+    const auto confidence = juce::jlimit (0.0f, 1.0f, 1.0f - yinBuffer[(size_t) best]);
+    pitchConfidenceOut.store (confidence, std::memory_order_relaxed);
+    if (confidence < 0.6f)
+        return;   // noise or a chord: keep the last clear pitch
+
+    auto lag = (float) best;
+    if (best > minLag && best < maxLag)
+    {
+        const auto a = yinBuffer[(size_t) best - 1], b = yinBuffer[(size_t) best], c = yinBuffer[(size_t) best + 1];
+        const auto denominator = a - 2.0f * b + c;
+        if (std::abs (denominator) > 1.0e-6f)
+            lag += juce::jlimit (-0.5f, 0.5f, 0.5f * (a - c) / denominator);
+    }
+
+    pitchHzOut.store (rate / lag, std::memory_order_relaxed);
 }
 
 void AudioAnalyzer::analyseSpectrum()

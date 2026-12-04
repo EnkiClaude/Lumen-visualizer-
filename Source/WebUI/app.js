@@ -19,7 +19,7 @@ const native = Object.fromEntries(
    "macroAssign", "macroSet", "macroRemove", "macroRename",
    "shaderLoad", "shaderChoose", "shaderRetry", "shaderQuality", "shaderSetInput", "shaderLibrary", "shaderReveal",
    "gamepadEnable", "gamepadAdd", "gamepadRemove", "gamepadLearn", "gamepadReset", "gamepadSaveDefault", "gamepadSet", "logoChoose", "logoClear", "overlaySetText", "routeAdd", "mediaRecenter",
-   "chooseLayerB", "clearLayerB", "cameraList", "useCamera", "textCue", "tourSeen", "tourDone"]
+   "chooseLayerB", "clearLayerB", "cameraList", "useCamera", "textCue", "tourSeen", "tourDone", "cymLightPreset"]
     .map((name) => [name, Juce.getNativeFunction(name)]));
 
 // Shorter labels than the host-facing parameter names, where those are long.
@@ -72,10 +72,23 @@ const labels = {
   envAttack: "Attack",
   envDecay: "Decay",
 };
+// Cymatics: short names in its own sections ("Cymatics Wave Height" -> "Wave Height",
+// "Light 2 Softness" -> "Softness").
+Object.assign(labels, {
+  cymMix: "Membrane / Faraday",
+  cymManualHz: "Frequency",
+  cymReflect: "Reflectivity",
+  cymLiquidHue: "Liquid Hue",
+  cymLiquidTone: "Liquid Brightness",
+  cymSpin: "Rotation",
+  cymTilt: "Camera Tilt",
+});
 const cycleLabels = ["Off", "Scenes", "Palettes", "Both", "All"];
 const nameOf = (id) => labels[id]
   ?? (/^fx\dAmt$/.test(id) ? "Amount" : /^fx\dDepth$/.test(id) ? "Reaction" : null)
   ?? (/^lfo\dPhase$/.test(id) ? "Phase" : /^lfo\dHz$/.test(id) ? "Rate" : /Depth$/.test(id) && !/^fx/.test(id) ? "Depth" : null)
+  ?? (/^cymL\d/.test(id) ? paramInfo[id]?.name.replace(/^Light \d /, "") : null)
+  ?? (/^cym/.test(id) ? paramInfo[id]?.name.replace(/^Cymatics /, "") : null)
   ?? paramInfo[id]?.name ?? id;
 
 const icons = {
@@ -2167,6 +2180,104 @@ function buildParticles() {
   });
 }
 
+// The Cymatics scene's controls, shown while it's the scene.
+let cymaticsShown = false;
+
+function buildCymatics() {
+  bindChoice("scene", (index, choices) => {
+    cymaticsShown = choices[index] === "Cymatics";
+    $("#cymatics-section").hidden = !cymaticsShown;
+  });
+
+  bindSegmented($("#cym-mode"), "cymMode");
+  bindChoice("cymMode", (index) => { $("#cym-mix-row").hidden = index !== 2; });   // the crossfade is for Blend
+  bindSelect($("#cym-symmetry"), "cymSymmetry");
+  $("#cym-spin").append(createSliderRow("cymSpin", { bipolar: true }));
+  bindSegmented($("#cym-pitch-source"), "cymPitchSource");
+  bindChoice("cymPitchSource", (index) => { $("#cym-manual-row").hidden = index !== 2; });
+  bindSegmented($("#cym-light-blend"), "cymLightBlend");
+
+  const preset = $("#cym-light-preset");
+  preset.replaceChildren(new Option("Choose...", ""), ...info.cymLightPresets.map((name, i) => new Option(name, i)));
+  preset.onchange = () => {
+    if (preset.value !== "") native.cymLightPreset(Number(preset.value));
+    preset.value = "";
+  };
+
+  // One panel per light, one shown at a time.
+  const tabs = $("#cym-light-tabs");
+  const panels = [];
+  for (let l = 1; l <= 4; l++) {
+    const id = (setting) => `cymL${l}${setting}`;
+    const panel = el("div", "cym-light");
+    panel.hidden = l !== 1;
+
+    const onRow = el("div", "row");
+    const onSwitch = el("button", "switch", "<span></span>");
+    onSwitch.setAttribute("role", "switch");
+    onSwitch.title = `Light ${l} on or off`;
+    bindShowSwitch(onSwitch, id("On"));
+    onRow.append(el("span", "row-label", "On"), onSwitch);
+
+    const shapeRow = el("div", "row");
+    const shape = el("select");
+    bindSelect(shape, id("Shape"));
+    shapeRow.append(el("span", "row-label", "Shape"), shape);
+
+    const centred = new Set([id("X"), id("Y"), id("Rotation")]);
+    const sliders = el("div");
+    for (const setting of ["X", "Y", "Size", "Intensity", "Height", "Softness", "Aspect", "Rotation", "Detail", "Count", "Rows",
+                           "Hue", "Sat", "Kelvin"])
+      sliders.append(createSliderRow(id(setting), { bipolar: centred.has(id(setting)) }));
+
+    // Shape-specific settings only where they mean something.
+    const rowFor = (setting) => sliders.querySelector(`[data-param="${id(setting)}"]`);
+    bindChoice(id("Shape"), (index) => {
+      const uses = { Detail: [1, 2, 3, 4, 5, 6], Count: [4, 5, 6], Rows: [4], Aspect: [0, 1, 2, 3, 4, 5, 6] };
+      for (const [setting, shapes] of Object.entries(uses)) rowFor(setting).hidden = !shapes.includes(index);
+      const name = rowFor("Detail").querySelector(".name > span");
+      name.textContent = ["", "Thickness", "Corners", "Thickness", "Bars", "Spikes", "Line Width"][index] || "Thickness";
+      rowFor("Count").querySelector(".name > span").textContent = index === 4 ? "Columns" : index === 5 ? "Points" : "Rings";
+    });
+
+    const motionRow = el("div", "row");
+    const motion = el("select");
+    bindSelect(motion, id("Motion"));
+    const rate = el("select");
+    bindSelect(rate, id("Rate"));
+    motionRow.append(el("span", "row-label", "Motion"), motion, rate);
+    const motionSliders = el("div");
+    motionSliders.append(createSliderRow(id("Travel")), createSliderRow(id("React")));
+    bindChoice(id("Motion"), (index) => { rate.hidden = index === 0; motionSliders.firstChild.hidden = index === 0; });
+
+    panel.append(onRow, shapeRow, sliders, motionRow, motionSliders);
+    panels.push(panel);
+
+    const tab = el("button", "", String(l));
+    tab.title = `Light ${l}`;
+    tab.onclick = () => {
+      panels.forEach((p, i) => { p.hidden = i !== l - 1; });
+      [...tabs.children].forEach((t) => t.classList.toggle("selected", t === tab));
+    };
+    tabs.append(tab);
+    // A dot on lights that are on.
+    Juce.getSliderState(id("On")).valueChangedEvent.addListener(() => markLights());
+  }
+  tabs.firstChild.classList.add("selected");
+  $("#cym-lights").append(...panels);
+
+  function markLights() {
+    [...tabs.children].forEach((tab, i) => tab.classList.toggle("lit", Juce.getSliderState(`cymL${i + 1}On`).getNormalisedValue() > 0.5));
+  }
+  markLights();
+}
+
+function applyCymaticsStatus(cym) {
+  if (!cym || !cymaticsShown) return;
+  $("#cym-pitch").textContent = `${cym.hz.toFixed(cym.hz < 100 ? 1 : 0)} Hz (${cym.note})` + (cym.sure ? "" : ", held");
+  $("#cym-pitch-dot").className = "dot " + (cym.sure || cym.held ? "ok" : "");
+}
+
 function buildModulators() {
   buildLfos();
   buildSteps();
@@ -2254,6 +2365,7 @@ function applyStatus(status) {
   $("#sidechain-dot").className = "dot " + (status.sidechain ? "ok" : "");
   $("#sidechain-status").textContent = status.sidechain ? "Connected: the SC cues follow it" : "Not connected";
   if (status.media) applyMediaStatus(status.media);
+  applyCymaticsStatus(status.cymatics);
   if (status.layerB) applyLayerBStatus(status.layerB);
   if (status.presets) applyLibraryStatus(status);
   if (status.syphon) applySyphonStatus(status.syphon);
@@ -2296,6 +2408,7 @@ const choiceIds = new Set(window.__JUCE__.initialisationData.__juce__comboBoxes 
 
 function groupOf(id) {
   if (/^perf|^blackout|^strobeRate|^crossfade|^launch|^macro/.test(id)) return "Perform";
+  if (/^cym/.test(id)) return "Cymatics";
   if (/^shader/.test(id)) return "Shaders";
   if (/^mod\d/.test(id)) return "Routes";
   if (/^(lfo|step|env)/.test(id)) return "Modulators";
@@ -2308,7 +2421,7 @@ function groupOf(id) {
 
 const searchIndex = info.params.filter((p) => !/^lfo\dBipolar$/.test(p.id)).map((p) => {
   // Numbered controls (layers, routes) need their full name to make sense out of context.
-  const label = /^(fx|mod|lfo)\d|^model|^steps|^env|^particle|^layerB/.test(p.id) ? p.name : nameOf(p.id);
+  const label = /^(fx|mod|lfo)\d|^model|^steps|^env|^particle|^layerB|^cym/.test(p.id) ? p.name : nameOf(p.id);
   return { id: p.id, label, group: groupOf(p.id), text: `${label} ${p.name} ${groupOf(p.id)}`.toLowerCase() };
 });
 const resultRows = new Map();   // built on first match, then reused
@@ -2519,6 +2632,7 @@ function init() {
   buildRoutes();
   buildModulators();
   buildParticles();
+  buildCymatics();
   buildMilkdropControls();
   buildMedia();
   buildShaderSlots();

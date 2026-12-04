@@ -86,6 +86,42 @@
         <p class="note">Gravity: right of centre the particles attract each other and gather into blobs; left of centre they push apart into webs. Flow stirs them, Viscosity makes them move together like a liquid, Audio Push lets the bass and hits throw them around. Speed and Complexity (below) change the pace and the swirl's detail. More particles look richer but need a faster Mac.</p>
       </div>
 
+      <div id="cymatics-section" hidden>
+        <h2><i class="dot-accent blue"></i>Cymatics</h2>
+        <div class="card">
+          <div class="row"><span class="row-label">Model</span><div class="segmented compact wide" id="cym-mode"></div></div>
+          <div id="cym-mix-row" data-sliders="cymMix"></div>
+          <div class="row"><span class="row-label">Symmetry</span><select id="cym-symmetry"></select></div>
+          <div data-sliders="cymHeight cymComplexity cymDamping cymShimmer"></div>
+          <div id="cym-spin"></div>
+        </div>
+        <p class="note"><b>Membrane</b>: the surface rings like a drum skin, in rings and lobes. <b>Faraday</b>: a shaken liquid, in squares, hexagons or quasicrystals (Symmetry). Higher notes give finer patterns; Complexity sets how fine they get. Shimmer is how much the surface breathes.</p>
+
+        <h2><i class="dot-accent green"></i>Cymatics Sound</h2>
+        <div class="card">
+          <div class="row"><span class="row-label">Pitch from</span><div class="segmented compact wide" id="cym-pitch-source"></div></div>
+          <div class="row"><span class="row-label">Pitch</span><span class="status"><span class="dot" id="cym-pitch-dot"></span><span id="cym-pitch"></span></span></div>
+          <div id="cym-manual-row" data-sliders="cymManualHz"></div>
+          <div data-sliders="cymResponse cymDecay cymIdle"></div>
+        </div>
+        <p class="note">The input's loudness drives the waves, so silence leaves the surface flat and still. <b>Audio</b> follows the note being played (one at a time). <b>MIDI</b> follows the last key held, which also drives the waves at its velocity: route a MIDI track to Lumen (in Live, the track's MIDI To). Response is how fast a new pattern builds, Decay how long it takes to settle when the sound stops. Idle Motion keeps it moving in silence.</p>
+
+        <h2><i class="dot-accent amber"></i>Cymatics Surface</h2>
+        <div class="card" data-sliders="cymReflect cymRefraction cymIridescence cymNodal cymLiquidHue cymLiquidTone cymTilt cymGrain"></div>
+
+        <h2><i class="dot-accent pink"></i>Cymatics Lights</h2>
+        <div class="card">
+          <div class="row">
+            <span class="row-label">Lighting</span>
+            <select id="cym-light-preset"></select>
+          </div>
+          <div class="row"><span class="row-label">Light</span><div class="segmented compact wide" id="cym-light-tabs"></div></div>
+          <div id="cym-lights"></div>
+          <div class="row"><span class="row-label">Blend</span><div class="segmented compact wide" id="cym-light-blend"></div></div>
+        </div>
+        <p class="note">The pattern shows in how it bends the reflections of these lights, so the lights make the look. A flat, still surface shows each light as it is; waves ripple and split it. A higher light warps more. Up to four, each with its own shape, colour and motion.</p>
+      </div>
+
       <h2>Shape</h2>
       <div class="card" data-sliders="zoom rotation warp kaleido complexity speed"></div>
 

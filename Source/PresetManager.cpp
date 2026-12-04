@@ -73,6 +73,28 @@ namespace
                                { "Echo Feedback", "Chroma Bloom" } },
         { "Cell Glitch",       { { "scene", 4 }, { "palette", 11 }, { "kaleido", 0.0f }, { "trails", 0.5f }, { "shader1Mix", 0.8f } },
                                { "Voronoi Pulse", "Pixel Drift" } },
+
+        // Cymatics: a liquid or soap film in a dish, seen by its reflections. No echo, waveform
+        // or bass zoom (routes 1 and 2 off): a real dish doesn't do those. Silence leaves it flat.
+        { "Faraday Dark Dish + Window Grid",
+                               { { "scene", 14 }, { "trails", 0.0f }, { "wave", 0.0f }, { "mod1Amt", 0.0f }, { "mod2Amt", 0.0f },
+                                 { "cymMode", 1 }, { "cymSymmetry", 1 }, { "cymComplexity", 0.55f }, { "cymHeight", 0.5f },
+                                 { "cymReflect", 0.55f }, { "cymRefraction", 0.25f }, { "cymLiquidTone", 0.1f },
+                                 { "cymShimmer", 0.35f }, { "cymGrain", 0.2f } } },
+        { "Soap Film Iridescent + Ring Light",
+                               { { "scene", 14 }, { "trails", 0.0f }, { "wave", 0.0f }, { "mod1Amt", 0.0f }, { "mod2Amt", 0.0f },
+                                 { "cymMode", 0 }, { "cymComplexity", 0.6f }, { "cymHeight", 0.6f }, { "cymIridescence", 0.85f },
+                                 { "cymReflect", 0.7f }, { "cymRefraction", 0.1f }, { "cymLiquidTone", 0.05f }, { "cymShimmer", 0.5f },
+                                 { "cymL1Shape", 1 }, { "cymL1X", 0.5f }, { "cymL1Y", 0.5f }, { "cymL1Size", 0.55f },
+                                 { "cymL1Intensity", 0.5f }, { "cymL1Detail", 0.15f }, { "cymL1Kelvin", 6500.0f }, { "cymL1Hue", 0.0f } } },
+        { "Chladni Nodal Lines",
+                               { { "scene", 14 }, { "trails", 0.0f }, { "wave", 0.0f }, { "mod1Amt", 0.0f }, { "mod2Amt", 0.0f },
+                                 { "cymMode", 0 }, { "cymComplexity", 0.7f }, { "cymHeight", 0.3f }, { "cymNodal", 1.0f },
+                                 { "cymReflect", 0.3f }, { "cymLiquidTone", 0.06f }, { "cymLiquidHue", 0.08f }, { "cymShimmer", 0.15f },
+                                 { "cymDecay", 1200.0f },
+                                 { "cymL1Shape", 2 }, { "cymL1X", 0.5f }, { "cymL1Y", 0.55f }, { "cymL1Size", 0.6f },
+                                 { "cymL1Intensity", 0.25f }, { "cymL1Detail", 0.3f }, { "cymL1Softness", 0.4f },
+                                 { "cymL1Aspect", 1.4f }, { "cymL1Kelvin", 4500.0f } } },
     };
 
     juce::String cleanName (const juce::String& name)

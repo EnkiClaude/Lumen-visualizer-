@@ -33,6 +33,8 @@ LumenProcessor::LumenProcessor()
     }
 
     analyseBusParam = state.getRawParameterValue (Params::analyseBus);
+    sceneParam = state.getRawParameterValue (Params::scene);
+    cymPitchSourceParam = state.getRawParameterValue (Params::cymPitchSource);
 
     for (int l = 0; l < Params::numEffectLayers; ++l)
     {
@@ -105,12 +107,26 @@ void LumenProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiB
 
     midiLearn.processMidi (midi);
 
-    // MIDI notes from C1 play clips; Program Change recalls presets (in list order).
+    // MIDI notes from C1 play clips; Program Change recalls presets (in list order). While the
+    // Cymatics scene takes its pitch from MIDI, notes play it instead.
+    const auto notesToCymatics = juce::roundToInt (sceneParam->load()) == Params::cymaticsSceneIndex
+                              && juce::roundToInt (cymPitchSourceParam->load()) == Params::pitchMidi;
+
     for (const auto metadata : midi)
     {
         const auto message = metadata.getMessage();
 
-        if (message.isNoteOn() && message.getNoteNumber() >= Params::firstClipNote)
+        if (message.isNoteOn())
+            noteChanged (message.getNoteNumber(), message.getFloatVelocity());
+        else if (message.isNoteOff())
+            noteChanged (message.getNoteNumber(), 0.0f);
+        else if (message.isAllNotesOff() || message.isAllSoundOff())
+        {
+            numHeldNotes = 0;
+            midiNoteVelocity.store (0.0f);
+        }
+
+        if (message.isNoteOn() && message.getNoteNumber() >= Params::firstClipNote && ! notesToCymatics)
         {
             pendingClip.store (message.getNoteNumber() - Params::firstClipNote);
             triggerAsyncUpdate();
@@ -166,6 +182,110 @@ void LumenProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiB
     else
         for (auto ch = getTotalNumInputChannels(); ch < getTotalNumOutputChannels(); ++ch)
             buffer.clear (ch, 0, buffer.getNumSamples());
+}
+
+void LumenProcessor::applyCymLightPreset (int preset)
+{
+    using namespace Params;
+
+    auto set = [this] (const juce::String& id, float plain)
+    {
+        if (auto* param = state.getParameter (id))
+        {
+            param->beginChangeGesture();
+            param->setValueNotifyingHost (param->convertTo0to1 (plain));
+            param->endChangeGesture();
+        }
+    };
+
+    // x and y in dish radii (-1.5..1.5); size and intensity as their sliders (0..1).
+    struct Light { int shape; float x, y, size, intensity, height, aspect, rotation, thickness; int count, rows; float softness, hue, saturation, kelvin; };
+    std::vector<Light> lights;
+
+    switch (preset)
+    {
+        case 0:   // a ring light straight overhead, as for a phone video
+            lights = { { shapeRing, 0.0f, 0.0f, 0.55f, 0.5f, 1.2f, 1.0f, 0.0f, 0.15f, 4, 3, 0.1f, 0.0f, 0.0f, 6500.0f } };
+            break;
+        case 1:   // a big diffused softbox above
+            lights = { { shapeSoftbox, 0.0f, 0.15f, 0.6f, 0.45f, 1.5f, 1.4f, 0.0f, 0.3f, 4, 3, 0.4f, 0.0f, 0.0f, 5000.0f } };
+            break;
+        case 2:   // a window to one side, its panes split by bars
+            lights = { { shapeGrid, 0.3f, 0.36f, 0.45f, 0.5f, 1.2f, 1.3f, 0.0f, 0.12f, 3, 2, 0.12f, 0.08f, 0.0f, 5600.0f } };
+            break;
+        case 3:   // two upright LED bars either side
+            lights = { { shapeStrip, -0.45f, 0.0f, 0.5f, 0.55f, 1.0f, 1.0f, 90.0f, 0.06f, 4, 3, 0.08f, 0.0f, 0.0f, 6500.0f },
+                       { shapeStrip,  0.45f, 0.0f, 0.5f, 0.55f, 1.0f, 1.0f, 90.0f, 0.06f, 4, 3, 0.08f, 0.0f, 0.0f, 6500.0f } };
+            break;
+        case 4:   // red, green and blue bulbs in a triangle: colour where their reflections cross
+            lights = { { shapeDisc,  0.0f,   0.45f, 0.28f, 0.6f, 1.4f, 1.0f, 0.0f, 0.2f, 4, 3, 0.35f, 0.0f,  1.0f, 6500.0f },
+                       { shapeDisc, -0.39f, -0.22f, 0.28f, 0.6f, 1.4f, 1.0f, 0.0f, 0.2f, 4, 3, 0.35f, 0.33f, 1.0f, 6500.0f },
+                       { shapeDisc,  0.39f, -0.22f, 0.28f, 0.6f, 1.4f, 1.0f, 0.0f, 0.2f, 4, 3, 0.35f, 0.66f, 1.0f, 6500.0f } };
+            break;
+        default:
+            return;
+    }
+
+    for (int l = 0; l < numCymLights; ++l)
+    {
+        set (cymLightId (l, "On"), l < (int) lights.size() ? 1.0f : 0.0f);
+        if (l >= (int) lights.size())
+            continue;
+
+        const auto& light = lights[(size_t) l];
+        set (visualIds[cymLightVisual (l, 0)], light.x / 3.0f + 0.5f);
+        set (visualIds[cymLightVisual (l, 1)], light.y / 3.0f + 0.5f);
+        set (visualIds[cymLightVisual (l, 2)], light.size);
+        set (visualIds[cymLightVisual (l, 3)], light.intensity);
+        set (cymLightId (l, "Shape"), (float) light.shape);
+        set (cymLightId (l, "Height"), light.height);
+        set (cymLightId (l, "Aspect"), light.aspect);
+        set (cymLightId (l, "Rotation"), light.rotation);
+        set (cymLightId (l, "Detail"), light.thickness);
+        set (cymLightId (l, "Count"), (float) light.count);
+        set (cymLightId (l, "Rows"), (float) light.rows);
+        set (cymLightId (l, "Softness"), light.softness);
+        set (cymLightId (l, "Hue"), light.hue);
+        set (cymLightId (l, "Sat"), light.saturation);
+        set (cymLightId (l, "Kelvin"), light.kelvin);
+        set (cymLightId (l, "Motion"), (float) motionNone);
+        set (cymLightId (l, "React"), 0.0f);
+    }
+}
+
+void LumenProcessor::noteChanged (int note, float velocity)
+{
+    // Take the key out of the held list, then (when pressed) put it at the end: the newest.
+    int kept = 0;
+    for (int i = 0; i < numHeldNotes; ++i)
+        if (heldNotes[(size_t) i] != note)
+        {
+            heldNotes[(size_t) kept] = heldNotes[(size_t) i];
+            heldVelocities[(size_t) kept++] = heldVelocities[(size_t) i];
+        }
+    numHeldNotes = kept;
+
+    if (velocity > 0.0f)
+    {
+        if (numHeldNotes == (int) heldNotes.size())   // full: forget the oldest
+        {
+            std::move (heldNotes.begin() + 1, heldNotes.end(), heldNotes.begin());
+            std::move (heldVelocities.begin() + 1, heldVelocities.end(), heldVelocities.begin());
+            --numHeldNotes;
+        }
+        heldNotes[(size_t) numHeldNotes] = note;
+        heldVelocities[(size_t) numHeldNotes++] = velocity;
+    }
+
+    if (numHeldNotes > 0)   // the newest key still down sets the pitch
+    {
+        midiNoteHz.store ((float) juce::MidiMessage::getMidiNoteInHertz (heldNotes[(size_t) numHeldNotes - 1]));
+        midiNoteVelocity.store (heldVelocities[(size_t) numHeldNotes - 1]);
+    }
+    else
+    {
+        midiNoteVelocity.store (0.0f);   // the pitch stays, for the pattern to fade out on
+    }
 }
 
 float LumenProcessor::getSourceValue (int source, bool bothWays) const

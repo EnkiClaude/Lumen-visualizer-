@@ -1339,3 +1339,17 @@ h2.collapsed .chevron { transform: rotate(0deg); }
 .tour-buttons span { flex: 1; }
 .push.primary { background: var(--accent); color: #fff; }
 #tabs button.tour-target { box-shadow: 0 0 0 1.5px var(--accent), 0 0 12px var(--accent-glow); }
+
+
+/* ---------- Cymatics ---------- */
+
+.cym-light .row select + select { margin-left: 6px; }
+#cym-light-tabs button.lit::after {
+  content: "";
+  display: inline-block;
+  width: 5px; height: 5px;
+  margin-left: 5px;
+  border-radius: 50%;
+  vertical-align: middle;
+  background: var(--accent);
+}

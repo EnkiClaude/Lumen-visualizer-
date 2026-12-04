@@ -170,6 +170,7 @@ juce::WebBrowserComponent::Options LumenEditor::createWebOptions()
         file.replaceWithText ("The tour has been shown.\n");
         return juce::var();
     });
+    add ("cymLightPreset", [this] (auto& a) { processor.applyCymLightPreset ((int) a[0]); return juce::var(); });
     add ("textCue",       [this] (auto& a) { processor.overlays.stepCue ((int) a[0] < 0 ? -1 : 1); return juce::var(); });
     add ("chooseLayerB",  [this] (auto&)   { chooseLayerBFile(); return juce::var(); });
     add ("clearLayerB",   [this] (auto&)   { processor.clearLayerB(); return juce::var(); });
@@ -604,6 +605,11 @@ juce::var LumenEditor::describeForPage() const
     for (auto& name : juce::Font::findAllTypefaceNames()) fonts.add (name);
     result->setProperty ("fonts", fonts);
 
+    juce::Array<juce::var> lightPresets;
+    for (const auto& name : Params::cymLightPresetNames)
+        lightPresets.add (name);
+    result->setProperty ("cymLightPresets", lightPresets);
+
     juce::Array<juce::var> renderScales;
     for (auto& name : LumenProcessor::renderScaleNames) renderScales.add (name);
     result->setProperty ("renderScales", renderScales);
@@ -803,6 +809,20 @@ juce::var LumenEditor::statusState() const
     state->setProperty ("lastOsc", processor.osc.getLastMessage());
     state->setProperty ("popOut", popOutWindow != nullptr);
     state->setProperty ("sidechain", processor.sidechainConnected.load());
+
+    // The Cymatics scene's pitch, as it's being read.
+    {
+        auto* cym = new juce::DynamicObject();
+        const auto source = juce::roundToInt (processor.state.getRawParameterValue (Params::cymPitchSource)->load());
+        const auto hz = source == Params::pitchMidi  ? processor.midiNoteHz.load()
+                      : source == Params::pitchAudio ? processor.analyzer.getPitchHz()
+                                                     : processor.state.getRawParameterValue (Params::cymManualHz)->load();
+        cym->setProperty ("hz", hz);
+        cym->setProperty ("note", juce::MidiMessage::getMidiNoteName (juce::roundToInt (12.0 * std::log2 (juce::jmax (1.0f, hz) / 440.0f) + 69.0), true, true, 4));
+        cym->setProperty ("sure", source != Params::pitchAudio || processor.analyzer.getPitchConfidence() > 0.6f);
+        cym->setProperty ("held", processor.midiNoteVelocity.load() > 0.0f);
+        state->setProperty ("cymatics", juce::var (cym));
+    }
 
     auto& media = processor.media;
     auto* mediaInfo = new juce::DynamicObject();
