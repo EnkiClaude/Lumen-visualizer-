@@ -122,6 +122,21 @@
         <p class="note">The pattern shows in how it bends the reflections of these lights, so the lights make the look. A flat, still surface shows each light as it is; waves ripple and split it. A higher light warps more. Up to four, each with its own shape, colour and motion.</p>
       </div>
 
+      <div id="cells-section" hidden>
+        <h2><i class="dot-accent green"></i>Cells</h2>
+        <div class="card">
+          <div class="row"><span class="row-label">Behaviour</span><select id="cell-behaviour"></select></div>
+          <div class="row"><span class="row-label">Microscope</span><div class="segmented compact wide" id="cell-stain"></div></div>
+          <div data-sliders="cellGrowth cellNutrients cellSize cellDrift cellAudio cellGlow"></div>
+          <div class="row">
+            <span class="row-label">Eyepiece</span>
+            <button class="switch" data-show="cellEyepiece" role="switch" title="A round field of view, as down a microscope"><span></span></button>
+          </div>
+          <button class="push wide" id="cell-new" title="Start a fresh dish (MIDI-learn Cells New Culture to put it on a pad)">New Culture</button>
+        </div>
+        <p class="note">A living culture: cells grow, split in two when they're big enough, crowd and push each other apart, and die off where the food runs out. <b>Behaviour</b> changes their nature: dividing cells, branching coral, crawling worms, crowded colonies, throbbing pulses or a folding maze. Each hit drops new cells in (more with <b>Sound</b>), the bass feeds them and the level speeds them up. <b>Nutrients</b> feeds them more or less: too little and they die back, too much and they fill the dish. <b>Drift</b> stirs the dish. The Fluorescent and Palette looks take their colours from the palette.</p>
+      </div>
+
       <h2>Shape</h2>
       <div class="card" data-sliders="zoom rotation warp kaleido complexity speed"></div>
 

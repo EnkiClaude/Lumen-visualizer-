@@ -55,6 +55,7 @@ MIDI CC (learned), OSC (UDP), DAW automation ───────────�
 | Modulators: LFOs, step sequencer, envelope, macros | `Source/Modulators.*` |
 | Particle Fluid simulation (GPU) | `Source/ParticleSystem.*` |
 | Cymatics: standing-wave physics, and its height and reflection shaders | `Source/Cymatics.*`, `Source/CymaticsRenderer.*` |
+| Cell Culture: the reaction-diffusion simulation and its microscope looks | `Source/CellCulture.*` |
 | Presets (factory and user) | `Source/PresetManager.*` |
 | Decoded-media cache for fast clip switching | `Source/MediaCache.*` |
 | Syphon video output | `Source/SyphonOutput*` |
@@ -79,7 +80,7 @@ black, 1 the strongest).
 - To restyle the interface, edit `Source/WebUI/style.css`, or `index.html` and `app.js`, then rebuild. The files are embedded into the plugin, so nothing extra needs installing.
 
 ### Scenes, palettes and trails (MilkDrop-style)
-- **Scene**: the base pattern. Seven are flat, MilkDrop-style patterns: Kaleido Rings, Tunnel, Plasma, Starburst, Wave Ring, Scope (oscilloscope) and Julia (fractal). Six are real 3D worlds, lit and fogged, that the camera flies through, Particle Fluid is a live particle simulation, and Cymatics is a dish of liquid on a speaker (both below).
+- **Scene**: the base pattern. Seven are flat, MilkDrop-style patterns: Kaleido Rings, Tunnel, Plasma, Starburst, Wave Ring, Scope (oscilloscope) and Julia (fractal). Six are real 3D worlds, lit and fogged, that the camera flies through, Particle Fluid is a live particle simulation, Cymatics is a dish of liquid on a speaker, and Cell Culture is living cells under a microscope (all below).
 - **Palette**: the colour scheme. Spectrum, Fire, Ocean, Neon, Toxic, Vapor, Sunset, Ice, Lava, Gold, Forest, Acid or Mono. Pick one from the swatches on the Visuals tab.
 - **Trails / Echo Zoom / Echo Twist**: each frame keeps a faded copy of the last one, slightly zoomed and rotated. This is the classic MilkDrop smear. Turn Trails to 0 to switch it off.
 - **Colour Cycle** slowly rotates through the palette; **Wave** draws the live waveform as a ring over any scene.
@@ -130,6 +131,32 @@ useful ones (Wave Height, the Membrane / Faraday mix, Refraction, Iridescence, N
 Camera Tilt, and each light's position, size and intensity) are route destinations too.
 Three built-in presets start from it: *Faraday Dark Dish + Window Grid*, *Soap Film
 Iridescent + Ring Light* and *Chladni Nodal Lines*.
+
+**Cell Culture.** A living culture seen down a microscope. Cells grow, split in two when
+they're big enough, crowd and push each other apart, and die back where the food runs out.
+It's a real simulation of two chemicals reacting and spreading (the Gray-Scott
+reaction-diffusion model), which behaves strikingly like cells. The music keeps it alive:
+each hit drops new cells in, the bass feeds them and the level speeds them up. A spore lands
+now and then on its own, so the dish never stays empty. Its controls appear on the Visuals
+tab while it's the scene. Zoom, Rotation, the kaleidoscope and warp all apply: the dish
+repeats seamlessly, so it fills the screen however it's turned.
+
+| Control | What it does |
+|---|---|
+| **Behaviour** | What kind of life: *Dividing Cells* (round cells that split), *Coral* (branching growth), *Worms* (crawling strands), *Colonies* (dense crowds), *Pulses* (throbbing waves) or *Maze* (folding stripes). |
+| **Microscope** | How it's seen: *Fluorescent* (glowing membranes and nuclei on black, in the palette's colours), *Relief* (grey and embossed, like a DIC microscope), *Stained Slide* (pink cells and purple nuclei, like a stained tissue slide) or *Palette* (the amount of life through the palette). |
+| **Growth** | How fast life moves. |
+| **Nutrients** | How much food: too little and the cells die back, too much and they fill the dish. |
+| **Cell Size** | From about 25 cells across the screen to about 4. |
+| **Drift** | A slow swirling current, like a cell's insides streaming. |
+| **Sound** | How much the music joins in: new cells on hits, food from the bass, pace from the level. |
+| **Glow** | Brightness. |
+| **Eyepiece** | A round field of view, as down a real microscope. |
+| **New Culture** | Starts a fresh dish. MIDI-learn *Cells New Culture* to put it on a pad. |
+
+Growth, Nutrients, Cell Size, Drift, Sound and Glow are route destinations. Three built-in
+presets start from it: *Living Cells*, *Stained Slide* and *Coral Mandala*. The preview and
+the stage window each grow their own culture, so they won't match cell for cell.
 
 All five sliders can be routed from LFOs and audio cues: an LFO on Gravity makes the swarm
 gather and burst in time with the music. Speed sets the pace; Kaleido, Zoom, Rotation and
@@ -271,7 +298,7 @@ part of a look, and neither is the media file; the clip list handles media.
 The last five built-in presets are **starters** built on the custom shaders: *Glass Tunnel*,
 *Spectrum Halo*, *Crystal Flight*, *Echo Bloom* and *Cell Glitch*. Presets saved before
 shaders were kept in them leave the shader slots as they are. After them come three
-[Cymatics](#scenes-palettes-and-trails-milkdrop-style) looks.
+[Cymatics](#scenes-palettes-and-trails-milkdrop-style) looks and three Cell Culture looks.
 
 - Click a preset to load it, or step through with the arrows. **EDITED** means you've changed something since loading it.
 - Type a name and press **Save**. Saving under an existing name of yours replaces it (the button says *Replace*). The built-in presets can't be overwritten.

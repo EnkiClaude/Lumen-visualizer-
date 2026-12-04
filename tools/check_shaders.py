@@ -10,7 +10,7 @@ reports any errors.
 """
 import pathlib, re, subprocess, sys, tempfile
 
-SOURCES = ["Source/VisualizerComponent.cpp", "Source/ParticleSystem.cpp", "Source/ShaderRenderer.cpp", "Source/CymaticsRenderer.cpp"]
+SOURCES = ["Source/VisualizerComponent.cpp", "Source/ParticleSystem.cpp", "Source/ShaderRenderer.cpp", "Source/CymaticsRenderer.cpp", "Source/CellCulture.cpp"]
 root = pathlib.Path(__file__).resolve().parent.parent
 failed = False
 

@@ -75,6 +75,11 @@ const labels = {
 // Cymatics: short names in its own sections ("Cymatics Wave Height" -> "Wave Height",
 // "Light 2 Softness" -> "Softness").
 Object.assign(labels, {
+  cellGrowth: "Growth",
+  cellNutrients: "Nutrients",
+  cellDrift: "Drift",
+  cellAudio: "Sound",
+  cellGlow: "Glow",
   cymMix: "Membrane / Faraday",
   cymManualHz: "Frequency",
   cymReflect: "Reflectivity",
@@ -2272,6 +2277,21 @@ function buildCymatics() {
   markLights();
 }
 
+// The Cell Culture scene's controls, shown while it's the scene.
+function buildCells() {
+  bindChoice("scene", (index, choices) => { $("#cells-section").hidden = choices[index] !== "Cell Culture"; });
+  bindSelect($("#cell-behaviour"), "cellBehaviour");
+  bindSegmented($("#cell-stain"), "cellStain");
+
+  // New Culture is a switch underneath (so it can be MIDI-learned): on while pressed.
+  const state = Juce.getSliderState("cellNewCulture");
+  const button = $("#cell-new");
+  const set = (on) => { state.sliderDragStarted(); state.setNormalisedValue(on ? 1 : 0); state.sliderDragEnded(); };
+  button.addEventListener("pointerdown", () => set(true));
+  for (const type of ["pointerup", "pointerleave", "pointercancel"])
+    button.addEventListener(type, () => { if (state.getNormalisedValue() > 0.5) set(false); });
+}
+
 function applyCymaticsStatus(cym) {
   if (!cym || !cymaticsShown) return;
   $("#cym-pitch").textContent = `${cym.hz.toFixed(cym.hz < 100 ? 1 : 0)} Hz (${cym.note})` + (cym.sure ? "" : ", held");
@@ -2409,6 +2429,7 @@ const choiceIds = new Set(window.__JUCE__.initialisationData.__juce__comboBoxes 
 function groupOf(id) {
   if (/^perf|^blackout|^strobeRate|^crossfade|^launch|^macro/.test(id)) return "Perform";
   if (/^cym/.test(id)) return "Cymatics";
+  if (/^cell/.test(id)) return "Cell Culture";
   if (/^shader/.test(id)) return "Shaders";
   if (/^mod\d/.test(id)) return "Routes";
   if (/^(lfo|step|env)/.test(id)) return "Modulators";
@@ -2633,6 +2654,7 @@ function init() {
   buildModulators();
   buildParticles();
   buildCymatics();
+  buildCells();
   buildMilkdropControls();
   buildMedia();
   buildShaderSlots();

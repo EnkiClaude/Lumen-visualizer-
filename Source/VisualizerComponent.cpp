@@ -48,6 +48,9 @@ namespace
         uniform float uFxAmount[6];
         uniform sampler2D uParticles;   // the Particle Fluid scene's image (ParticleSystem)
         uniform sampler2D uCymatics;    // the Cymatics scene's image (CymaticsRenderer)
+        uniform sampler2D uCells;       // the Cell Culture scene's image: one tile (CellCulture)
+        uniform float uCellScale;       // tiles across the screen's height
+        uniform float uCellEyepiece;
 
         // MilkDrop-style feedback motion (the warp mesh) and scene transitions
         uniform float uEchoCurve;       // MilkDrop zoomexp: 1 = even, else centre and edges zoom differently
@@ -511,8 +514,21 @@ namespace
             return texture2D (uCymatics, st).rgb;
         }
 
+        // Cell Culture: its own image too, a tile of the dish repeated to fill the screen, and
+        // folded and warped like a flat scene. The eyepiece stays put on the screen.
+        vec3 cellScene (vec2 p, vec2 p3)
+        {
+            vec3 col = texture2D (uCells, p / 1.7 * uCellScale + 0.5).rgb;
+            if (uCellEyepiece > 0.5)
+                col *= smoothstep (0.49, 0.46, length (p3 / 1.7));
+            return col;
+        }
+
         vec3 shade (float id, vec2 p, vec2 p3)
         {
+            if (id > 14.5)
+                return cellScene (p, p3);
+
             if (id > 13.5)
                 return cymaticsScene (p3);   // a real dish: zoomed and turned, never folded or warped
 
@@ -2215,6 +2231,7 @@ void VisualizerComponent::openGLContextClosing()
     shaderRenderer.release();
     particles.release();
     cymaticsRenderer.release();
+    cellCulture.release();
 
     sceneShader.reset();
     presentShader.reset();
@@ -2976,6 +2993,45 @@ void VisualizerComponent::renderOpenGL()
         analyzer.setPitchWanted (showsCymatics);
         const auto cymaticsTexture = showsCymatics ? renderCymatics (width, height, v) : 0u;
 
+        // --- Pass 0d: the Cell Culture scene grows its cells and draws them
+        juce::uint32 cellTexture = 0;
+        float cellScale = 1.0f;
+        bool cellEyepiece = false;
+        if (sceneTo == cellSceneIndex || (sceneMix < 0.999f && sceneFrom == cellSceneIndex))
+        {
+            auto raw = [this] (const juce::String& id) { return processor.state.getRawParameterValue (id)->load(); };
+
+            // New Culture: on each press (MIDI pads and OSC too)
+            const auto newCulture = raw (Params::cellNewCulture) > 0.5f;
+            if (newCulture && ! cellNewCultureHeld)
+                ++cellResets;
+            cellNewCultureHeld = newCulture;
+
+            const auto onsetAt = analyzer.getLastOnsetTime();
+            CellCulture::Settings cs;
+            cs.behaviour  = juce::roundToInt (raw (Params::cellBehaviour));
+            cs.stain      = juce::roundToInt (raw (Params::cellStain));
+            cs.growth     = v[cellGrowth];
+            cs.nutrients  = v[cellNutrients];
+            cs.cellSize   = v[cellSize];
+            cs.drift      = v[cellDrift];
+            cs.audio      = v[cellAudio];
+            cs.glow       = v[cellGlow];
+            cs.low        = analyzer.getSource (srcLow);
+            cs.high       = analyzer.getSource (srcHigh);
+            cs.level      = analyzer.getSource (srcLevel);
+            cs.newHit     = onsetAt > cellLastOnset && cellLastOnset > 0.0;
+            cellLastOnset = onsetAt;
+            cs.resetCount = cellResets;
+            cs.hueOffset  = v[hue] + hueDrift;
+            cs.paletteStops = paletteStops.data();
+            cellScale    = CellCulture::getScale (cs);
+            cellEyepiece = raw (Params::cellEyepiece) > 0.5f;
+            cellTexture = cellCulture.render (context, cs, width, height, dt);
+            if (cellTexture == 0 && cellCulture.getError().isNotEmpty())
+                setShaderError ("Cell Culture: " + cellCulture.getError());
+        }
+
         // The media channel's inputs: the picture, video frame or model, and its proportions.
         const auto mediaMode = (int) processor.state.getRawParameterValue (Params::mediaMode)->load();
         const auto rotate = (int) processor.state.getRawParameterValue (Params::mediaRotate)->load();
@@ -3094,6 +3150,8 @@ void VisualizerComponent::renderOpenGL()
             glBindTexture (GL_TEXTURE_2D, particleTexture);
             glActiveTexture (GL_TEXTURE3);
             glBindTexture (GL_TEXTURE_2D, cymaticsTexture);
+            glActiveTexture (GL_TEXTURE4);
+            glBindTexture (GL_TEXTURE_2D, cellTexture);
             glActiveTexture (GL_TEXTURE0);
             glBindTexture (GL_TEXTURE_2D, source.texture);
 
@@ -3102,6 +3160,9 @@ void VisualizerComponent::renderOpenGL()
             sceneShader->setUniform ("uPrev",       0);
             sceneShader->setUniform ("uParticles",  2);
             sceneShader->setUniform ("uCymatics",   3);
+            sceneShader->setUniform ("uCells",      4);
+            sceneShader->setUniform ("uCellScale",  cellScale);
+            sceneShader->setUniform ("uCellEyepiece", cellEyepiece ? 1.0f : 0.0f);
             sceneShader->setUniform ("uAngle",      angle);
             sceneShader->setUniform ("uZoom",       v[zoom]);
             sceneShader->setUniform ("uWarp",       v[warp]);

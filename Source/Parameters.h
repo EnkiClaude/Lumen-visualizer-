@@ -28,6 +28,8 @@ namespace Params
                   cymL2X, cymL2Y, cymL2Size, cymL2Intensity,
                   cymL3X, cymL3Y, cymL3Size, cymL3Intensity,
                   cymL4X, cymL4Y, cymL4Size, cymL4Intensity,
+                  // The Cell Culture scene (see CellCulture.h)
+                  cellGrowth, cellNutrients, cellSize, cellDrift, cellAudio, cellGlow,
                   numVisuals };
 
     // A Cymatics light's routable settings: X, Y, Size, Intensity (k = 0..3).
@@ -56,7 +58,8 @@ namespace Params
                                                  "cymL1X", "cymL1Y", "cymL1Size", "cymL1Intensity",
                                                  "cymL2X", "cymL2Y", "cymL2Size", "cymL2Intensity",
                                                  "cymL3X", "cymL3Y", "cymL3Size", "cymL3Intensity",
-                                                 "cymL4X", "cymL4Y", "cymL4Size", "cymL4Intensity" };
+                                                 "cymL4X", "cymL4Y", "cymL4Size", "cymL4Intensity",
+                                                 "cellGrowth", "cellNutrients", "cellSize", "cellDrift", "cellAudio", "cellGlow" };
     inline const juce::StringArray visualNames { "Zoom", "Rotation", "Warp", "Kaleido", "Hue",
                                                  "Saturation", "Brightness", "Flash", "Speed", "Complexity",
                                                  "Trails", "Echo Zoom", "Echo Twist", "Colour Cycle", "Wave", "Video Speed",
@@ -76,7 +79,8 @@ namespace Params
                                                  "Light 1 Position X", "Light 1 Position Y", "Light 1 Size", "Light 1 Intensity",
                                                  "Light 2 Position X", "Light 2 Position Y", "Light 2 Size", "Light 2 Intensity",
                                                  "Light 3 Position X", "Light 3 Position Y", "Light 3 Size", "Light 3 Intensity",
-                                                 "Light 4 Position X", "Light 4 Position Y", "Light 4 Size", "Light 4 Intensity" };
+                                                 "Light 4 Position X", "Light 4 Position Y", "Light 4 Size", "Light 4 Intensity",
+                                                 "Cells Growth", "Cells Nutrients", "Cell Size", "Cells Drift", "Cells Sound", "Cells Glow" };
     inline constexpr float visualDefaults[numVisuals] { 0.5f, 0.5f, 0.2f, 0.3f, 0.0f,
                                                         0.7f, 0.6f, 0.0f, 0.3f, 0.5f,
                                                         0.6f, 0.6f, 0.5f, 0.15f, 0.3f, 0.5f,
@@ -93,7 +97,8 @@ namespace Params
                                                         0.6f, 0.62f, 0.45f, 0.5f,    // light 1: the window, up and to the right
                                                         0.5f, 0.5f, 0.5f, 0.5f,
                                                         0.25f, 0.5f, 0.4f, 0.5f,
-                                                        0.75f, 0.5f, 0.2f, 0.5f };
+                                                        0.75f, 0.5f, 0.2f, 0.5f,
+                                                        0.5f, 0.5f, 0.5f, 0.3f, 0.5f, 0.5f };
 
     // The visual settings that existed before effect layers became route destinations. Routes
     // number their destinations: None, these, the six layer amounts, then later settings,
@@ -114,8 +119,15 @@ namespace Params
     inline const juce::StringArray sceneNames { "Kaleido Rings", "Tunnel", "Plasma", "Starburst",
                                                 "Wave Ring", "Scope", "Julia",
                                                 "Orb Field", "Metaballs", "Synth Terrain", "Gyroid Cave",
-                                                "Fractal Sponge", "Equalizer City", "Particle Fluid", "Cymatics" };
-    inline constexpr int particleSceneIndex = 13, cymaticsSceneIndex = 14;
+                                                "Fractal Sponge", "Equalizer City", "Particle Fluid", "Cymatics", "Cell Culture" };
+    inline constexpr int particleSceneIndex = 13, cymaticsSceneIndex = 14, cellSceneIndex = 15;
+
+    // Cell Culture (see CellCulture.h): how the cells behave, the microscope's look, and a
+    // switch that starts a fresh dish (on its way down to up, so it can be a MIDI pad).
+    inline const juce::String cellBehaviour { "cellBehaviour" }, cellStain { "cellStain" }, cellEyepiece { "cellEyepiece" },
+                              cellNewCulture { "cellNewCulture" };
+    inline const juce::StringArray cellBehaviourNames { "Dividing Cells", "Coral", "Worms", "Colonies", "Pulses", "Maze" };
+    inline const juce::StringArray cellStainNames { "Fluorescent", "Relief", "Stained Slide", "Palette" };
 
     //==============================================================================
     // Cymatics (see Cymatics.h): a liquid or soap film in a dark dish on a speaker, its
@@ -534,6 +546,13 @@ namespace Params
             }
         }
         layout.add (std::move (cym));
+
+        auto cells = std::make_unique<juce::AudioProcessorParameterGroup> ("cells", "Cell Culture", "|");
+        cells->addChild (std::make_unique<juce::AudioParameterChoice> (juce::ParameterID { cellBehaviour, 1 }, "Cells Behaviour", cellBehaviourNames, 0));
+        cells->addChild (std::make_unique<juce::AudioParameterChoice> (juce::ParameterID { cellStain, 1 }, "Cells Microscope", cellStainNames, 0));
+        cells->addChild (std::make_unique<juce::AudioParameterBool> (juce::ParameterID { cellEyepiece, 1 }, "Cells Eyepiece", false));
+        cells->addChild (std::make_unique<juce::AudioParameterBool> (juce::ParameterID { cellNewCulture, 1 }, "Cells New Culture", false));
+        layout.add (std::move (cells));
 
         auto cycle = std::make_unique<juce::AudioProcessorParameterGroup> ("cycle", "Auto Cycle", "|");
         cycle->addChild (std::make_unique<juce::AudioParameterChoice> (juce::ParameterID { cycleMode, 1 }, "Auto Cycle", cycleModeNames, 0));

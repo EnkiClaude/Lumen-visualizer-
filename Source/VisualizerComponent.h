@@ -6,6 +6,7 @@
 #include "ProjectionMap.h"
 #include "ParticleSystem.h"
 #include "CymaticsRenderer.h"
+#include "CellCulture.h"
 #include "SyphonOutput.h"
 
 // GLSL renderer driven by the processor's modulated visual parameters.
@@ -93,6 +94,10 @@ private:
 
     ParticleSystem particles;   // the Particle Fluid scene (render thread)
     CymaticsRenderer cymaticsRenderer;   // the Cymatics scene (render thread)
+    CellCulture cellCulture;             // the Cell Culture scene (render thread)
+    int cellResets = 0;                  // New Culture presses seen
+    bool cellNewCultureHeld = false;
+    double cellLastOnset = 0.0;
     juce::uint32 renderCymatics (int width, int height, const std::array<float, Params::numVisuals>& visuals);
 
     juce::CriticalSection shaderErrorLock;

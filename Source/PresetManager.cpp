@@ -95,6 +95,17 @@ namespace
                                  { "cymL1Shape", 2 }, { "cymL1X", 0.5f }, { "cymL1Y", 0.55f }, { "cymL1Size", 0.6f },
                                  { "cymL1Intensity", 0.25f }, { "cymL1Detail", 0.3f }, { "cymL1Softness", 0.4f },
                                  { "cymL1Aspect", 1.4f }, { "cymL1Kelvin", 4500.0f } } },
+
+        // Cell Culture: a living dish down a microscope.
+        { "Living Cells",      { { "scene", 15 }, { "palette", 4 }, { "kaleido", 0.0f }, { "wave", 0.0f }, { "trails", 0.25f },
+                                 { "cellBehaviour", 0 }, { "cellStain", 0 }, { "cellGrowth", 0.6f }, { "cellDrift", 0.35f } } },
+        { "Stained Slide",     { { "scene", 15 }, { "kaleido", 0.0f }, { "wave", 0.0f }, { "trails", 0.0f },
+                                 { "mod1Amt", 0.0f }, { "mod2Amt", 0.0f }, { "mod5Amt", 0.0f },
+                                 { "cellBehaviour", 3 }, { "cellStain", 2 }, { "cellEyepiece", 1 }, { "cellSize", 0.65f },
+                                 { "cellDrift", 0.2f } } },
+        { "Coral Mandala",     { { "scene", 15 }, { "palette", 2 }, { "kaleido", 0.45f }, { "wave", 0.0f }, { "trails", 0.4f },
+                                 { "cellBehaviour", 1 }, { "cellStain", 3 }, { "cellSize", 0.35f }, { "cellDrift", 0.5f },
+                                 { "colourCycle", 0.3f } } },
     };
 
     juce::String cleanName (const juce::String& name)
