@@ -266,6 +266,8 @@ juce::WebBrowserComponent::Options LumenEditor::createWebOptions()
     // Overlays
     add ("logoChoose",     [this] (auto&)   { chooseLogo(); return juce::var(); });
     add ("logoClear",      [this] (auto&)   { processor.overlays.clearLogo(); logoError.clear(); return statusState(); });
+    add ("cymImageChoose", [this] (auto&)   { chooseCymImage(); return juce::var(); });
+    add ("cymImageClear",  [this] (auto&)   { processor.overlays.clearLightImage(); cymImageError.clear(); return statusState(); });
     add ("overlaySetText", [this] (auto& a)
     {
         auto style = processor.overlays.getTextStyle();
@@ -821,6 +823,10 @@ juce::var LumenEditor::statusState() const
         cym->setProperty ("note", juce::MidiMessage::getMidiNoteName (juce::roundToInt (12.0 * std::log2 (juce::jmax (1.0f, hz) / 440.0f) + 69.0), true, true, 4));
         cym->setProperty ("sure", source != Params::pitchAudio || processor.analyzer.getPitchConfidence() > 0.6f);
         cym->setProperty ("held", processor.midiNoteVelocity.load() > 0.0f);
+        cym->setProperty ("image", processor.overlays.getLightImageFile().getFileName());
+        if (const auto picture = processor.overlays.get().lightImage)
+            cym->setProperty ("imageAspect", (double) picture->frame.width / juce::jmax (1, picture->frame.height));
+        cym->setProperty ("imageError", cymImageError);
         state->setProperty ("cymatics", juce::var (cym));
     }
 
@@ -1257,6 +1263,27 @@ void LumenEditor::chooseLogo()
             show->setValueNotifyingHost (1.0f);
             show->endChangeGesture();
         }
+    });
+}
+
+void LumenEditor::chooseCymImage()
+{
+    juce::StringArray patterns;
+    for (auto& extension : Overlays::logoExtensions()) patterns.add ("*." + extension);
+
+    fileChooser = std::make_unique<juce::FileChooser> ("Choose a picture for the Custom Image light (bright on dark works best)",
+                                                       processor.overlays.getLightImageFile().getParentDirectory(),
+                                                       patterns.joinIntoString (";"));
+
+    fileChooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
+                              [this] (const juce::FileChooser& chooser)
+    {
+        const auto file = chooser.getResult();
+        if (! file.existsAsFile())
+            return;
+
+        cymImageError.clear();
+        processor.overlays.loadLightImage (file, cymImageError);
     });
 }
 

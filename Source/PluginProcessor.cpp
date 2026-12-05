@@ -124,6 +124,7 @@ void LumenProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiB
         {
             numHeldNotes = 0;
             midiNoteVelocity.store (0.0f);
+            for (auto& v : midiChordVelocity) v.store (0.0f);
         }
 
         if (message.isNoteOn() && message.getNoteNumber() >= Params::firstClipNote && ! notesToCymatics)
@@ -285,6 +286,15 @@ void LumenProcessor::noteChanged (int note, float velocity)
     else
     {
         midiNoteVelocity.store (0.0f);   // the pitch stays, for the pattern to fade out on
+    }
+
+    // The rest of a chord, newest first
+    for (int i = 0; i < (int) midiChordHz.size(); ++i)
+    {
+        const auto held = numHeldNotes - 2 - i;
+        if (held >= 0)
+            midiChordHz[(size_t) i].store ((float) juce::MidiMessage::getMidiNoteInHertz (heldNotes[(size_t) held]));
+        midiChordVelocity[(size_t) i].store (held >= 0 ? heldVelocities[(size_t) held] : 0.0f);
     }
 }
 
@@ -711,6 +721,11 @@ void LumenProcessor::handleOscCommand (const juce::String& command, const juce::
         juce::String error;
         overlays.loadLogo (juce::File (message[0].getString()), error);
     }
+    else if (command == "cymatics/image" && hasString)   // the Custom Image light's picture
+    {
+        juce::String error;
+        overlays.loadLightImage (juce::File (message[0].getString()), error);
+    }
     else if (command.startsWith ("shader/"))
     {
         // /lumen/shader/1/load "Liquid Glass" (a built-in shader's name, or a file's path),
@@ -1100,6 +1115,7 @@ void LumenProcessor::getStateInformation (juce::MemoryBlock& destData)
 
     const auto& textStyle = overlays.getTextStyle();
     tree.setProperty ("logoPath", overlays.getLogoFile().getFullPathName(), nullptr);
+    tree.setProperty ("cymImagePath", overlays.getLightImageFile().getFullPathName(), nullptr);
     tree.setProperty ("overlayText", textStyle.text, nullptr);
     tree.setProperty ("overlayCue", overlays.getCue(), nullptr);
     tree.setProperty ("overlayFont", textStyle.font, nullptr);
@@ -1198,6 +1214,7 @@ void LumenProcessor::setStateInformation (const void* data, int sizeInBytes)
     textStyle.shadow = (bool) tree.getProperty ("overlayShadow", true);
     textStyle.colour = juce::Colour::fromString ("ff" + tree.getProperty ("overlayColour", "ffffff").toString());
     const juce::File logoFile (tree.getProperty ("logoPath").toString());
+    const juce::File cymImageFile (tree.getProperty ("cymImagePath").toString());
     const auto textCue = (int) tree.getProperty ("overlayCue", 0);
 
     cues.setTarget (tree.getProperty ("cueHost", "127.0.0.1").toString(), (int) tree.getProperty ("cuePort", CueSender::defaultPort));
@@ -1231,7 +1248,7 @@ void LumenProcessor::setStateInformation (const void* data, int sizeInBytes)
     }
 
     auto restoreMedia = [weak = juce::WeakReference<LumenProcessor> (this), mediaFile, presetName, clipIndex, savedClips,
-                         savedTransitions, textStyle, logoFile, mediaCamera, layerBFile, layerBCamera, textCue]
+                         savedTransitions, textStyle, logoFile, cymImageFile, mediaCamera, layerBFile, layerBCamera, textCue]
     {
         if (weak == nullptr)
             return;
@@ -1243,6 +1260,10 @@ void LumenProcessor::setStateInformation (const void* data, int sizeInBytes)
             weak->overlays.loadLogo (logoFile, logoError);
         else
             weak->overlays.clearLogo();
+        if (cymImageFile.existsAsFile())
+            weak->overlays.loadLightImage (cymImageFile, logoError);
+        else
+            weak->overlays.clearLightImage();
 
         weak->presets.restoreCurrent (presetName);
         weak->clips = savedClips;   // missing files stay listed, so a moved drive can come back

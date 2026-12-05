@@ -43,6 +43,7 @@ private:
     static juce::File tourFile();
     void chooseClips();
     void chooseLogo();
+    void chooseCymImage();
 
     juce::WebBrowserComponent::Options createWebOptions();
     std::optional<juce::WebBrowserComponent::Resource> getResource (const juce::String& url) const;
@@ -76,7 +77,7 @@ private:
     bool pageReady = false;
     int lastLearnChange = -1, statusTicks = 0, lastGamepadChange = -1;
     bool lastGamepadConnected = false;
-    juce::String lastStatus, logoError;
+    juce::String lastStatus, logoError, cymImageError;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (LumenEditor)
 };

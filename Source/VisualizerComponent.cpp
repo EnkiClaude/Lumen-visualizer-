@@ -1325,6 +1325,31 @@ namespace
     // from the GPU directly instead of converting each pixel (the same bytes on any Mac).
     constexpr GLenum bgraPixels = GL_UNSIGNED_INT_8_8_8_8_REV;
 
+    // Uploads an overlay picture when it has changed (its id), with mipmaps so it's smooth
+    // when shown small.
+    void uploadPicture (juce::uint32& texture, juce::uint32& textureId, juce::uint32 id, const Overlays::Picture* picture)
+    {
+        if (textureId == id)
+            return;
+
+        textureId = id;
+        if (picture == nullptr)
+            return;
+
+        if (texture == 0)
+            glGenTextures (1, &texture);
+
+        glBindTexture (GL_TEXTURE_2D, texture);
+        glPixelStorei (GL_UNPACK_ALIGNMENT, 4);
+        glTexImage2D (GL_TEXTURE_2D, 0, GL_RGBA8, picture->frame.width, picture->frame.height, 0,
+                      GL_BGRA, bgraPixels, picture->frame.pixels.data());
+        glGenerateMipmap (GL_TEXTURE_2D);
+        glTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+        glTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        glTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    }
+
     // Projection mapping: the finished picture drawn onto each surface's mesh (ProjectionMap
     // builds them), each showing its part of the picture. While editing, grids show over them:
     // bright on the selected surface, faint on the others, and hidden surfaces dimmed.
@@ -2201,13 +2226,13 @@ void VisualizerComponent::openGLContextClosing()
     modelIndexCount = 0;
     modelShader.reset();
 
-    for (auto* texture : { &logoTexture, &textTexture, &previousTextTexture })
+    for (auto* texture : { &logoTexture, &textTexture, &previousTextTexture, &cymImageTexture })
     {
         if (*texture != 0)
             glDeleteTextures (1, texture);
         *texture = 0;
     }
-    logoTextureId = textTextureId = 0;
+    logoTextureId = textTextureId = cymImageTextureId = 0;
     shownTextPicture.reset();
     previousTextPicture.reset();
     shownTextCue = -1;
@@ -2377,6 +2402,20 @@ juce::uint32 VisualizerComponent::renderCymatics (int width, int height, const s
     in.level = level;
     in.onset = analyzer.getSource (srcOnset);
 
+    // Harmonics: a chord's other keys (MIDI), or the sound's strongest peaks (Audio).
+    in.harmonics = raw (cymHarmonics);
+    if (pitchSource == pitchMidi)
+        for (int i = 0; i < Cymatics::maxPartials; ++i)
+        {
+            in.partialHz[(size_t) i] = processor.midiChordHz[(size_t) i].load();
+            in.partialAmp[(size_t) i] = juce::jmin (1.0f, processor.midiChordVelocity[(size_t) i].load() / juce::jmax (0.05f, processor.midiNoteVelocity.load()));
+        }
+    else if (pitchSource == pitchAudio)
+    {
+        static_assert (AudioAnalyzer::numPartials == Cymatics::maxPartials);
+        analyzer.getPartials (in.partialHz.data(), in.partialAmp.data());
+    }
+
     for (int l = 0; l < numCymLights; ++l)
     {
         auto& light = in.lights[(size_t) l];
@@ -2417,6 +2456,19 @@ juce::uint32 VisualizerComponent::renderCymatics (int width, int height, const s
     look.grain = raw (cymGrain);
     look.lightBlend = juce::roundToInt (raw (cymLightBlend));
     look.time = (float) realTime;
+    look.supersample = raw (cymSmooth) > 0.5f;
+
+    // The Custom Image light's picture, uploaded when it changes
+    {
+        const auto snapshot = processor.overlays.get();
+        uploadPicture (cymImageTexture, cymImageTextureId, snapshot.lightImageId, snapshot.lightImage.get());
+        if (snapshot.lightImage != nullptr)
+        {
+            cymImageAspect = (float) snapshot.lightImage->frame.width / (float) juce::jmax (1, snapshot.lightImage->frame.height);
+            look.lightImage = cymImageTexture;
+            look.lightImageAspect = cymImageAspect;
+        }
+    }
 
     const auto texture = cymaticsRenderer.render (context, frame, look, width, height);
     if (texture == 0 && cymaticsRenderer.getError().isNotEmpty())
@@ -3759,28 +3811,7 @@ void VisualizerComponent::drawOverlays (int width, int height, float dt)
     if (visible <= 0.0f)
         return;
 
-    auto upload = [] (juce::uint32& texture, juce::uint32& textureId, juce::uint32 id, const Overlays::Picture* picture)
-    {
-        if (textureId == id)
-            return;
-
-        textureId = id;
-        if (picture == nullptr)
-            return;
-
-        if (texture == 0)
-            glGenTextures (1, &texture);
-
-        glBindTexture (GL_TEXTURE_2D, texture);
-        glPixelStorei (GL_UNPACK_ALIGNMENT, 4);
-        glTexImage2D (GL_TEXTURE_2D, 0, GL_RGBA8, picture->frame.width, picture->frame.height, 0,
-                      GL_BGRA, bgraPixels, picture->frame.pixels.data());
-        glGenerateMipmap (GL_TEXTURE_2D);   // smooth when shown small
-        glTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
-        glTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-        glTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-        glTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-    };
+    const auto upload = uploadPicture;
 
     upload (logoTexture, logoTextureId, snapshot.logoId, snapshot.logo.get());
 

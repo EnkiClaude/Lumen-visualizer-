@@ -37,7 +37,7 @@ juce::Point<int> Overlays::getLogoSize() const
                                     : juce::Point<int>();
 }
 
-bool Overlays::loadLogo (const juce::File& file, juce::String& error)
+std::shared_ptr<Overlays::Picture> Overlays::loadPicture (const juce::File& file, juce::String& error)
 {
     auto picture = std::make_shared<Picture>();
 
@@ -50,7 +50,7 @@ bool Overlays::loadLogo (const juce::File& file, juce::String& error)
         if (bounds.isEmpty())
         {
             error = "Couldn't read " + file.getFileName();
-            return false;
+            return {};
         }
 
         const auto scale = (float) maxLogoSize / juce::jmax (bounds.getWidth(), bounds.getHeight());
@@ -64,7 +64,7 @@ bool Overlays::loadLogo (const juce::File& file, juce::String& error)
         if (! imageToFrame (image, picture->frame, maxLogoSize))
         {
             error = "Couldn't draw " + file.getFileName();
-            return false;
+            return {};
         }
     }
     else
@@ -72,16 +72,46 @@ bool Overlays::loadLogo (const juce::File& file, juce::String& error)
         // Same decoders as media pictures: premultiplied BGRA, transparency kept.
         auto frame = MediaSource::decodeImage (file, error);
         if (frame == nullptr)
-            return false;
+            return {};
 
         picture->frame = *frame;
     }
+
+    return picture;
+}
+
+bool Overlays::loadLogo (const juce::File& file, juce::String& error)
+{
+    auto picture = loadPicture (file, error);
+    if (picture == nullptr)
+        return false;
 
     logoFile = file;
     const juce::SpinLock::ScopedLockType sl (lock);
     current.logo = std::move (picture);
     current.logoId = nextId++;
     return true;
+}
+
+bool Overlays::loadLightImage (const juce::File& file, juce::String& error)
+{
+    auto picture = loadPicture (file, error);
+    if (picture == nullptr)
+        return false;
+
+    lightImageFile = file;
+    const juce::SpinLock::ScopedLockType sl (lock);
+    current.lightImage = std::move (picture);
+    current.lightImageId = nextId++;
+    return true;
+}
+
+void Overlays::clearLightImage()
+{
+    lightImageFile = juce::File();
+    const juce::SpinLock::ScopedLockType sl (lock);
+    current.lightImage.reset();
+    current.lightImageId = nextId++;
 }
 
 void Overlays::clearLogo()

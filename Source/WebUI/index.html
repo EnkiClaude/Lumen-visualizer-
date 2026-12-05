@@ -102,12 +102,15 @@
           <div class="row"><span class="row-label">Pitch from</span><div class="segmented compact wide" id="cym-pitch-source"></div></div>
           <div class="row"><span class="row-label">Pitch</span><span class="status"><span class="dot" id="cym-pitch-dot"></span><span id="cym-pitch"></span></span></div>
           <div id="cym-manual-row" data-sliders="cymManualHz"></div>
-          <div data-sliders="cymResponse cymDecay cymIdle"></div>
+          <div data-sliders="cymResponse cymDecay cymIdle cymHarmonics"></div>
         </div>
-        <p class="note">The input's loudness drives the waves, so silence leaves the surface flat and still. <b>Audio</b> follows the note being played (one at a time). <b>MIDI</b> follows the last key held, which also drives the waves at its velocity: route a MIDI track to Lumen (in Live, the track's MIDI To). Response is how fast a new pattern builds, Decay how long it takes to settle when the sound stops. Idle Motion keeps it moving in silence.</p>
+        <p class="note">The input's loudness drives the waves, so silence leaves the surface flat and still. <b>Audio</b> follows the note being played (one at a time). <b>MIDI</b> follows the last key held, which also drives the waves at its velocity: route a MIDI track to Lumen (in Live, the track's MIDI To). Response is how fast a new pattern builds, Decay how long it takes to settle when the sound stops. Idle Motion keeps it moving in silence. <b>Harmonics</b> adds a pattern for each other note: the rest of a chord (MIDI), or the strongest overtones and notes in the sound (Audio), so chords and rich sounds make richer patterns.</p>
 
         <h2><i class="dot-accent amber"></i>Cymatics Surface</h2>
-        <div class="card" data-sliders="cymReflect cymRefraction cymIridescence cymNodal cymLiquidHue cymLiquidTone cymTilt cymGrain"></div>
+        <div class="card">
+          <div data-sliders="cymReflect cymRefraction cymIridescence cymNodal cymLiquidHue cymLiquidTone cymTilt cymGrain"></div>
+          <div class="row"><span class="row-label">Anti-aliasing</span><button class="switch" role="switch" data-show="cymSmooth" title="Four rays a pixel: calms the shimmer of very busy patterns, at four times the cost on the graphics chip"><span></span></button></div>
+        </div>
 
         <h2><i class="dot-accent pink"></i>Cymatics Lights</h2>
         <div class="card">

@@ -169,7 +169,7 @@ void Cymatics::setTargets (Slots& slots, const int* keys, const float* weights, 
             chosen->phase = random.nextFloat() * 2.0f * pi;   // which way its lobes point
         }
 
-        chosen->target = drive * weights[i];
+        chosen->target += drive * weights[i];   // two pitches can want the same mode
         chosen->selected = true;
     }
 }
@@ -202,8 +202,22 @@ Cymatics::Frame Cymatics::advance (double nowMs, const Inputs& in)
 
     const auto& t = tables();
     const auto drive = juce::jlimit (0.0f, 1.0f, in.drive);
-    const auto position = (float) juce::jlimit (0.0, 1.0, std::log (juce::jmax (1.0f, in.pitchHz) / lowestHz)
-                                                            / std::log (highestHz / lowestHz));
+    auto positionOf = [] (float hz)
+    {
+        return (float) juce::jlimit (0.0, 1.0, std::log (juce::jmax (1.0f, hz) / lowestHz) / std::log (highestHz / lowestHz));
+    };
+    const auto position = positionOf (in.pitchHz);
+
+    // An extra pitch's share (Harmonics), or 0: none for one within a semitone of the main
+    // pitch, which already has its pattern.
+    auto partialWeight = [&in] (int i)
+    {
+        const auto hz = in.partialHz[(size_t) i];
+        const auto weight = juce::jlimit (0.0f, 1.0f, in.harmonics) * juce::jlimit (0.0f, 1.0f, in.partialAmp[(size_t) i]) * 0.8f;
+        if (hz < 20.0f || weight < 0.01f || std::abs (std::log2 (hz / juce::jmax (1.0f, in.pitchHz))) < 1.0f / 12.0f)
+            return 0.0f;
+        return weight;
+    };
 
     // --- Membrane: the allowed modes (Complexity caps the lobes and rings), lowest first.
     // Pitch, on a log scale, picks a point between the lowest and highest of their zeros,
@@ -220,21 +234,41 @@ Cymatics::Frame Cymatics::advance (double nowMs, const Inputs& in)
                 allowed[(size_t) numAllowed++] = &mode;
 
         const auto lowZero = allowed[0]->zero, highZero = allowed[(size_t) numAllowed - 1]->zero;
-        const auto wanted = lowZero * std::pow (highZero / lowZero, position);
+        const auto keyOf = [&] (int i) { return allowed[(size_t) i]->m * 16 + allowed[(size_t) i]->n; };
 
-        int below = 0;
-        while (below + 1 < numAllowed && allowed[(size_t) below + 1]->zero <= wanted)
-            ++below;
-        const auto above = juce::jmin (below + 1, numAllowed - 1);
+        // A pitch's place among the modes: the one below, the one above, and the share of the
+        // one above.
+        struct Place { int below, above; float share; };
+        auto place = [&] (float at)
+        {
+            const auto wanted = lowZero * std::pow (highZero / lowZero, at);
+            int below = 0;
+            while (below + 1 < numAllowed && allowed[(size_t) below + 1]->zero <= wanted)
+                ++below;
+            const auto above = juce::jmin (below + 1, numAllowed - 1);
+            const auto z0 = allowed[(size_t) below]->zero, z1 = allowed[(size_t) above]->zero;
+            const auto share = above == below || z1 <= z0 ? 0.0f
+                             : juce::jlimit (0.0f, 1.0f, std::log (wanted / z0) / std::log (z1 / z0));
+            return Place { below, above, share };
+        };
 
-        const auto z0 = allowed[(size_t) below]->zero, z1 = allowed[(size_t) above]->zero;
-        const auto share = above == below || z1 <= z0 ? 0.0f
-                         : juce::jlimit (0.0f, 1.0f, std::log (wanted / z0) / std::log (z1 / z0));
+        std::array<int, 2 + maxPartials> keys {};
+        std::array<float, 2 + maxPartials> weights {};
+        const auto main = place (position);
+        keys[0] = keyOf (main.below);   weights[0] = 1.0f - main.share;
+        keys[1] = keyOf (main.above);   weights[1] = main.above == main.below ? 0.0f : main.share;
+        int count = 2;
 
-        const int keys[] { allowed[(size_t) below]->m * 16 + allowed[(size_t) below]->n,
-                           allowed[(size_t) above]->m * 16 + allowed[(size_t) above]->n };
-        const float weights[] { 1.0f - share, share };
-        setTargets (membraneSlots, keys, weights, above == below ? 1 : 2, drive);
+        // Each extra pitch adds the one mode nearest it.
+        for (int i = 0; i < maxPartials; ++i)
+            if (const auto weight = partialWeight (i); weight > 0.0f)
+            {
+                const auto p = place (positionOf (in.partialHz[(size_t) i]));
+                keys[(size_t) count] = keyOf (p.share < 0.5f ? p.below : p.above);
+                weights[(size_t) count++] = weight;
+            }
+
+        setTargets (membraneSlots, keys.data(), weights.data(), count, drive);
     }
 
     // --- Faraday: the wavelength from the dispersion relation, mapped (on a log scale) from
@@ -244,18 +278,35 @@ Cymatics::Frame Cymatics::advance (double nowMs, const Inputs& in)
     {
         const auto kLow = std::log (faradayWavenumber (lowestHz));
         const auto kHigh = std::log (faradayWavenumber (highestHz));
-        const auto physical = juce::jlimit (0.0, 1.0, (std::log (faradayWavenumber (juce::jmax (1.0f, in.pitchHz))) - kLow) / (kHigh - kLow));
-
         constexpr float smallest = 5.0f, stepRatio = 1.08f;
         const auto largest = 14.0f + in.complexity * 46.0f;
-        const auto k = smallest * std::pow (largest / smallest, (float) physical);
-        const auto step = std::log (k / smallest) / std::log (stepRatio);
+
+        // A pitch's wavelength, in steps (fractional) from the longest.
+        auto stepOf = [&] (float hz)
+        {
+            const auto physical = juce::jlimit (0.0, 1.0, (std::log (faradayWavenumber (juce::jmax (1.0f, hz))) - kLow) / (kHigh - kLow));
+            const auto k = smallest * std::pow (largest / smallest, (float) physical);
+            return std::log (k / smallest) / std::log (stepRatio);
+        };
+
+        const auto step = stepOf (in.pitchHz);
         const auto lower = (int) std::floor (step);
         const auto share = step - (float) lower;
 
-        const int keys[] { lower, lower + 1 };
-        const float weights[] { 1.0f - share, share };
-        setTargets (faradaySlots, keys, weights, 2, drive);
+        std::array<int, 2 + maxPartials> keys { lower, lower + 1 };
+        std::array<float, 2 + maxPartials> weights { 1.0f - share, share };
+        int count = 2;
+
+        // Each extra pitch adds the wavelength nearest it: two lattices at different scales
+        // make the moiré of a chord.
+        for (int i = 0; i < maxPartials; ++i)
+            if (const auto weight = partialWeight (i); weight > 0.0f)
+            {
+                keys[(size_t) count] = juce::roundToInt (stepOf (in.partialHz[(size_t) i]));
+                weights[(size_t) count++] = weight;
+            }
+
+        setTargets (faradaySlots, keys.data(), weights.data(), count, drive);
     }
 
     smooth (membraneSlots, dt, in.responseMs, in.decayMs);
@@ -280,7 +331,7 @@ Cymatics::Frame Cymatics::advance (double nowMs, const Inputs& in)
     // The loudest modes of each model.
     auto collect = [] (const Slots& slots, std::array<Voice, maxVoices>& voices, auto&& describe)
     {
-        std::array<const Slot*, 8> order {};
+        std::array<const Slot*, std::tuple_size_v<Slots>> order {};
         int count = 0;
         for (const auto& slot : slots)
             if (slot.key >= 0 && slot.amp > 1.0e-4f)

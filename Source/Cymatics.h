@@ -42,7 +42,8 @@ public:
     static constexpr int maxOrder = 12;   // m = 0..12
     static constexpr int maxRing = 8;     // n = 1..8
     static constexpr int numOrders = maxOrder + 1;
-    static constexpr int maxVoices = 6;   // modes drawn at once, per model
+    static constexpr int maxVoices = 8;   // modes drawn at once, per model
+    static constexpr int maxPartials = 4; // extra pitches (Harmonics): chord notes or overtones
     static constexpr int numLights = 4;
 
     // j_mn, the n-th positive zero of J_m (n from 1).
@@ -71,6 +72,12 @@ public:
     {
         float pitchHz = 220.0f;
         float drive = 0.0f;               // 0..1: how hard the speaker is pushing
+
+        // Harmonics: more pitches, each adding the mode nearest its own pitch, at partialAmp
+        // (0..1, relative to the main pitch) times harmonics (0..1). From the other keys of a
+        // chord, or the strongest peaks in the sound's spectrum (its overtones and chord notes).
+        std::array<float, maxPartials> partialHz {}, partialAmp {};
+        float harmonics = 0.0f;
         int mode = 1;                     // Params::CymMode
         float mix = 0.0f;                 // Membrane (0) to Faraday (1), in Blend mode
         float complexity = 0.6f;
@@ -117,7 +124,7 @@ public:
 
 private:
     struct Slot { int key = -1; float amp = 0.0f, target = 0.0f, phase = 0.0f; bool selected = false; };
-    using Slots = std::array<Slot, 8>;
+    using Slots = std::array<Slot, 12>;   // room for the wanted modes and those fading out
 
     void setTargets (Slots&, const int* keys, const float* weights, int count, float drive);
     void smooth (Slots&, float dt, float responseMs, float decayMs);

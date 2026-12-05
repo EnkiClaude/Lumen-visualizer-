@@ -105,6 +105,8 @@ private:
 
     // Logo and text overlays (render thread)
     juce::uint32 logoTexture = 0, textTexture = 0, logoTextureId = 0, textTextureId = 0;
+    juce::uint32 cymImageTexture = 0, cymImageTextureId = 0;   // the Cymatics Custom Image light
+    float cymImageAspect = 1.0f;
     float logoFade = 0.0f, textFade = 0.0f;
     juce::uint32 previousTextTexture = 0;   // the cue before, fading out
     std::shared_ptr<const Overlays::Picture> shownTextPicture, previousTextPicture;

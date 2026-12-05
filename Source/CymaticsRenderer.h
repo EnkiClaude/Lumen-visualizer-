@@ -33,6 +33,9 @@ public:
         float grain = 0.15f;
         int lightBlend = 0;          // 0 add, 1 screen
         float time = 0.0f;
+        juce::uint32 lightImage = 0; // the Custom Image light's picture (a texture), or 0
+        float lightImageAspect = 1.0f;
+        bool supersample = false;    // anti-aliasing: four rays a pixel
     };
 
     // Returns the image texture, or 0 if the shaders couldn't be built.

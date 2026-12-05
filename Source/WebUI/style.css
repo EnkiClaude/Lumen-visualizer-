@@ -1356,6 +1356,18 @@ h2.collapsed .chevron { transform: rotate(0deg); }
   touch-action: none;
 }
 #cym-plane.dragging { cursor: grabbing; }
+.cym-image-row .cym-image-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--secondary);
+  font-size: 12px;
+  text-align: right;
+  margin-right: 8px;
+}
+.cym-image-row .push + .push { margin-left: 6px; }
 #cym-light-tabs button.lit::after {
   content: "";
   display: inline-block;

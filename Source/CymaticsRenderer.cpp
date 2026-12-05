@@ -33,8 +33,8 @@ namespace
         uniform float uTableRange;
         uniform float uTableSize;
         uniform float uOrders;
-        uniform vec4  uMembrane[6];   // m, j_mn, amplitude, phase
-        uniform vec2  uFaraday[6];    // k, amplitude
+        uniform vec4  uMembrane[8];   // m, j_mn, amplitude, phase
+        uniform vec2  uFaraday[8];    // k, amplitude
         uniform float uNumMembrane;
         uniform float uNumFaraday;
         uniform float uSymmetry;
@@ -67,7 +67,7 @@ namespace
             float theta = atan (q.y, q.x);
             float z = 0.0;
 
-            for (int i = 0; i < 6; ++i)
+            for (int i = 0; i < 8; ++i)
             {
                 if (float (i) >= uNumMembrane) break;
                 vec4 v = uMembrane[i];
@@ -75,7 +75,7 @@ namespace
             }
 
             float waves = 0.0;
-            for (int i = 0; i < 6; ++i)
+            for (int i = 0; i < 8; ++i)
             {
                 if (float (i) >= uNumFaraday) break;
                 vec2 v = uFaraday[i];
@@ -118,6 +118,10 @@ namespace
         uniform vec4  uLightB[4];     // size x, size y, rotation, softness
         uniform vec4  uLightC[4];     // thickness, count, rows, on
         uniform vec3  uLightColour[4];
+        uniform sampler2D uLightImage; // the Custom Image light's picture (premultiplied)
+        uniform float uImageAspect;   // its width / height
+        uniform float uHasImage;
+        uniform float uSupersample;   // 1: four rays a pixel (anti-aliasing)
 
         const float PI = 3.14159265;
 
@@ -200,6 +204,22 @@ namespace
                 float cr = cos (b.z), sr = sin (b.z);
                 vec2 local = mat2 (cr, -sr, sr, cr) * Q;   // undo the light's rotation
 
+                // Custom Image: the picture itself is the light, fitted inside the light's
+                // size and drawn the right way round in its reflection. Its colours tint the
+                // light's; Softness blurs it (a coarser mipmap level).
+                if (a.w > 6.5)
+                {
+                    if (uHasImage < 0.5) continue;
+                    vec2 q = local / b.xy;
+                    vec2 st = uImageAspect >= 1.0 ? vec2 (q.x, q.y * uImageAspect) : vec2 (q.x / uImageAspect, q.y);
+                    if (abs (st.x) > 1.0 || abs (st.y) > 1.0) continue;
+                    vec3 picture = texture2D (uLightImage, vec2 (0.5 + 0.5 * st.x, 0.5 - 0.5 * st.y), b.w * 6.0).rgb;
+                    vec3 lit = uLightColour[i] * picture;
+                    sum = uBlend < 0.5 ? sum + lit
+                                       : 1.0 - (1.0 - clamp (sum, 0.0, 1.0)) * (1.0 - clamp (lit, 0.0, 1.0));
+                    continue;
+                }
+
                 float d = lightShape (a.w, local, b.xy, c);
                 float soft = b.w * 0.5 * min (b.x, b.y) + fwidth (d) * 0.7 + 0.0015;
                 vec3 colour = uLightColour[i] * (1.0 - smoothstep (-soft, soft, d));
@@ -212,10 +232,9 @@ namespace
 
         float hash (vec2 p) { return fract (sin (dot (p, vec2 (12.9898, 78.233))) * 43758.5453); }
 
-        void main()
+        // The colour seen at uv (the screen's centre is 0; its shorter side spans -0.5..0.5).
+        vec3 shadePixel (vec2 uv)
         {
-            vec2 uv = (gl_FragCoord.xy - 0.5 * uResolution) / min (uResolution.x, uResolution.y);
-
             // The camera: six dish radii up, turned toward the viewer by the tilt, always
             // looking at the dish's centre. Its field of view fits the dish on screen.
             const float distance = 6.0;
@@ -307,10 +326,24 @@ namespace
                 col = vec3 (0.006) * smoothstep (1.08, 1.3, r);
             }
 
-            // A camera's finish: vignette and grain.
-            col *= 1.0 - 0.6 * dot (uv, uv);
-            col += (hash (gl_FragCoord.xy + fract (uTime * 7.31) * 100.0) - 0.5) * uGrain * 0.06;
+            return col * (1.0 - 0.6 * dot (uv, uv));   // the lens's vignette
+        }
 
+        void main()
+        {
+            float pixel = 1.0 / min (uResolution.x, uResolution.y);
+            vec2 uv = (gl_FragCoord.xy - 0.5 * uResolution) * pixel;
+            vec3 col;
+
+            // Anti-aliasing: four rays through each pixel in a rotated grid, averaged, which
+            // calms the shimmer of very busy patterns (at four times the cost).
+            if (uSupersample > 0.5)
+                col = 0.25 * (shadePixel (uv + vec2 ( 0.125,  0.375) * pixel) + shadePixel (uv + vec2 (-0.375,  0.125) * pixel)
+                            + shadePixel (uv + vec2 (-0.125, -0.375) * pixel) + shadePixel (uv + vec2 ( 0.375, -0.125) * pixel));
+            else
+                col = shadePixel (uv);
+
+            col += (hash (gl_FragCoord.xy + fract (uTime * 7.31) * 100.0) - 0.5) * uGrain * 0.06;   // film grain
             gl_FragColor = vec4 (max (col, 0.0), 1.0);
         }
     )";
@@ -539,7 +572,15 @@ juce::uint32 CymaticsRenderer::render (juce::OpenGLContext& context, const Cymat
     glUniform4fv (glGetUniformLocation (shadeShader->getProgramID(), "uLightB"), 4, lightB.data());
     glUniform4fv (glGetUniformLocation (shadeShader->getProgramID(), "uLightC"), 4, lightC.data());
     glUniform3fv (glGetUniformLocation (shadeShader->getProgramID(), "uLightColour"), 4, lightColour.data());
+    glActiveTexture (GL_TEXTURE1);
+    glBindTexture (GL_TEXTURE_2D, look.lightImage);
+    shadeShader->setUniform ("uLightImage", 1);
+    shadeShader->setUniform ("uHasImage", look.lightImage != 0 ? 1.0f : 0.0f);
+    shadeShader->setUniform ("uImageAspect", juce::jmax (0.01f, look.lightImageAspect));
+    shadeShader->setUniform ("uSupersample", look.supersample ? 1.0f : 0.0f);
     drawQuad();
+    glBindTexture (GL_TEXTURE_2D, 0);
+    glActiveTexture (GL_TEXTURE0);
 
     glBindTexture (GL_TEXTURE_2D, 0);
     return image.texture;

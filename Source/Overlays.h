@@ -20,8 +20,8 @@ public:
 
     struct Snapshot
     {
-        std::shared_ptr<const Picture> logo, text;
-        juce::uint32 logoId = 0, textId = 0;   // change whenever the picture does
+        std::shared_ptr<const Picture> logo, text, lightImage;
+        juce::uint32 logoId = 0, textId = 0, lightImageId = 0;   // change whenever the picture does
         juce::Colour textColour { juce::Colours::white };   // the text is drawn white, then tinted
         int cue = 0, numCues = 0;
     };
@@ -46,6 +46,12 @@ public:
     juce::File getLogoFile() const               { return logoFile; }
     juce::Point<int> getLogoSize() const;
 
+    // The Cymatics scene's Custom Image light: a picture whose brightness (and colour) is the
+    // light's shape. One picture, shared by every light set to Custom Image.
+    bool loadLightImage (const juce::File&, juce::String& error);
+    void clearLightImage();
+    juce::File getLightImageFile() const         { return lightImageFile; }
+
     void setText (const TextStyle&);
     const TextStyle& getTextStyle() const noexcept { return style; }
 
@@ -64,10 +70,11 @@ public:
 
 private:
     void renderText();
+    static std::shared_ptr<Picture> loadPicture (const juce::File&, juce::String& error);
 
     mutable juce::SpinLock lock;
     Snapshot current;
-    juce::File logoFile;
+    juce::File logoFile, lightImageFile;
     TextStyle style;
     int cue = 0;
     juce::uint32 nextId = 1;

@@ -84,12 +84,26 @@ public:
     float getPitchHz() const noexcept          { return pitchHzOut.load (std::memory_order_relaxed); }
     float getPitchConfidence() const noexcept  { return pitchConfidenceOut.load (std::memory_order_relaxed); }
 
+    // The strongest peaks in the spectrum between 60 Hz and 2.5 kHz (overtones, chord notes),
+    // loudest first, each a semitone or more from the others: Hz, and loudness relative to
+    // the loudest (0 for none). Worked out alongside the pitch.
+    static constexpr int numPartials = 4;
+    void getPartials (float* hz, float* amplitude) const noexcept
+    {
+        for (int i = 0; i < numPartials; ++i)
+        {
+            hz[i] = partialHzOut[(size_t) i].load (std::memory_order_relaxed);
+            amplitude[i] = partialAmpOut[(size_t) i].load (std::memory_order_relaxed);
+        }
+    }
+
 private:
     void run() override;
     void collectPitchSamples (const float* samples, int count);
     void detectPitch();
     void analyseFrame (float dtSeconds, bool newAudio);
     void analyseSpectrum();
+    void findPartials();
     void updateWaveform();
     float smooth (float current, float target, float dtSeconds) const noexcept;
 
@@ -145,6 +159,16 @@ private:
     float decimateSum = 0.0f;
     int decimateCount = 0, decimateFactor = 3, pitchSamplesSince = 0;
     std::atomic<float> pitchHzOut { 220.0f }, pitchConfidenceOut { 0.0f };
+    std::array<std::atomic<float>, numPartials> partialHzOut {}, partialAmpOut {};
+
+    // Partials: the same ~16 kHz signal, a longer stretch (256 ms) in a finer FFT (4 Hz a
+    // bin), so notes a few semitones apart, even low ones, show as separate peaks.
+    static constexpr int partialOrder = 12, partialSize = 1 << partialOrder;
+    juce::dsp::FFT partialFft { partialOrder };
+    juce::dsp::WindowingFunction<float> partialWindow { (size_t) partialSize, juce::dsp::WindowingFunction<float>::hann };
+    std::vector<float> partialRing = std::vector<float> ((size_t) partialSize);
+    std::vector<float> partialData = std::vector<float> ((size_t) partialSize * 2);
+    int partialWrite = 0;
     std::array<std::atomic<double>, numDrums> drumTimeOut {};
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (AudioAnalyzer)

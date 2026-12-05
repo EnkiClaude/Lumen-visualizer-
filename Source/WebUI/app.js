@@ -18,7 +18,7 @@ const native = Object.fromEntries(
    "previewToggle", "mutate", "deckSetPreset", "deckGrab", "crossfadeGo", "setSidebarZoom", "mapSurfaceSelect", "mapSurfaceAdd", "mapSurfaceRemove", "mapSurfaceSet", "mapSplit", "mapSetEnabled", "mapEdit", "mapReset", "mapSetCurved", "mapAddPoints", "mapClearPoints",
    "macroAssign", "macroSet", "macroRemove", "macroRename",
    "shaderLoad", "shaderChoose", "shaderRetry", "shaderQuality", "shaderSetInput", "shaderLibrary", "shaderReveal",
-   "gamepadEnable", "gamepadAdd", "gamepadRemove", "gamepadLearn", "gamepadReset", "gamepadSaveDefault", "gamepadSet", "logoChoose", "logoClear", "overlaySetText", "routeAdd", "mediaRecenter",
+   "gamepadEnable", "gamepadAdd", "gamepadRemove", "gamepadLearn", "gamepadReset", "gamepadSaveDefault", "gamepadSet", "logoChoose", "logoClear", "cymImageChoose", "cymImageClear", "overlaySetText", "routeAdd", "mediaRecenter",
    "chooseLayerB", "clearLayerB", "cameraList", "useCamera", "textCue", "tourSeen", "tourDone", "cymLightPreset"]
     .map((name) => [name, Juce.getNativeFunction(name)]));
 
@@ -124,6 +124,10 @@ function el(tag, className, html) {
 
 // ---------------------------------------------------------------------------
 // MIDI learn mode (UI state; the mapping itself lives in C++)
+
+// The Cymatics Custom Image light: each light's picture row, and the picture's proportions (0: none).
+const cymImageRows = [];
+let cymImageAspect = 0;
 
 let learning = false;
 let learnInfo = { target: "", mappings: {} };
@@ -2213,6 +2217,7 @@ function buildCymatics() {
 
   // One panel per light, one shown at a time.
   const tabs = $("#cym-light-tabs");
+  const imageRows = cymImageRows;
   const panels = [];
   for (let l = 1; l <= 4; l++) {
     const id = (setting) => `cymL${l}${setting}`;
@@ -2247,6 +2252,19 @@ function buildCymatics() {
       rowFor("Count").querySelector(".name > span").textContent = index === 4 ? "Columns" : index === 5 ? "Points" : "Rings";
     });
 
+    // Custom Image: one picture, shared by every light set to it.
+    const imageRow = el("div", "row cym-image-row");
+    const imageName = el("span", "cym-image-name", "No picture");
+    const imageLoad = el("button", "push small", "Choose...");
+    imageLoad.title = "Choose a picture to be this light (bright on dark works best; PNG transparency is kept)";
+    imageLoad.onclick = () => native.cymImageChoose();
+    const imageClear = el("button", "push small", "&times;");
+    imageClear.title = "Remove the picture";
+    imageClear.onclick = () => native.cymImageClear().then(applyStatus);
+    imageRow.append(el("span", "row-label", "Picture"), imageName, imageLoad, imageClear);
+    imageRows.push({ row: imageRow, name: imageName, clear: imageClear });
+    bindChoice(id("Shape"), (index) => { imageRow.hidden = index !== 7; });
+
     const motionRow = el("div", "row");
     const motion = el("select");
     bindSelect(motion, id("Motion"));
@@ -2257,7 +2275,7 @@ function buildCymatics() {
     motionSliders.append(createSliderRow(id("Travel")), createSliderRow(id("React")));
     bindChoice(id("Motion"), (index) => { rate.hidden = index === 0; motionSliders.firstChild.hidden = index === 0; });
 
-    panel.append(onRow, shapeRow, sliders, motionRow, motionSliders);
+    panel.append(onRow, shapeRow, imageRow, sliders, motionRow, motionSliders);
     panels.push(panel);
 
     const tab = el("button", "", String(l));
@@ -2349,6 +2367,12 @@ function makeLightPlane(canvas, onPick) {
         k ? path.lineTo(r * Math.cos(a), r * Math.sin(a)) : path.moveTo(r * Math.cos(a), r * Math.sin(a));
       }
       path.closePath();
+    }
+    else if (shape === 7) {   // Custom Image: its picture's frame, crossed if there's none
+      const a = cymImageAspect || 1;
+      const [w, h] = a >= 1 ? [1, 1 / a] : [a, 1];
+      path.rect(-w, -h, 2 * w, 2 * h);
+      if (!cymImageAspect) { path.moveTo(-w, -h); path.lineTo(w, h); path.moveTo(w, -h); path.lineTo(-w, h); }
     }
     else for (let k = 1; k <= Math.max(1, count); k++) circle(k / Math.max(1, count));
     return path;
@@ -2544,6 +2568,12 @@ function makeLightPlane(canvas, onPick) {
 
 function applyCymaticsStatus(cym) {
   if (!cym || !cymaticsShown) return;
+  cymImageAspect = cym.image ? (cym.imageAspect || 1) : 0;
+  for (const { name, clear } of cymImageRows) {
+    name.textContent = cym.imageError || cym.image || "No picture";
+    name.title = name.textContent;
+    clear.hidden = !cym.image;
+  }
   $("#cym-pitch").textContent = `${cym.hz.toFixed(cym.hz < 100 ? 1 : 0)} Hz (${cym.note})` + (cym.sure ? "" : ", held");
   $("#cym-pitch-dot").className = "dot " + (cym.sure || cym.held ? "ok" : "");
 }

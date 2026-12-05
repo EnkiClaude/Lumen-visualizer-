@@ -138,7 +138,8 @@ namespace Params
                               cymDamping { "cymDamping" }, cymReflect { "cymReflect" },
                               cymLiquidHue { "cymLiquidHue" }, cymLiquidTone { "cymLiquidTone" },
                               cymSpin { "cymSpin" }, cymShimmer { "cymShimmer" }, cymGrain { "cymGrain" },
-                              cymLightBlend { "cymLightBlend" };
+                              cymLightBlend { "cymLightBlend" },
+                              cymHarmonics { "cymHarmonics" }, cymSmooth { "cymSmooth" };
     enum CymMode { cymMembrane, cymFaraday, cymBlend };
     inline const juce::StringArray cymModeNames { "Membrane", "Faraday", "Blend" };
     enum CymPitchSource { pitchMidi, pitchAudio, pitchManual };
@@ -148,8 +149,9 @@ namespace Params
 
     inline constexpr int numCymLights = 4;
     inline juce::String cymLightId (int light, const char* setting) { return "cymL" + juce::String (light + 1) + setting; }   // e.g. cymL1Shape
-    enum CymShape { shapeDisc, shapeRing, shapeSoftbox, shapeStrip, shapeGrid, shapeStar, shapeRings };
-    inline const juce::StringArray cymShapeNames { "Disc", "Ring", "Softbox", "Strip", "Window Grid", "Polygon / Star", "Concentric Rings" };
+    enum CymShape { shapeDisc, shapeRing, shapeSoftbox, shapeStrip, shapeGrid, shapeStar, shapeRings, shapeImage };
+    inline const juce::StringArray cymShapeNames { "Disc", "Ring", "Softbox", "Strip", "Window Grid", "Polygon / Star", "Concentric Rings",
+                                                   "Custom Image" };
     enum CymMotion { motionNone, motionCircle, motionFigure8, motionWander };
     inline const juce::StringArray cymMotionNames { "Still", "Circle", "Figure 8", "Wander" };
 
@@ -520,6 +522,8 @@ namespace Params
             addFloat (cymShimmer, "Cymatics Shimmer", Range (0.0f, 1.0f), 0.4f);
             addFloat (cymGrain, "Cymatics Grain", Range (0.0f, 1.0f), 0.15f);
             addChoice (cymLightBlend, "Cymatics Light Blend", cymLightBlendNames, 0);
+            addFloat (cymHarmonics, "Cymatics Harmonics", Range (0.0f, 1.0f), 0.0f);
+            cym->addChild (std::make_unique<juce::AudioParameterBool> (juce::ParameterID { cymSmooth, 1 }, "Cymatics Anti-aliasing", false));
 
             for (int l = 0; l < numCymLights; ++l)
             {

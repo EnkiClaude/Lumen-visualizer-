@@ -88,6 +88,8 @@ public:
     // The Cymatics scene's MIDI pitch: the most recently pressed key still held, and its
     // velocity (0 once every key is up). Written by the audio thread.
     std::atomic<float> midiNoteHz { 220.0f }, midiNoteVelocity { 0.0f };
+    // The other keys of a chord (the newest first after the lead), for Cymatics' Harmonics.
+    std::array<std::atomic<float>, 4> midiChordHz {}, midiChordVelocity {};
     Launcher launcher { state, analyzer };   // presets, clips, Mutate...: on the beat, with a transition
     VideoRecorder recorder;
     Overlays overlays;

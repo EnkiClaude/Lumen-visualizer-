@@ -146,6 +146,8 @@ void AudioAnalyzer::collectPitchSamples (const float* samples, int count)
 
         pitchRing[(size_t) pitchWrite] = decimateSum / (float) decimateFactor;
         pitchWrite = (pitchWrite + 1) % pitchSize;
+        partialRing[(size_t) partialWrite] = decimateSum / (float) decimateFactor;
+        partialWrite = (partialWrite + 1) % partialSize;
         decimateSum = 0.0f;
         decimateCount = 0;
         ++pitchSamplesSince;
@@ -157,6 +159,7 @@ void AudioAnalyzer::collectPitchSamples (const float* samples, int count)
     {
         pitchSamplesSince = 0;
         detectPitch();
+        findPartials();
     }
 }
 
@@ -234,6 +237,62 @@ void AudioAnalyzer::detectPitch()
     }
 
     pitchHzOut.store (rate / lag, std::memory_order_relaxed);
+}
+
+void AudioAnalyzer::findPartials()
+{
+    const auto gain = juce::Decibels::decibelsToGain (settings.gainDb->load());
+    for (int i = 0; i < partialSize; ++i)   // oldest first
+        partialData[(size_t) i] = partialRing[(size_t) ((partialWrite + i) % partialSize)] * gain;
+    std::fill (partialData.begin() + partialSize, partialData.end(), 0.0f);
+    partialWindow.multiplyWithWindowingTable (partialData.data(), (size_t) partialSize);
+    partialFft.performFrequencyOnlyForwardTransform (partialData.data(), true);
+
+    const auto binHz = (float) (sampleRate.load() / decimateFactor) / (float) partialSize;
+    const auto norm = 4.0f / (float) partialSize;
+
+    // Peaks: bins louder than both neighbours, above -54 dB and at least an eighth of the
+    // loudest. Each one's frequency is refined between bins by a parabola through the three
+    // (in dB), which is accurate to a fraction of a bin with the Hann window.
+    struct Peak { float hz, mag; };
+    std::array<Peak, 32> peaks {};
+    int numPeaks = 0;
+    float loudest = 0.0f;
+    const auto from = juce::jmax (2, (int) (60.0f / binHz)), to = juce::jmin (partialSize / 2 - 2, (int) (2500.0f / binHz));
+
+    for (int bin = from; bin <= to && numPeaks < (int) peaks.size(); ++bin)
+    {
+        const auto m = partialData[(size_t) bin] * norm;
+        if (m < 0.002f || m <= partialData[(size_t) bin - 1] * norm || m < partialData[(size_t) bin + 1] * norm)
+            continue;
+
+        const auto a = std::log (partialData[(size_t) bin - 1] * norm + 1.0e-9f), b = std::log (m), c = std::log (partialData[(size_t) bin + 1] * norm + 1.0e-9f);
+        const auto denominator = a - 2.0f * b + c;
+        const auto offset = std::abs (denominator) > 1.0e-6f ? juce::jlimit (-0.5f, 0.5f, 0.5f * (a - c) / denominator) : 0.0f;
+        peaks[(size_t) numPeaks++] = { ((float) bin + offset) * binHz, m };
+        loudest = juce::jmax (loudest, m);
+    }
+
+    std::sort (peaks.begin(), peaks.begin() + numPeaks, [] (const Peak& x, const Peak& y) { return x.mag > y.mag; });
+
+    std::array<Peak, numPartials> kept {};
+    int numKept = 0;
+    for (int i = 0; i < numPeaks && numKept < numPartials; ++i)
+    {
+        if (peaks[(size_t) i].mag < loudest * 0.125f)
+            break;
+        bool apart = true;
+        for (int k = 0; k < numKept; ++k)
+            apart = apart && std::abs (std::log2 (peaks[(size_t) i].hz / kept[(size_t) k].hz)) > 1.0f / 12.0f;
+        if (apart)
+            kept[(size_t) numKept++] = peaks[(size_t) i];
+    }
+
+    for (int i = 0; i < numPartials; ++i)
+    {
+        partialHzOut[(size_t) i].store (i < numKept ? kept[(size_t) i].hz : 0.0f, std::memory_order_relaxed);
+        partialAmpOut[(size_t) i].store (i < numKept ? kept[(size_t) i].mag / loudest : 0.0f, std::memory_order_relaxed);
+    }
 }
 
 void AudioAnalyzer::analyseSpectrum()
