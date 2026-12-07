@@ -95,6 +95,20 @@ namespace
                                  { "cymL1Shape", 2 }, { "cymL1X", 0.5f }, { "cymL1Y", 0.55f }, { "cymL1Size", 0.6f },
                                  { "cymL1Intensity", 0.25f }, { "cymL1Detail", 0.3f }, { "cymL1Softness", 0.4f },
                                  { "cymL1Aspect", 1.4f }, { "cymL1Kelvin", 4500.0f } } },
+        // A Custom Image light (the built-in LUMEN wordmark until you choose a picture): crisp
+        // on a still surface, broken into ripples by the music, inside a dim warm ring.
+        { "Logo in the Ripples",
+                               { { "scene", 14 }, { "trails", 0.0f }, { "wave", 0.0f }, { "mod1Amt", 0.0f }, { "mod2Amt", 0.0f },
+                                 { "cymMode", 1 }, { "cymSymmetry", 1 }, { "cymComplexity", 0.45f }, { "cymHeight", 0.4f },
+                                 { "cymReflect", 0.6f }, { "cymRefraction", 0.2f }, { "cymLiquidTone", 0.06f }, { "cymLiquidHue", 0.62f },
+                                 { "cymShimmer", 0.3f }, { "cymDecay", 600.0f }, { "cymGrain", 0.15f }, { "cymHarmonics", 0.4f },
+                                 { "cymL1On", 1 }, { "cymL1Shape", 7 }, { "cymL1X", 0.5f }, { "cymL1Y", 0.5f }, { "cymL1Size", 0.62f },
+                                 { "cymL1Intensity", 0.55f }, { "cymL1Softness", 0.05f }, { "cymL1Height", 1.2f },
+                                 { "cymL1Kelvin", 6500.0f }, { "cymL1Sat", 0.0f },
+                                 { "cymL2On", 1 }, { "cymL2Shape", 1 }, { "cymL2X", 0.5f }, { "cymL2Y", 0.5f }, { "cymL2Size", 0.95f },
+                                 { "cymL2Intensity", 0.35f }, { "cymL2Detail", 0.15f }, { "cymL2Softness", 0.3f },
+                                 { "cymL2Height", 1.6f }, { "cymL2Kelvin", 3200.0f }, { "cymL2Sat", 0.0f },
+                                 { "cymL3On", 0 }, { "cymL4On", 0 } } },
 
         // Cell Culture: a living dish down a microscope.
         { "Living Cells",      { { "scene", 15 }, { "palette", 4 }, { "kaleido", 0.0f }, { "wave", 0.0f }, { "trails", 0.25f },

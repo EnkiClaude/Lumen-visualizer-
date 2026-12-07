@@ -40,6 +40,8 @@ public:
         }
     };
 
+    Overlays();
+
     // Message thread
     bool loadLogo (const juce::File&, juce::String& error);
     void clearLogo();
@@ -47,7 +49,9 @@ public:
     juce::Point<int> getLogoSize() const;
 
     // The Cymatics scene's Custom Image light: a picture whose brightness (and colour) is the
-    // light's shape. One picture, shared by every light set to Custom Image.
+    // light's shape. One picture, shared by every light set to Custom Image. Until one is
+    // chosen (and after Clear), a built-in Lumen wordmark stands in, so presets that use the
+    // light show something anywhere.
     bool loadLightImage (const juce::File&, juce::String& error);
     void clearLightImage();
     juce::File getLightImageFile() const         { return lightImageFile; }
@@ -71,6 +75,7 @@ public:
 private:
     void renderText();
     static std::shared_ptr<Picture> loadPicture (const juce::File&, juce::String& error);
+    static std::shared_ptr<const Picture> builtInLightImage();
 
     mutable juce::SpinLock lock;
     Snapshot current;

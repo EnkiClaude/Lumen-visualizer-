@@ -2254,12 +2254,12 @@ function buildCymatics() {
 
     // Custom Image: one picture, shared by every light set to it.
     const imageRow = el("div", "row cym-image-row");
-    const imageName = el("span", "cym-image-name", "No picture");
+    const imageName = el("span", "cym-image-name", "Built-in: LUMEN");
     const imageLoad = el("button", "push small", "Choose...");
     imageLoad.title = "Choose a picture to be this light (bright on dark works best; PNG transparency is kept)";
     imageLoad.onclick = () => native.cymImageChoose();
     const imageClear = el("button", "push small", "&times;");
-    imageClear.title = "Remove the picture";
+    imageClear.title = "Back to the built-in picture";
     imageClear.onclick = () => native.cymImageClear().then(applyStatus);
     imageRow.append(el("span", "row-label", "Picture"), imageName, imageLoad, imageClear);
     imageRows.push({ row: imageRow, name: imageName, clear: imageClear });
@@ -2568,9 +2568,9 @@ function makeLightPlane(canvas, onPick) {
 
 function applyCymaticsStatus(cym) {
   if (!cym || !cymaticsShown) return;
-  cymImageAspect = cym.image ? (cym.imageAspect || 1) : 0;
+  cymImageAspect = cym.imageAspect || 0;
   for (const { name, clear } of cymImageRows) {
-    name.textContent = cym.imageError || cym.image || "No picture";
+    name.textContent = cym.imageError || cym.image || "Built-in: LUMEN";
     name.title = name.textContent;
     clear.hidden = !cym.image;
   }

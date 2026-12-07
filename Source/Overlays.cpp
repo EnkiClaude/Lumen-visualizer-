@@ -24,6 +24,43 @@ juce::String Overlays::defaultFont()
    #endif
 }
 
+Overlays::Overlays()
+{
+    current.lightImage = builtInLightImage();
+    current.lightImageId = nextId++;
+}
+
+// The stand-in picture: LUMEN in bold capitals between two thin rules, white on clear.
+std::shared_ptr<const Overlays::Picture> Overlays::builtInLightImage()
+{
+    static const auto picture = []
+    {
+        constexpr int width = 1024, height = 384;
+        juce::Image image (juce::Image::ARGB, width, height, true);
+        {
+            juce::Graphics g (image);
+            g.setColour (juce::Colours::white);
+
+            juce::GlyphArrangement glyphs;
+            glyphs.addLineOfText (juce::FontOptions (defaultFont(), 200.0f, juce::Font::bold).withKerningFactor (0.12f),
+                                  "LUMEN", 0.0f, 0.0f);
+            juce::Path path;
+            glyphs.createPath (path);
+            const auto area = juce::Rectangle<float> (0.0f, 0.0f, (float) width, (float) height).reduced (90.0f, 105.0f);
+            path.applyTransform (path.getTransformToScaleToFit (area, true));
+            g.fillPath (path);
+
+            g.fillRect (juce::Rectangle<float> (90.0f, 52.0f, width - 180.0f, 14.0f));
+            g.fillRect (juce::Rectangle<float> (90.0f, height - 66.0f, width - 180.0f, 14.0f));
+        }
+
+        auto made = std::make_shared<Picture>();
+        imageToFrame (image, made->frame, width);
+        return std::shared_ptr<const Picture> (std::move (made));
+    }();
+    return picture;
+}
+
 Overlays::Snapshot Overlays::get() const
 {
     const juce::SpinLock::ScopedLockType sl (lock);
@@ -110,7 +147,7 @@ void Overlays::clearLightImage()
 {
     lightImageFile = juce::File();
     const juce::SpinLock::ScopedLockType sl (lock);
-    current.lightImage.reset();
+    current.lightImage = builtInLightImage();
     current.lightImageId = nextId++;
 }
 
