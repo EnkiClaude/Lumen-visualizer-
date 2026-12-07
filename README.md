@@ -157,8 +157,8 @@ repeats seamlessly, so it fills the screen however it's turned.
 | **Eyepiece** | A round field of view, as down a real microscope. |
 | **New Culture** | Starts a fresh dish. MIDI-learn *Cells New Culture* to put it on a pad. |
 
-Growth, Nutrients, Cell Size, Drift, Sound and Glow are route destinations. Three built-in
-presets start from it: *Living Cells*, *Stained Slide* and *Coral Mandala*. The preview and
+Growth, Nutrients, Cell Size, Drift, Sound and Glow are route destinations. Four built-in
+presets start from it: *Living Cells*, *Stained Slide*, *Coral Mandala* and *Neon Worms*. The preview and
 the stage window each grow their own culture, so they won't match cell for cell.
 
 All five sliders can be routed from LFOs and audio cues: an LFO on Gravity makes the swarm
@@ -301,7 +301,7 @@ part of a look, and neither is the media file; the clip list handles media.
 The last five built-in presets are **starters** built on the custom shaders: *Glass Tunnel*,
 *Spectrum Halo*, *Crystal Flight*, *Echo Bloom* and *Cell Glitch*. Presets saved before
 shaders were kept in them leave the shader slots as they are. After them come four
-[Cymatics](#scenes-palettes-and-trails-milkdrop-style) looks and three Cell Culture looks.
+[Cymatics](#scenes-palettes-and-trails-milkdrop-style) looks and four Cell Culture looks.
 
 - Click a preset to load it, or step through with the arrows. **EDITED** means you've changed something since loading it.
 - Type a name and press **Save**. Saving under an existing name of yours replaces it (the button says *Replace*). The built-in presets can't be overwritten.

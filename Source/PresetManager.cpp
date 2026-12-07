@@ -120,6 +120,9 @@ namespace
         { "Coral Mandala",     { { "scene", 15 }, { "palette", 2 }, { "kaleido", 0.45f }, { "wave", 0.0f }, { "trails", 0.4f },
                                  { "cellBehaviour", 1 }, { "cellStain", 3 }, { "cellSize", 0.35f }, { "cellDrift", 0.5f },
                                  { "colourCycle", 0.3f } } },
+        { "Neon Worms",        { { "scene", 15 }, { "palette", 3 }, { "kaleido", 0.0f }, { "wave", 0.0f }, { "trails", 0.3f },
+                                 { "cellBehaviour", 2 }, { "cellStain", 0 }, { "cellSize", 0.45f }, { "cellGrowth", 0.65f },
+                                 { "cellDrift", 0.55f }, { "cellGlow", 0.65f }, { "colourCycle", 0.2f } } },
     };
 
     juce::String cleanName (const juce::String& name)
