@@ -1,5 +1,18 @@
-# Builds Lumen for macOS (universal: Apple Silicon and Intel) and attaches the VST3, AU and
-# standalone app as a download on the run's page.
+# Builds Lumen for macOS (universal: Apple Silicon and Intel) into an installer package,
+# Lumen-Installer.pkg, which puts the VST3 and AU in /Library/Audio/Plug-Ins and the app in
+# /Applications. It's published as a GitHub Release (Releases > Latest on the repository's
+# page: a stable place to download from, kept until deleted) and on the run's page.
+#
+# Signing: without an Apple Developer ID the build is signed "ad hoc", and macOS asks once,
+# in System Settings > Privacy & Security, before opening the installer. With one, add these
+# repository secrets (Settings > Secrets and variables > Actions) and the build is signed and
+# notarized by Apple instead, so it installs with a plain double-click:
+#   MACOS_CERTIFICATES       the "Developer ID Application" and "Developer ID Installer"
+#                            certificates with their keys, exported together from Keychain
+#                            Access as one .p12, then base64-encoded (base64 -i file.p12)
+#   MACOS_CERTIFICATES_PASSWORD  the password chosen for that .p12
+#   APPLE_ID, APPLE_TEAM_ID  your Apple Account email and your team's 10-character ID
+#   APPLE_APP_PASSWORD       an app-specific password for notarization (account.apple.com)
 #
 # Runs when you start it from the Actions tab ("Run workflow"), or when a commit pushed to
 # main has "[mac build]" in its message. (macOS runners use GitHub minutes quickly, so it
@@ -11,6 +24,9 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
+
+permissions:
+  contents: write   # to publish the Release
 
 jobs:
   build:
@@ -36,37 +52,154 @@ jobs:
             build OFF
           fi
 
-      - name: Sign (ad hoc)
+      - name: Set up signing
+        id: signing
+        env:
+          CERTIFICATES: ${{ secrets.MACOS_CERTIFICATES }}
+          CERTIFICATES_PASSWORD: ${{ secrets.MACOS_CERTIFICATES_PASSWORD }}
         run: |
-          # No developer certificate here, so the bundles are signed "ad hoc": enough for macOS
-          # and Ableton to load them once the download's quarantine flag is removed.
+          if [ -z "$CERTIFICATES" ]; then
+            echo "No Developer ID certificates: signing ad hoc."
+            echo "developer=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          # A keychain of its own for this run, holding the certificates.
+          keychain="$RUNNER_TEMP/signing.keychain-db"
+          password=$(uuidgen)
+          echo "$CERTIFICATES" | base64 --decode > "$RUNNER_TEMP/certificates.p12"
+          security create-keychain -p "$password" "$keychain"
+          security set-keychain-settings -lut 21600 "$keychain"
+          security unlock-keychain -p "$password" "$keychain"
+          security import "$RUNNER_TEMP/certificates.p12" -k "$keychain" -P "$CERTIFICATES_PASSWORD" \
+                   -T /usr/bin/codesign -T /usr/bin/productsign -T /usr/bin/productbuild
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$password" "$keychain" > /dev/null
+          security list-keychains -d user -s "$keychain" $(security list-keychains -d user | tr -d '"')
+          rm "$RUNNER_TEMP/certificates.p12"
+
+          app=$(security find-identity -v -p codesigning "$keychain" | grep -o '"Developer ID Application: [^"]*"' | head -1 | tr -d '"')
+          installer=$(security find-identity -v "$keychain" | grep -o '"Developer ID Installer: [^"]*"' | head -1 | tr -d '"')
+          if [ -z "$app" ] || [ -z "$installer" ]; then
+            echo "::error::The .p12 needs both a Developer ID Application and a Developer ID Installer certificate."
+            exit 1
+          fi
+          echo "developer=true" >> "$GITHUB_OUTPUT"
+          echo "app=$app" >> "$GITHUB_OUTPUT"
+          echo "installer=$installer" >> "$GITHUB_OUTPUT"
+
+      - name: Sign
+        env:
+          DEVELOPER: ${{ steps.signing.outputs.developer }}
+          IDENTITY: ${{ steps.signing.outputs.app }}
+        run: |
           cd build/Lumen_artefacts/Release
+          if [ "$DEVELOPER" = "true" ]; then
+            # Developer ID, with the hardened runtime and a secure timestamp, as notarization needs.
+            for bundle in VST3/Lumen.vst3 AU/Lumen.component; do
+              codesign --force --deep --options runtime --timestamp --sign "$IDENTITY" "$bundle"
+            done
+            codesign --force --deep --options runtime --timestamp --entitlements "$GITHUB_WORKSPACE/tools/Lumen.entitlements" \
+                     --sign "$IDENTITY" Standalone/Lumen.app
+          else
+            # No certificate: signed "ad hoc", enough for macOS and Ableton to load them once
+            # installed (the installer doesn't carry a download's quarantine onto them).
+            for bundle in VST3/Lumen.vst3 AU/Lumen.component Standalone/Lumen.app; do
+              codesign --force --deep --sign - "$bundle"
+            done
+          fi
           for bundle in VST3/Lumen.vst3 AU/Lumen.component Standalone/Lumen.app; do
-            codesign --force --deep --sign - "$bundle"
+            codesign --verify --deep --strict "$bundle"
           done
           lipo -info VST3/Lumen.vst3/Contents/MacOS/Lumen
 
-      - name: Validate the Audio Unit
+      - name: Build the installer
+        env:
+          DEVELOPER: ${{ steps.signing.outputs.developer }}
+          IDENTITY: ${{ steps.signing.outputs.installer }}
         run: |
-          # The build copies the plug-ins into ~/Library/Audio/Plug-Ins, where auval looks.
+          # The files laid out where they'll go, from the root of the disk.
+          root="$RUNNER_TEMP/pkgroot"
+          mkdir -p "$root/Library/Audio/Plug-Ins/VST3" "$root/Library/Audio/Plug-Ins/Components" "$root/Applications"
+          cd build/Lumen_artefacts/Release
+          ditto VST3/Lumen.vst3 "$root/Library/Audio/Plug-Ins/VST3/Lumen.vst3"
+          ditto AU/Lumen.component "$root/Library/Audio/Plug-Ins/Components/Lumen.component"
+          ditto Standalone/Lumen.app "$root/Applications/Lumen.app"
+          cd "$GITHUB_WORKSPACE"
+
+          # Always install to those places: by default the installer would "upgrade" a copy of
+          # the app it finds anywhere else instead (an old build in Downloads, say).
+          pkgbuild --analyze --root "$root" "$RUNNER_TEMP/components.plist"
+          plist="$RUNNER_TEMP/components.plist"
+          i=0
+          while plutil -extract "$i" xml1 -o /dev/null "$plist" 2>/dev/null; do
+            plutil -replace "$i.BundleIsRelocatable" -bool NO "$plist"
+            i=$((i + 1))
+          done
+          echo "$i bundles, none relocatable"
+
+          version=$(grep -m1 -o 'project(Lumen VERSION [0-9.]*' CMakeLists.txt | awk '{print $3}')
+          pkgbuild --root "$root" --component-plist "$RUNNER_TEMP/components.plist" --scripts tools/pkg \
+                   --identifier com.lumenaudio.lumen.pkg --version "$version.${{ github.run_number }}" \
+                   --install-location / "$RUNNER_TEMP/Lumen.pkg"
+
+          if [ "$DEVELOPER" = "true" ]; then
+            productbuild --package "$RUNNER_TEMP/Lumen.pkg" --sign "$IDENTITY" --timestamp Lumen-Installer.pkg
+          else
+            productbuild --package "$RUNNER_TEMP/Lumen.pkg" Lumen-Installer.pkg
+          fi
+
+      - name: Notarize
+        if: steps.signing.outputs.developer == 'true'
+        env:
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
+        run: |
+          xcrun notarytool submit Lumen-Installer.pkg --apple-id "$APPLE_ID" --team-id "$APPLE_TEAM_ID" \
+                --password "$APPLE_APP_PASSWORD" --wait --timeout 30m
+          xcrun stapler staple Lumen-Installer.pkg
+          spctl --assess --type install --verbose Lumen-Installer.pkg
+
+      - name: Test the installer
+        run: |
+          # Install it on this machine, as you would, and check everything landed and loads.
+          sudo installer -pkg Lumen-Installer.pkg -target /
+          test -d /Library/Audio/Plug-Ins/VST3/Lumen.vst3
+          test -d /Library/Audio/Plug-Ins/Components/Lumen.component
+          test -d /Applications/Lumen.app
+          # The build's own copies in ~/Library are gone (the installer removes older per-user ones).
+          if [ -e "$HOME/Library/Audio/Plug-Ins/Components/Lumen.component" ]; then
+            echo "::warning::The per-user copy wasn't removed (the runner may have no console user)."
+            rm -rf "$HOME/Library/Audio/Plug-Ins/VST3/Lumen.vst3" "$HOME/Library/Audio/Plug-Ins/Components/Lumen.component"
+          fi
           killall -9 AudioComponentRegistrar 2>/dev/null || true
           auval -v aumf Lumn Lmna | tee auval.log
           grep -q "AU VALIDATION SUCCEEDED" auval.log
 
-      - name: Package
-        run: |
-          mkdir -p package
-          cd build/Lumen_artefacts/Release
-          ditto VST3/Lumen.vst3 "$GITHUB_WORKSPACE/package/Lumen.vst3"
-          ditto AU/Lumen.component "$GITHUB_WORKSPACE/package/Lumen.component"
-          ditto Standalone/Lumen.app "$GITHUB_WORKSPACE/package/Lumen.app"
-          cp "$GITHUB_WORKSPACE/tools/install-mac.command" "$GITHUB_WORKSPACE/package/"
-          cp "$GITHUB_WORKSPACE/auval.log" "$GITHUB_WORKSPACE/package/" 2>/dev/null || true
-          cd "$GITHUB_WORKSPACE"
-          ditto -c -k --keepParent package Lumen-macOS.zip
-
       - uses: actions/upload-artifact@v4
         with:
           name: Lumen-macOS
-          path: Lumen-macOS.zip
+          path: Lumen-Installer.pkg
           retention-days: 30
+
+      - name: Publish the Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MESSAGE: ${{ github.event.head_commit.message }}
+        run: |
+          tag="build-${{ github.run_number }}"
+          title="Lumen build ${{ github.run_number }} ($(date -u +%Y-%m-%d))"
+          {
+            echo "${MESSAGE:-Built from the Actions tab.}" | sed '/^Co-Authored-By:/d; /^Claude-Session:/d; s/ \[mac build\]//'
+            echo
+            echo "**To install:** download Lumen-Installer.pkg below and double-click it."
+            if [ "${{ steps.signing.outputs.developer }}" != "true" ]; then
+              echo "If macOS says it can't check it for malicious software, open System Settings >"
+              echo "Privacy & Security, scroll down, click **Open Anyway** next to Lumen-Installer.pkg,"
+              echo "and enter your password. It asks once per download."
+            fi
+          } > notes.md
+          gh release create "$tag" Lumen-Installer.pkg --target "$GITHUB_SHA" --title "$title" --notes-file notes.md --latest
+
+          # Keep the newest five builds.
+          gh release list --limit 100 --json tagName --jq '.[].tagName' | grep '^build-' | sort -t- -k2 -n -r | tail -n +6 |
+            while read -r old; do gh release delete "$old" --yes --cleanup-tag; done

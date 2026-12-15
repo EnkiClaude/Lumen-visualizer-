@@ -1,0 +1,19 @@
+#!/bin/bash
+# Runs as root after the Lumen installer has put the plug-ins in /Library/Audio/Plug-Ins and
+# the app in /Applications.
+#
+# Earlier builds were installed for one user (in ~/Library/Audio/Plug-Ins and ~/Applications).
+# Left there, Ableton would list Lumen twice and might load the old one, so they're removed.
+user=$(stat -f %Su /dev/console 2>/dev/null)
+if [ -n "$user" ] && [ "$user" != "root" ]; then
+    home=$(dscl . -read "/Users/$user" NFSHomeDirectory 2>/dev/null | awk '{print $2}')
+    if [ -d "$home" ]; then
+        rm -rf "$home/Library/Audio/Plug-Ins/VST3/Lumen.vst3" \
+               "$home/Library/Audio/Plug-Ins/Components/Lumen.component" \
+               "$home/Applications/Lumen.app"
+    fi
+fi
+
+# Make macOS notice the new Audio Unit straight away.
+killall -9 AudioComponentRegistrar 2>/dev/null || true
+exit 0

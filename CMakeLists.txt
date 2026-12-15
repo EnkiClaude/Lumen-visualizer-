@@ -42,7 +42,7 @@ juce_add_plugin(Lumen
     CAMERA_PERMISSION_ENABLED TRUE
     CAMERA_PERMISSION_TEXT "Lumen can show your camera in its visuals."
     HARDENED_RUNTIME_ENABLED TRUE
-    HARDENED_RUNTIME_OPTIONS com.apple.security.device.audio-input)
+    HARDENED_RUNTIME_OPTIONS com.apple.security.device.audio-input com.apple.security.device.camera)
 
 target_sources(Lumen PRIVATE
     Source/AudioAnalyzer.cpp

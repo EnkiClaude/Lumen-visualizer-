@@ -7,6 +7,23 @@ or controlled over OSC.
 
 ![Lumen](docs/screenshot.png)
 
+## Install (macOS)
+
+1. Open the repository's **Releases** page on GitHub and the newest build (**Latest**), then
+   download **Lumen-Installer.pkg**.
+2. Double-click it and follow the installer (it asks for your Mac's password). It puts the
+   VST3 and AU in `/Library/Audio/Plug-Ins` and the app in `/Applications`, and removes any
+   older copies installed by hand in your own Library.
+3. If macOS says it can't check the installer for malicious software, open **System Settings
+   → Privacy & Security**, scroll down, click **Open Anyway** next to Lumen-Installer.pkg and
+   enter your password. (Builds aren't signed by Apple yet; see the top of
+   `.github/workflows/build-mac.yml` for what turns that on. Then this step goes away.)
+4. In Ableton Live: **Settings → Plug-ins**, turn on **Use Audio Units v2** and/or **Use VST3
+   Plug-in System Folders**, then **Rescan**. Lumen is under **Plug-ins → Lumen Audio**.
+
+To update, install the newer package the same way. Each build stays on the Releases page
+(the newest five are kept).
+
 ## Build (macOS)
 
 Requirements: Xcode command line tools and CMake 3.22 or later (`brew install cmake`).
