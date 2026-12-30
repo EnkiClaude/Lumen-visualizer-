@@ -8,6 +8,7 @@
 #include "CymaticsRenderer.h"
 #include "CellCulture.h"
 #include "SyphonOutput.h"
+#include "FlashSafety.h"
 
 // GLSL renderer driven by the processor's modulated visual parameters.
 //
@@ -82,6 +83,17 @@ private:
     void drawOverlays (int width, int height, float dt);
     void updateBarDetection (const MediaFrame&, juce::uint32 loadCount);
     void releaseReadback();
+
+    // The stage's picture in the preview (see StageMirror)
+    void sendToMirror (int width, int height);   // stage
+    bool showMirror();                           // preview: false if the stage isn't sending
+    void releaseMirror();
+    Target mirrorTarget;
+    juce::Point<int> mirrorSize;
+    std::array<juce::uint32, 3> mirrorBuffers {};
+    std::array<bool, 3> mirrorPending {};
+    int mirrorIndex = 0;
+    juce::uint32 mirrorSeen = 0;
 
     LumenProcessor& processor;
     juce::OpenGLContext context;
@@ -159,6 +171,7 @@ private:
     Target outputTarget;
     int outputWidth = 0, outputHeight = 0;
     // Perform pads and blackout (see renderOpenGL)
+    FlashLimiter flashLimiter;           // Limit flashing
     float punchLevel = 0.0f, flashLevel = 0.0f, blackoutLevel = 0.0f, strobeDark = 0.0f;
     juce::uint32 lastFinalTexture = 0;   // the last finished picture, held by Freeze
     juce::uint32 lastFinalFramebuffer = 0;
@@ -183,11 +196,14 @@ private:
     int gpuQueryIndex = 0;
     bool gpuQueryActive = false, gpuTimingWorks = true;
     float gpuMs = 0.0f, autoScale = 0.75f;
+    float autoDetail = 1.0f;             // how much of a simulation Auto runs (Cell Culture, Particle Fluid)
+    bool showsCells = false, showsParticles = false;
     double lastAutoAdjust = 0.0;
     double nextFrameDue = 0.0;           // under a frame rate limit
     bool lastFrameKept = false;          // the last frame is in outputTarget (see showLastFrame)
     juce::Point<int> lastViewSize;
     void blitOutputToScreen (int viewWidth, int viewHeight, juce::uint32 screenFramebuffer);
+    void blitToScreen (juce::uint32 source, int width, int height, int viewWidth, int viewHeight, juce::uint32 screenFramebuffer);
     void presentOutput (int viewWidth, int viewHeight, juce::uint32 screenFramebuffer);
 
     // Projection mapping on the stage (corners live in the processor)

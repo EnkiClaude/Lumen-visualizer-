@@ -215,8 +215,9 @@ CellCulture::Target CellCulture::makeTarget (int width, int height, bool precise
     Target t;
     glGenTextures (1, &t.texture);
     glBindTexture (GL_TEXTURE_2D, t.texture);
-    // 32-bit floats: food changes by tiny amounts near 1, which half floats would lose.
-    glTexImage2D (GL_TEXTURE_2D, 0, (GLint) (precise ? GL_RGBA32F : GL_RGBA16F), width, height, 0, GL_RGBA, GL_FLOAT, nullptr);
+    // 32-bit floats: food changes by tiny amounts near 1, which half floats would lose. Only
+    // two channels, food and life, since every step reads and writes them all.
+    glTexImage2D (GL_TEXTURE_2D, 0, (GLint) (precise ? GL_RG32F : GL_RGBA16F), width, height, 0, GL_RGBA, GL_FLOAT, nullptr);
     glTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
     glTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
     glTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
@@ -270,7 +271,7 @@ void CellCulture::seed()
     {
         t = makeTarget (gridSize, gridSize, true);
         glBindTexture (GL_TEXTURE_2D, t.texture);
-        glTexImage2D (GL_TEXTURE_2D, 0, GL_RGBA32F, gridSize, gridSize, 0, GL_RGBA, GL_FLOAT, data.data());
+        glTexImage2D (GL_TEXTURE_2D, 0, GL_RG32F, gridSize, gridSize, 0, GL_RGBA, GL_FLOAT, data.data());
     }
     current = 0;
 }
@@ -328,9 +329,12 @@ juce::uint32 CellCulture::render (juce::OpenGLContext& context, const Settings& 
     // Steps this frame: Growth sets the pace (about 60 to 1500 a second), and the music's
     // level hurries it along. Counted in real time, so the pace is the same at any frame rate.
     const auto audio = settings.audio;
-    const auto pace = 60.0f + settings.growth * settings.growth * 1400.0f;
+    // Slow frames ask for more steps each, which makes them slower still, so on a busy graphics
+    // chip Auto resolution turns the detail down: fewer steps, and slower growth.
+    const auto detail = juce::jlimit (0.1f, 1.0f, settings.detail);
+    const auto pace = (60.0f + settings.growth * settings.growth * 1400.0f) * detail;
     stepDebt += dt * pace * (1.0f + audio * settings.level * 0.8f);
-    const auto steps = juce::jmin (48, (int) stepDebt);
+    const auto steps = juce::jmin (juce::roundToInt (48.0f * detail), (int) stepDebt);
     stepDebt -= (float) steps;
     stepDebt = juce::jmin (stepDebt, 4.0f);
 

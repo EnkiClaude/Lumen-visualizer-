@@ -25,7 +25,8 @@
 // The state lives in a 512 x 512 float texture that wraps at its edges (a torus), so it can
 // be tiled seamlessly at any cell size. It's drawn in one of several microscope styles.
 //
-// OpenGL thread only. Each view runs its own culture, as Particle Fluid does.
+// OpenGL thread only. Each view has its own culture; while the stage window is open, only its
+// one runs, and the preview shows the stage's picture (see StageMirror).
 class CellCulture
 {
 public:
@@ -41,6 +42,7 @@ public:
         int resetCount = 0;         // a change starts a fresh culture
         float hueOffset = 0.0f;
         const float* paletteStops = nullptr;   // 6 RGB colours
+        float detail = 1.0f;        // Auto resolution: below 1, fewer steps (the culture grows more slowly)
     };
 
     // Advances the culture by dt and draws one tile of it, for a view width x height. Returns

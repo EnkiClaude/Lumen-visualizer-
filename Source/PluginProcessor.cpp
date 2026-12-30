@@ -1,5 +1,6 @@
 #include "PluginProcessor.h"
 #include "PluginEditor.h"
+#include "FlashSafety.h"
 
 LumenProcessor::LumenProcessor()
     : AudioProcessor (BusesProperties()
@@ -64,6 +65,8 @@ LumenProcessor::LumenProcessor()
 
     setOscPort (defaultOscPort);
     osc.onCommand = [this] (const juce::String& command, const juce::OSCMessage& message) { handleOscCommand (command, message); };
+    FlashSafety::load();
+
     startTimerHz (30);   // smooth enough for crossfader glides
 }
 
@@ -987,6 +990,14 @@ void LumenProcessor::timerCallback()
 {
     crossfader.update();
 
+    // Missing files: every couple of seconds, see whether one is back (a drive plugged in, say).
+    if (++missingCheckTicks >= 60)
+    {
+        missingCheckTicks = 0;
+        for (int slot = 0; slot < numFileSlots; ++slot)
+            retryMissing ((FileSlot) slot);
+    }
+
     if (const auto& style = overlays.getTextStyle();
         style.align != (int) state.getRawParameterValue (Params::textPosition)->load() % 3 - 1)
         setOverlayText (style);
@@ -1096,10 +1107,19 @@ void LumenProcessor::getStateInformation (juce::MemoryBlock& destData)
     tree.appendChild (macros.toValueTree(), nullptr);
     tree.removeChild (tree.getChildWithName (CustomShaders::treeType), nullptr);
     tree.appendChild (shaders.toValueTree(), nullptr);
-    tree.setProperty ("mediaPath", media.hasMedia() && ! media.isCamera() ? media.getFile().getFullPathName() : juce::String(), nullptr);
-    tree.setProperty ("mediaCamera", media.getCamera().id, nullptr);
-    tree.setProperty ("layerBPath", layerB.hasMedia() && ! layerB.isCamera() ? layerB.getFile().getFullPathName() : juce::String(), nullptr);
-    tree.setProperty ("layerBCamera", layerB.getCamera().id, nullptr);
+    // What each slot holds, or what the project had there if that couldn't be loaded.
+    auto saveSlot = [&] (FileSlot slot, const char* pathName, const juce::String& path, const char* cameraName = nullptr, const juce::String& camera = {})
+    {
+        const auto waiting = getUnloaded (slot);
+        tree.setProperty (pathName, waiting.isSet ? waiting.path : path, nullptr);
+        if (cameraName != nullptr)
+            tree.setProperty (cameraName, waiting.isSet ? waiting.camera : camera, nullptr);
+    };
+    auto mediaPath = [] (const MediaSource& source) { return source.hasMedia() && ! source.isCamera() ? source.getFile().getFullPathName() : juce::String(); };
+    saveSlot (mediaSlot,  "mediaPath",  mediaPath (media),  "mediaCamera",  media.getCamera().id);
+    saveSlot (layerBSlot, "layerBPath", mediaPath (layerB), "layerBCamera", layerB.getCamera().id);
+    saveSlot (logoSlot,       "logoPath",     overlays.getLogoFile().getFullPathName());
+    saveSlot (lightImageSlot, "cymImagePath", overlays.getLightImageFile().getFullPathName());
     tree.setProperty ("preset", presets.getCurrentName(), nullptr);
     tree.setProperty ("syphon", syphonEnabled.load(), nullptr);
     tree.setProperty ("clipIndex", currentClip, nullptr);
@@ -1114,8 +1134,6 @@ void LumenProcessor::getStateInformation (juce::MemoryBlock& destData)
     tree.setProperty ("previewPaused", previewPaused.load(), nullptr);
 
     const auto& textStyle = overlays.getTextStyle();
-    tree.setProperty ("logoPath", overlays.getLogoFile().getFullPathName(), nullptr);
-    tree.setProperty ("cymImagePath", overlays.getLightImageFile().getFullPathName(), nullptr);
     tree.setProperty ("overlayText", textStyle.text, nullptr);
     tree.setProperty ("overlayCue", overlays.getCue(), nullptr);
     tree.setProperty ("overlayFont", textStyle.font, nullptr);
@@ -1239,6 +1257,12 @@ void LumenProcessor::setStateInformation (const void* data, int sizeInBytes)
     const auto presetName = tree.getProperty ("preset").toString();
     const auto clipIndex = (int) tree.getProperty ("clipIndex", -1);
 
+    // Until each one has loaded, saving again keeps what the project says.
+    remember (mediaSlot,      mediaFile.getFullPathName(),    mediaCamera,  false);
+    remember (layerBSlot,     layerBFile.getFullPathName(),   layerBCamera, false);
+    remember (logoSlot,       logoFile.getFullPathName(),     {},           false);
+    remember (lightImageSlot, cymImageFile.getFullPathName(), {},           false);
+
     juce::Array<juce::File> savedClips;
     juce::Array<int> savedTransitions;
     for (const auto& clip : tree.getChildWithName ("Clips"))
@@ -1256,14 +1280,16 @@ void LumenProcessor::setStateInformation (const void* data, int sizeInBytes)
         weak->setOverlayText (textStyle);
         weak->overlays.setCue (textCue);
         juce::String logoError;
-        if (logoFile.existsAsFile())
-            weak->overlays.loadLogo (logoFile, logoError);
-        else
+        if (! logoFile.existsAsFile() || ! weak->overlays.loadLogo (logoFile, logoError))
+        {
             weak->overlays.clearLogo();
-        if (cymImageFile.existsAsFile())
-            weak->overlays.loadLightImage (cymImageFile, logoError);
-        else
+            weak->remember (logoSlot, logoFile.getFullPathName(), {}, true);
+        }
+        if (! cymImageFile.existsAsFile() || ! weak->overlays.loadLightImage (cymImageFile, logoError))
+        {
             weak->overlays.clearLightImage();
+            weak->remember (lightImageSlot, cymImageFile.getFullPathName(), {}, true);
+        }
 
         weak->presets.restoreCurrent (presetName);
         weak->clips = savedClips;   // missing files stay listed, so a moved drive can come back
@@ -1274,25 +1300,96 @@ void LumenProcessor::setStateInformation (const void* data, int sizeInBytes)
         weak->preloadClips();
 
         juce::String cameraError;
-        if (mediaCamera.isNotEmpty())
-            weak->useCamera (0, mediaCamera, cameraError);
-        else if (mediaFile.existsAsFile())
+        if (mediaCamera.isNotEmpty() || ! mediaFile.existsAsFile())
+        {
+            weak->clearMedia();
+            weak->remember (mediaSlot, mediaFile.getFullPathName(), mediaCamera, true);
+            if (mediaCamera.isNotEmpty())
+                weak->useCamera (0, mediaCamera, cameraError);
+        }
+        else
+        {
             weak->loadMedia (mediaFile, false);
-        else
-            weak->media.clear();
+        }
 
-        if (layerBCamera.isNotEmpty())
-            weak->useCamera (1, layerBCamera, cameraError);
-        else if (layerBFile.existsAsFile())
-            weak->loadLayerB (layerBFile);
-        else
+        if (layerBCamera.isNotEmpty() || ! layerBFile.existsAsFile())
+        {
             weak->clearLayerB();
+            weak->remember (layerBSlot, layerBFile.getFullPathName(), layerBCamera, true);
+            if (layerBCamera.isNotEmpty())
+                weak->useCamera (1, layerBCamera, cameraError);
+        }
+        else
+        {
+            weak->loadLayerB (layerBFile);
+        }
     };
 
     if (juce::MessageManager::existsAndIsCurrentThread())
         restoreMedia();
     else
         juce::MessageManager::callAsync (restoreMedia);
+}
+
+//==============================================================================
+// Files that couldn't be loaded (see Unloaded)
+
+juce::uint32 LumenProcessor::slotChangeId (FileSlot slot) const
+{
+    switch (slot)
+    {
+        case mediaSlot:       return media.getLoadCount();
+        case layerBSlot:      return layerB.getLoadCount();
+        case logoSlot:        return overlays.get().logoId;
+        case lightImageSlot:  return overlays.get().lightImageId;
+        case numFileSlots:    break;
+    }
+    return 0;
+}
+
+void LumenProcessor::remember (FileSlot slot, const juce::String& path, const juce::String& camera, bool failed)
+{
+    const auto changeId = slotChangeId (slot);
+    const juce::ScopedLock sl (unloadedLock);
+    unloaded[(size_t) slot] = { true, path, camera, failed, changeId };
+}
+
+LumenProcessor::Unloaded LumenProcessor::getUnloaded (FileSlot slot) const
+{
+    const auto changeId = slotChangeId (slot);
+    const juce::ScopedLock sl (unloadedLock);
+    const auto& entry = unloaded[(size_t) slot];
+    return entry.isSet && entry.changeId == changeId ? entry : Unloaded {};
+}
+
+juce::String LumenProcessor::getMissingName (FileSlot slot) const
+{
+    const auto entry = getUnloaded (slot);
+    return entry.failed && entry.path.isNotEmpty() ? juce::File (entry.path).getFileName() : juce::String();
+}
+
+bool LumenProcessor::retryMissing (FileSlot slot)
+{
+    const auto entry = getUnloaded (slot);
+    if (! entry.failed || entry.path.isEmpty())
+        return false;
+
+    const juce::File file (entry.path);
+    if (! file.existsAsFile())
+        return false;
+
+    remember (slot, entry.path, entry.camera, false);   // one try: a file that won't load isn't tried for ever
+
+    juce::String error;
+    switch (slot)
+    {
+        case mediaSlot:       return loadMedia (file, false);
+        case layerBSlot:      return loadLayerB (file);
+        case logoSlot:        return overlays.loadLogo (file, error);
+        case lightImageSlot:  return overlays.loadLightImage (file, error);
+        case numFileSlots:    break;
+    }
+    return false;
 }
 
 juce::AudioProcessorEditor* LumenProcessor::createEditor()

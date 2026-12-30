@@ -2206,6 +2206,10 @@ void VisualizerComponent::openGLContextClosing()
     layerBWidth = layerBHeight = layerMixWidth = layerMixHeight = 0;
     layerMixShader.reset();
 
+    if (stageView)
+        processor.stageMirror.stop();   // the preview draws for itself again
+    releaseMirror();
+
     syphon.stop();
     releaseReadback();
     releaseOutputTarget();
@@ -2840,6 +2844,11 @@ void VisualizerComponent::renderOpenGL()
     glDisable (GL_SCISSOR_TEST);
     glDisable (GL_DEPTH_TEST);
 
+    // While the stage window is open, this preview shows its picture instead of drawing the
+    // visuals a second time.
+    if (! stageView && showMirror())
+        return;
+
     // Frame rate limit: until the next frame is due, show the last one again (a single copy)
     // instead of drawing a new one. Frames are due on a steady beat; a few ms of slack keeps
     // the limit from dropping frames when the display already runs at it.
@@ -2945,8 +2954,16 @@ void VisualizerComponent::renderOpenGL()
     // Strobe: black on the off half of each step, in time with the beat.
     const auto strobeIndex = juce::jlimit (0, (int) std::size (strobeRatePerBeat) - 1,
                                            (int) processor.state.getRawParameterValue (strobeRate)->load());
-    const auto strobePhase = analyzer.getBeatsNow() * strobeRatePerBeat[strobeIndex];
+    const auto limitFlashing = FlashSafety::isLimited();
+    const auto strobePerBeat = limitFlashing ? FlashLimiter::limitStrobe (strobeRatePerBeat[strobeIndex], analyzer.getBpm())
+                                             : strobeRatePerBeat[strobeIndex];
+    const auto strobePhase = analyzer.getBeatsNow() * strobePerBeat;
     strobeDark = held (perfStrobe) && strobePhase - std::floor (strobePhase) >= 0.5 ? 1.0f : 0.0f;
+
+    // Everything that flashes, as it's shown: slowed to a safer rate when Limit flashing is on.
+    FlashLimiter::Values flashes { strobeDark > 0.5f, held (perfInvert), flashLevel, v[flash] };
+    if (limitFlashing)
+        flashes = flashLimiter.apply (flashes, now);
 
     const auto scale      = context.getRenderingScale();   // 2.0 on Retina displays
     const auto viewWidth  = juce::jmax (1, juce::roundToInt (scale * logicalWidth.load()));
@@ -2986,6 +3003,7 @@ void VisualizerComponent::renderOpenGL()
             processor.renderFps.store ((float) (framesCounted * 1000.0 / (now - fpsWindowStart)));
             processor.renderWidth.store (width);
             processor.renderHeight.store (height);
+            processor.renderDetailPercent.store (autoScaleOn && (showsCells || showsParticles) ? juce::roundToInt (autoDetail * 100.0f) : 100);
             processor.renderAutoPercent.store (autoScaleOn ? juce::roundToInt (autoScale * 100.0f) : 0);
             framesCounted = 0;
             fpsWindowStart = now;
@@ -3016,8 +3034,10 @@ void VisualizerComponent::renderOpenGL()
         juce::uint32 particleTexture = 0;
         const auto paletteStops = paletteStopsFlat();
 
-        if (sceneTo == particleSceneIndex || (sceneMix < 0.999f && sceneFrom == particleSceneIndex))
+        showsParticles = sceneTo == particleSceneIndex || (sceneMix < 0.999f && sceneFrom == particleSceneIndex);
+        if (showsParticles)
         {
+
             ParticleSystem::Settings ps;
             const auto countIndex = juce::jlimit (0, (int) std::size (Params::particleTextureSizes) - 1,
                                                   (int) processor.state.getRawParameterValue (Params::particleCount)->load());
@@ -3035,6 +3055,7 @@ void VisualizerComponent::renderOpenGL()
             ps.onset        = analyzer.getSource (srcOnset);
             ps.hueOffset    = v[hue] + hueDrift;
             ps.paletteStops = paletteStops.data();
+            ps.detail       = autoScaleOn ? autoDetail : 1.0f;
             particleTexture = particles.render (context, ps, width, height, dt);
             if (particleTexture == 0 && particles.getError().isNotEmpty())
                 setShaderError ("Particle Fluid: " + particles.getError());
@@ -3049,7 +3070,8 @@ void VisualizerComponent::renderOpenGL()
         juce::uint32 cellTexture = 0;
         float cellScale = 1.0f;
         bool cellEyepiece = false;
-        if (sceneTo == cellSceneIndex || (sceneMix < 0.999f && sceneFrom == cellSceneIndex))
+        showsCells = sceneTo == cellSceneIndex || (sceneMix < 0.999f && sceneFrom == cellSceneIndex);
+        if (showsCells)
         {
             auto raw = [this] (const juce::String& id) { return processor.state.getRawParameterValue (id)->load(); };
 
@@ -3077,6 +3099,7 @@ void VisualizerComponent::renderOpenGL()
             cs.resetCount = cellResets;
             cs.hueOffset  = v[hue] + hueDrift;
             cs.paletteStops = paletteStops.data();
+            cs.detail    = autoScaleOn ? autoDetail : 1.0f;
             cellScale    = CellCulture::getScale (cs);
             cellEyepiece = raw (Params::cellEyepiece) > 0.5f;
             cellTexture = cellCulture.render (context, cs, width, height, dt);
@@ -3396,7 +3419,8 @@ void VisualizerComponent::renderOpenGL()
 
     // With a frame rate limit, the picture is kept so it can be shown again between frames.
     const auto mapped = stageView && processor.mapEnabled.load() && mapShader != nullptr;
-    const auto offscreen = sending || recording || mapped || frameRateLimit > 0.0 || width != viewWidth || height != viewHeight;
+    const auto mirroring = stageView && processor.stageMirror.isWanted();
+    const auto offscreen = mirroring || sending || recording || mapped || frameRateLimit > 0.0 || width != viewWidth || height != viewHeight;
     if (offscreen)
         ensureOutputTarget (width, height);
 
@@ -3408,15 +3432,15 @@ void VisualizerComponent::renderOpenGL()
     presentShader->use();
     presentShader->setUniform ("uImage",      0);
     presentShader->setUniform ("uResolution", (GLfloat) width, (GLfloat) height);
-    presentShader->setUniform ("uFlash",      v[flash]);
+    presentShader->setUniform ("uFlash",      flashes.flash);
     presentShader->setUniform ("uVideoEcho",       v[videoEcho]);
     presentShader->setUniform ("uVideoEchoZoom",   1.0f + v[videoEchoZoom] * 2.0f);   // 1x to 3x, 2x in the middle (MilkDrop's default)
     presentShader->setUniform ("uVideoEchoOrient", processor.state.getRawParameterValue (Params::videoEchoOrient)->load());
     presentShader->setUniform ("uCornerTint",      v[cornerTint]);
     presentShader->setUniform ("uPunch",    punchLevel);
-    presentShader->setUniform ("uInvert",   held (perfInvert) ? 1.0f : 0.0f);
-    presentShader->setUniform ("uWhite",    flashLevel);
-    presentShader->setUniform ("uDark",     1.0f - (1.0f - strobeDark) * (1.0f - blackoutLevel));   // strobe and blackout
+    presentShader->setUniform ("uInvert",   flashes.invert ? 1.0f : 0.0f);
+    presentShader->setUniform ("uWhite",    flashes.white);
+    presentShader->setUniform ("uDark",     1.0f - (flashes.dark ? 0.0f : 1.0f) * (1.0f - blackoutLevel));   // strobe and blackout
     presentShader->setUniform ("uFilters", processor.state.getRawParameterValue (Params::filterBrighten)->load(),
                                            processor.state.getRawParameterValue (Params::filterDarken)->load(),
                                            processor.state.getRawParameterValue (Params::filterSolarize)->load(),
@@ -3446,6 +3470,9 @@ void VisualizerComponent::renderOpenGL()
     {
         if (recording)
             captureFrame (width, height);
+
+        if (mirroring)
+            sendToMirror (width, height);
 
         presentOutput (viewWidth, viewHeight, (GLuint) screenFramebuffer);
 
@@ -3617,7 +3644,11 @@ void VisualizerComponent::presentOutput (int viewWidth, int viewHeight, GLuint s
 // Copies the finished picture to the screen, fitted to the view and keeping its shape.
 void VisualizerComponent::blitOutputToScreen (int viewWidth, int viewHeight, GLuint screenFramebuffer)
 {
-    const auto width = outputWidth, height = outputHeight;
+    blitToScreen (outputTarget.framebuffer, outputWidth, outputHeight, viewWidth, viewHeight, screenFramebuffer);
+}
+
+void VisualizerComponent::blitToScreen (GLuint source, int width, int height, int viewWidth, int viewHeight, GLuint screenFramebuffer)
+{
     const auto fit = juce::jmin ((double) viewWidth / width, (double) viewHeight / height);
     const auto shownWidth  = juce::roundToInt (width * fit), shownHeight = juce::roundToInt (height * fit);
     const auto x = (viewWidth - shownWidth) / 2, y = (viewHeight - shownHeight) / 2;
@@ -3631,7 +3662,7 @@ void VisualizerComponent::blitOutputToScreen (int viewWidth, int viewHeight, GLu
         glClear (GL_COLOR_BUFFER_BIT);
     }
 
-    glBindFramebuffer (GL_READ_FRAMEBUFFER, outputTarget.framebuffer);
+    glBindFramebuffer (GL_READ_FRAMEBUFFER, source);
     glBindFramebuffer (GL_DRAW_FRAMEBUFFER, screenFramebuffer);
     glBlitFramebuffer (0, 0, width, height, x, y, x + shownWidth, y + shownHeight,
                        GL_COLOR_BUFFER_BIT, exact ? GL_NEAREST : GL_LINEAR);
@@ -4018,6 +4049,106 @@ void VisualizerComponent::releaseReadback()
     readbackIndex = readbackWidth = readbackHeight = 0;
 }
 
+// The stage: a small copy of the finished picture for the preview. Like a recording's frames,
+// it's collected two frames after it's asked for, so the graphics chip never has to wait.
+void VisualizerComponent::sendToMirror (int width, int height)
+{
+    const auto size = processor.stageMirror.getSizeFor (width, height);
+    const auto bytes = (GLsizeiptr) size.x * size.y * 4;
+
+    if (size != mirrorSize || mirrorBuffers[0] == 0)
+    {
+        releaseMirror();
+        ensureTarget (mirrorTarget, mirrorSize, size.x, size.y);
+        glGenBuffers ((GLsizei) mirrorBuffers.size(), mirrorBuffers.data());
+        for (auto buffer : mirrorBuffers)
+        {
+            glBindBuffer (GL_PIXEL_PACK_BUFFER, buffer);
+            glBufferData (GL_PIXEL_PACK_BUFFER, bytes, nullptr, GL_STREAM_READ);
+        }
+    }
+
+    glBindFramebuffer (GL_READ_FRAMEBUFFER, outputTarget.framebuffer);
+    glBindFramebuffer (GL_DRAW_FRAMEBUFFER, mirrorTarget.framebuffer);
+    glBlitFramebuffer (0, 0, width, height, 0, 0, size.x, size.y, GL_COLOR_BUFFER_BIT, GL_LINEAR);
+
+    glBindFramebuffer (GL_READ_FRAMEBUFFER, mirrorTarget.framebuffer);
+    glPixelStorei (GL_PACK_ALIGNMENT, 4);
+    glBindBuffer (GL_PIXEL_PACK_BUFFER, mirrorBuffers[(size_t) mirrorIndex]);
+    glReadPixels (0, 0, size.x, size.y, GL_BGRA, bgraPixels, nullptr);
+    mirrorPending[(size_t) mirrorIndex] = true;
+    mirrorIndex = (mirrorIndex + 1) % (int) mirrorBuffers.size();
+
+    if (mirrorPending[(size_t) mirrorIndex])
+    {
+        glBindBuffer (GL_PIXEL_PACK_BUFFER, mirrorBuffers[(size_t) mirrorIndex]);
+        if (auto* pixels = glMapBufferRange (GL_PIXEL_PACK_BUFFER, 0, bytes, GL_MAP_READ_BIT))
+        {
+            processor.stageMirror.push (static_cast<const juce::uint8*> (pixels), size.x, size.y);
+            glUnmapBuffer (GL_PIXEL_PACK_BUFFER);
+        }
+        mirrorPending[(size_t) mirrorIndex] = false;
+    }
+
+    glBindBuffer (GL_PIXEL_PACK_BUFFER, 0);
+}
+
+// The preview: the stage's newest picture, fitted to this view. False if the stage isn't open
+// or isn't sending yet, so this view draws the visuals itself.
+bool VisualizerComponent::showMirror()
+{
+    const void* self = this;
+    if (! processor.outputOwnerIsPreferred.load() || processor.outputOwner.load() == self)
+        return false;
+
+    auto& mirror = processor.stageMirror;
+    mirror.want (logicalWidth.load(), logicalHeight.load());   // points: a preview needn't be Retina-sharp
+    if (! mirror.isLive())
+        return false;
+
+    GLint screenFramebuffer = 0;
+    glGetIntegerv (GL_FRAMEBUFFER_BINDING, &screenFramebuffer);
+
+    mirror.pull (mirrorSeen, [this] (const juce::uint8* pixels, int width, int height)
+    {
+        ensureTarget (mirrorTarget, mirrorSize, width, height);
+        glBindTexture (GL_TEXTURE_2D, mirrorTarget.texture);
+        glPixelStorei (GL_UNPACK_ALIGNMENT, 4);
+        glTexSubImage2D (GL_TEXTURE_2D, 0, 0, 0, width, height, GL_BGRA, bgraPixels, pixels);
+        glBindTexture (GL_TEXTURE_2D, 0);
+    });
+
+    if (mirrorTarget.framebuffer == 0)
+        return false;
+
+    // Syphon and recording are the stage's now.
+    syphon.stop();
+    releaseReadback();
+
+    const auto scale = context.getRenderingScale();
+    blitToScreen (mirrorTarget.framebuffer, mirrorSize.x, mirrorSize.y,
+                  juce::jmax (1, juce::roundToInt (scale * logicalWidth.load())),
+                  juce::jmax (1, juce::roundToInt (scale * logicalHeight.load())), (GLuint) screenFramebuffer);
+
+    // Ready to carry on drawing when the stage closes: nothing old to show, no launch to replay.
+    lastFrameTime = juce::Time::getMillisecondCounterHiRes();
+    lastFrameKept = false;
+    launchRunning = false;
+    seenLaunchId = processor.launcher.getTransition().id;
+    return true;
+}
+
+void VisualizerComponent::releaseMirror()
+{
+    if (mirrorBuffers[0] != 0)
+        glDeleteBuffers ((GLsizei) mirrorBuffers.size(), mirrorBuffers.data());
+    mirrorBuffers = {};
+    mirrorPending = {};
+    mirrorIndex = 0;
+    mirrorSeen = 0;
+    releaseTarget (mirrorTarget, mirrorSize);
+}
+
 void VisualizerComponent::ensureOutputTarget (int width, int height)
 {
     if (width == outputWidth && height == outputHeight && outputTarget.framebuffer != 0)
@@ -4105,6 +4236,26 @@ void VisualizerComponent::endGpuTiming (double targetFps, double now)
     const auto budget = (float) (1000.0 / targetFps);
     const auto load = gpuMs / budget;
     auto next = autoScale;
+
+    // A simulation costs the same at any resolution, so on those scenes its detail goes down
+    // too: first of all for Cell Culture, whose picture is cheap next to its cells, and in step
+    // with the resolution for Particle Fluid. It comes back after the resolution has.
+    if (showsCells || showsParticles)
+    {
+        constexpr auto leastDetail = 0.25f;
+        const auto wanted = load > 0.7f && autoDetail > leastDetail && (showsCells || autoDetail >= autoScale)
+                                ? juce::jmax (leastDetail, autoDetail * juce::jlimit (0.5f, 0.9f, 0.6f / load))
+                          : load < 0.4f && autoDetail < 1.0f && autoScale >= 0.99f
+                                ? juce::jmin (1.0f, autoDetail * 1.15f)
+                                : autoDetail;
+        if (std::abs (wanted - autoDetail) > 0.001f)
+        {
+            autoDetail = wanted;
+            gpuMs = 0.0f;   // measure afresh
+            gpuQueryPending = {};
+            return;
+        }
+    }
 
     if (load > 0.7f)
         next = autoScale * juce::jlimit (0.75f, 0.95f, std::sqrt (0.6f / load));

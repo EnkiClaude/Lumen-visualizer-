@@ -35,6 +35,7 @@ public:
         float low = 0.0f, mid = 0.0f, high = 0.0f, onset = 0.0f;
         float hueOffset = 0.0f;
         const float* paletteStops = nullptr;   // 6 RGB colours
+        float detail = 1.0f;            // Auto resolution: the share of the particles drawn (all still move)
     };
 
     // Advances the simulation by dt and draws it at width x height. Returns the image

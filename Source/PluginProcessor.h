@@ -18,6 +18,7 @@
 #include "OscController.h"
 #include "Overlays.h"
 #include "Parameters.h"
+#include "StageMirror.h"
 #include "PresetManager.h"
 #include "VideoRecorder.h"
 
@@ -103,6 +104,9 @@ public:
     // Stops the main window's own copy of the visuals drawing (the stage window keeps going).
     std::atomic<bool> previewPaused { false };
 
+    // While the stage window is open, the preview shows a copy of its picture.
+    StageMirror stageMirror;
+
     // Message thread. Loads an image, video or 3D model (models load in the background)
     // and, unless told otherwise, switches Media mode on if it was off.
     bool loadMedia (const juce::File&, bool switchMediaModeOn = true);
@@ -116,6 +120,22 @@ public:
 
     // Cameras, on layer A (0) or B (1). One camera can't be on both at once.
     bool useCamera (int layer, const juce::String& cameraId, juce::String& error);
+
+    // The project's files (and cameras) that couldn't be loaded: moved, renamed, or on a drive
+    // that isn't plugged in. They're remembered, so saving the project again keeps them and they
+    // come back once the file does, until something else is loaded in their place or they're
+    // cleared.
+    enum FileSlot { mediaSlot, layerBSlot, logoSlot, lightImageSlot, numFileSlots };
+    struct Unloaded
+    {
+        bool isSet = false;
+        juce::String path, camera;
+        bool failed = false;         // looked for and not found (rather than still loading)
+        juce::uint32 changeId = 0;   // what the slot held then: once it changes, this is out of date
+    };
+    Unloaded getUnloaded (FileSlot) const;          // isSet is false if there's nothing waiting
+    juce::String getMissingName (FileSlot) const;   // the file that wasn't found, or empty
+    bool retryMissing (FileSlot);                   // message thread: true if it's back
 
     // Clip list (message thread): a queue of images, videos and models to switch between,
     // by clicking, every N bars, from MIDI notes (C1 = clip 1) or over OSC.
@@ -188,6 +208,7 @@ public:
     std::atomic<int> renderScaleIndex { defaultRenderScale };
     float getRenderScale() const noexcept { return renderScales[juce::jlimit (0, renderScaleNames.size() - 1, renderScaleIndex.load())]; }
     bool isAutoRenderScale() const noexcept { return renderScaleIndex.load() == autoRenderScale; }
+    std::atomic<int> renderDetailPercent { 100 };   // and how much of a simulation it runs
     std::atomic<int> renderAutoPercent { 0 };   // what Auto chose, for the readout (0 when not on Auto)
 
     // Frame rate limit: the visuals are drawn at most this often (0: every refresh of the
@@ -237,6 +258,11 @@ private:
     void handleOscCommand (const juce::String& command, const juce::OSCMessage&);
     void showMedia (const MediaCache::Item&, const juce::File&, bool switchMediaModeOn);
     void preloadClips();
+    juce::uint32 slotChangeId (FileSlot) const;
+    void remember (FileSlot, const juce::String& path, const juce::String& camera, bool failed);
+    mutable juce::CriticalSection unloadedLock;
+    std::array<Unloaded, numFileSlots> unloaded;
+    int missingCheckTicks = 0;
     juce::int64 barCounter (int bars) const;
     void setChoice (const juce::String& paramID, int index);
     void setNormalised (const juce::String& paramID, float value);

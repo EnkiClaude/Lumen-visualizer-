@@ -74,6 +74,7 @@ public:
 
     juce::ValueTree toValueTree() const;
     void fromValueTree (const juce::ValueTree&);
+    juce::String getMissingName (int slot) const;   // a project's shader that couldn't be loaded, or empty
     static inline const juce::Identifier treeType { "Shaders" };
 
     // A built-in shader's source (exposed for tests)
@@ -84,6 +85,10 @@ private:
 
     juce::AudioProcessorValueTreeState& state;
     std::vector<Entry> entries;
+
+    // A project's shaders that couldn't be loaded, kept so that saving again doesn't lose them
+    // (until something else goes in the slot). Under the lock.
+    std::array<juce::ValueTree, numSlots> unloaded;
 
     mutable juce::SpinLock lock;
     std::array<Slot, numSlots> slots;

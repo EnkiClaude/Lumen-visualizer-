@@ -175,8 +175,7 @@ repeats seamlessly, so it fills the screen however it's turned.
 | **New Culture** | Starts a fresh dish. MIDI-learn *Cells New Culture* to put it on a pad. |
 
 Growth, Nutrients, Cell Size, Drift, Sound and Glow are route destinations. Four built-in
-presets start from it: *Living Cells*, *Stained Slide*, *Coral Mandala* and *Neon Worms*. The preview and
-the stage window each grow their own culture, so they won't match cell for cell.
+presets start from it: *Living Cells*, *Stained Slide*, *Coral Mandala* and *Neon Worms*.
 
 All five sliders can be routed from LFOs and audio cues: an LFO on Gravity makes the swarm
 gather and burst in time with the music. Speed sets the pace; Kaleido, Zoom, Rotation and
@@ -229,6 +228,7 @@ Drag an image or video (or a [3D model](#3d-models)) onto the visuals, or use **
 - **Images:** PNG, JPEG, GIF, HEIC, TIFF, WebP. Photos are turned the right way up automatically.
 - **Video:** MOV, MP4, M4V. Video plays muted and loops. **Video Speed** sets the playback rate, and you can modulate it like any other setting. Videos bigger than 1440p (4K phone footage, say) are decoded at 1440p, which looks the same on screen and takes far less work each frame; the size shown on the Media tab is the decoded size.
 - **Rotate** fixes a picture that comes in sideways.
+- **Missing files:** if a project's picture, video, model, logo or shader has been moved, or is on a drive that isn't plugged in, Lumen says so and keeps its place in the project, even if you save again. Choose the file again to point to it, or put it back: pictures, videos, models and logos then load by themselves within a couple of seconds, and a shader the next time the project opens. **Remove** forgets it.
 - **Mode:** *Media* shows the picture on its own. *Media + Scene* blends it over the current scene (see the media channel below).
 
 **Effect layers:** six layers process the picture from top to bottom. Each layer has:
@@ -446,6 +446,7 @@ The **Perform** tab is for playing the visuals live.
 
 - **Blackout** fades the stage, Syphon and recordings to black (logo and text too) over the **Fade** time, and back again on the next press. Press **B** on the visuals, or MIDI-learn it to a pad or button.
 - **Pads**, on while held: **Strobe** cuts to black in time with the beat (at the **Strobe rate**: 1/4 to 1/32 notes), **Invert** flips the colours, **Punch** pushes in quickly and eases back out when released, **Freeze** holds the picture (the other pads and Blackout still work over it), and **Flash** goes white and fades back. They act on the finished picture, so scene, media and trails all react. Shift-click a pad to latch it on. MIDI-learn them to a pad controller.
+- **Limit flashing**: flashing lights can trigger seizures in people with photosensitive epilepsy. Lumen asks about this the first time it opens, and the switch is under the pads. It keeps Strobe, Invert, Flash and the Flash setting under three flashes a second between them, by slowing the strobe down and spacing the rest out. It can't slow down flashes inside clips, custom shaders or fast scenes. It's kept for the computer, not the project, so opening a project never turns it off.
 - **Mutate** makes a nearby variation of the current look: it nudges the shape and colour settings a little and now and then picks a new palette, keeping the scene. Press **M** on the visuals, or send `/lumen/mutate` over OSC.
 
 - **Crossfader**: put a preset on deck **A** and another on deck **B** (or **Grab** the look on screen into either), then move the fader to morph between them. Sliders blend smoothly; the scene, palette and other choices switch at the halfway point, where their own transitions take over. Settings both decks share are left alone, and nothing changes while the fader is still, so you can tweak freely between moves. **Go A** / **Go B** glide the fader there over the **Glide** time (instant, a beat, or 1 to 8 bars at the current tempo); moving the fader yourself stops a glide. MIDI-learn the fader to a knob or slider. The decks are saved with the project.
@@ -598,7 +599,7 @@ nothing else, for a projector, LED wall or second screen.
 - Drag it to the other screen, then double-click it or press **F** for full screen. **Esc** leaves full screen.
 - The keyboard shortcuts (next scene, palette, random) work in it.
 - While it's open, Syphon and recordings come from the stage window.
-- While it's open, the preview in the main window is drawn at the screen's point size rather than every Retina pixel, leaving most of the graphics chip to the stage.
+- While it's open, the preview in the main window shows a small copy of the stage's picture instead of drawing the visuals a second time, so the two always match and the graphics chip is left to the stage. Projection mapping isn't shown in it.
 
 **Pause the preview** with the eye button at the top of the sidebar. The main window then
 stops drawing its own copy of the visuals, which frees the graphics chip for the stage
@@ -618,6 +619,10 @@ when a frame uses more than about 70% of its time at the frame rate limit, leavi
 the stage window, the sidebar and Live. When there's plenty of time spare it steps back up,
 to the window's full size at most. The readout shows what Auto chose. Trails carry on through
 each change instead of starting again. Pick a fixed percentage if you'd rather it stayed put.
+
+Two scenes run a simulation, which costs the same at any resolution, so on those Auto can turn
+the simulation down too: Cell Culture grows more slowly, and Particle Fluid draws fewer of its
+particles. The readout then says, for example, *simulation 50%*.
 
 **Frame rate limit** (Output tab → Display) caps how often the visuals are drawn: *60 fps*
 (the default), *30 fps*, or *Every refresh* of the display. Between frames, Lumen shows the

@@ -170,6 +170,8 @@ juce::WebBrowserComponent::Options LumenEditor::createWebOptions()
         file.replaceWithText ("The tour has been shown.\n");
         return juce::var();
     });
+    add ("flashingAsked",    [] (auto&)       { return juce::var (FlashSafety::hasBeenAsked()); });
+    add ("setLimitFlashing", [this] (auto& a) { FlashSafety::setLimited ((bool) a[0]); return statusState(); });
     add ("cymLightPreset", [this] (auto& a) { processor.applyCymLightPreset ((int) a[0]); return juce::var(); });
     add ("textCue",       [this] (auto& a) { processor.overlays.stepCue ((int) a[0] < 0 ? -1 : 1); return juce::var(); });
     add ("chooseLayerB",  [this] (auto&)   { chooseLayerBFile(); return juce::var(); });
@@ -660,6 +662,7 @@ juce::var LumenEditor::shaderState() const
         auto* entry = new juce::DynamicObject();
         entry->setProperty ("id", slot.id);
         entry->setProperty ("name", slot.name);
+        entry->setProperty ("missing", shaders.getMissingName (s));
         entry->setProperty ("loadError", shaderLoadErrors[(size_t) s]);
         entry->setProperty ("error", status.error);
         entry->setProperty ("tooHeavy", status.tooHeavy);
@@ -827,6 +830,7 @@ juce::var LumenEditor::statusState() const
         if (const auto picture = processor.overlays.get().lightImage)
             cym->setProperty ("imageAspect", (double) picture->frame.width / juce::jmax (1, picture->frame.height));
         cym->setProperty ("imageError", cymImageError);
+        cym->setProperty ("imageMissing", processor.getMissingName (LumenProcessor::lightImageSlot));
         state->setProperty ("cymatics", juce::var (cym));
     }
 
@@ -842,6 +846,7 @@ juce::var LumenEditor::statusState() const
     mediaInfo->setProperty ("width",  media.getSize().x);
     mediaInfo->setProperty ("height", media.getSize().y);
     mediaInfo->setProperty ("error",  media.getLastError());
+    mediaInfo->setProperty ("missing", processor.getMissingName (LumenProcessor::mediaSlot));
     state->setProperty ("media", juce::var (mediaInfo));
 
     auto& layerB = processor.layerB;
@@ -854,6 +859,7 @@ juce::var LumenEditor::statusState() const
     layerBInfo->setProperty ("width",   layerB.getSize().x);
     layerBInfo->setProperty ("height",  layerB.getSize().y);
     layerBInfo->setProperty ("error",   layerB.getLastError());
+    layerBInfo->setProperty ("missing", processor.getMissingName (LumenProcessor::layerBSlot));
     state->setProperty ("layerB", juce::var (layerBInfo));
 
     // Presets
@@ -908,6 +914,7 @@ juce::var LumenEditor::statusState() const
     state->setProperty ("syphon", juce::var (syphon));
 
     state->setProperty ("previewPaused", processor.previewPaused.load());
+    state->setProperty ("limitFlashing", FlashSafety::isLimited());
 
     // Crossfader decks
     juce::Array<juce::var> decks;
@@ -923,6 +930,7 @@ juce::var LumenEditor::statusState() const
     overlay->setProperty ("logoWidth",  logoSize.x);
     overlay->setProperty ("logoHeight", logoSize.y);
     overlay->setProperty ("logoError",  logoError);
+    overlay->setProperty ("logoMissing", processor.getMissingName (LumenProcessor::logoSlot));
     overlay->setProperty ("text",       textStyle.text);
     overlay->setProperty ("font",       textStyle.font.isNotEmpty() ? textStyle.font : Overlays::defaultFont());
     overlay->setProperty ("bold",       textStyle.bold);
@@ -938,6 +946,7 @@ juce::var LumenEditor::statusState() const
     render->setProperty ("scale",  processor.renderScaleIndex.load());
     render->setProperty ("frameRate", processor.frameRateIndex.load());
     render->setProperty ("auto", processor.renderAutoPercent.load());
+    render->setProperty ("detail", processor.renderDetailPercent.load());
 
     auto* mapping = new juce::DynamicObject();
     mapping->setProperty ("enabled", processor.mapEnabled.load());

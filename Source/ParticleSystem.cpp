@@ -430,8 +430,11 @@ juce::uint32 ParticleSystem::render (juce::OpenGLContext& context, const Setting
 
     // Point size follows the picture's height; brightness per particle falls as their
     // number rises, so the overall glow stays about the same at any count.
+    // With less detail only some are drawn, so none jump when the rest come back. They're in no
+    // particular order in the texture, so the first few are as good a sample as any.
+    const auto drawn = juce::jlimit (1, count, juce::roundToInt ((float) count * settings.detail));
     const auto pointSize = (1.5f + settings.size * 9.0f) * (float) height / 720.0f;
-    const auto intensity = 0.5f * std::sqrt (65536.0f / (float) count) * juce::jlimit (0.15f, 1.5f, 4.0f / pointSize);
+    const auto intensity = 0.5f * std::sqrt (65536.0f / (float) drawn) * juce::jlimit (0.15f, 1.5f, 4.0f / pointSize);
 
     drawShader->use();
     glBindTexture (GL_TEXTURE_2D, state[(size_t) current].texture);
@@ -444,7 +447,7 @@ juce::uint32 ParticleSystem::render (juce::OpenGLContext& context, const Setting
     if (settings.paletteStops != nullptr)
         glUniform3fv (glGetUniformLocation (drawShader->getProgramID(), "uStops"), 6, settings.paletteStops);
     glBindVertexArray (emptyVao);
-    glDrawArrays (GL_POINTS, 0, count);
+    glDrawArrays (GL_POINTS, 0, drawn);
     glBindVertexArray (0);
 
     glDisable (GL_BLEND);

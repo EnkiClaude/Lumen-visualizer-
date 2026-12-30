@@ -19,7 +19,7 @@ const native = Object.fromEntries(
    "macroAssign", "macroSet", "macroRemove", "macroRename",
    "shaderLoad", "shaderChoose", "shaderRetry", "shaderQuality", "shaderSetInput", "shaderLibrary", "shaderReveal",
    "gamepadEnable", "gamepadAdd", "gamepadRemove", "gamepadLearn", "gamepadReset", "gamepadSaveDefault", "gamepadSet", "logoChoose", "logoClear", "cymImageChoose", "cymImageClear", "overlaySetText", "routeAdd", "mediaRecenter",
-   "chooseLayerB", "clearLayerB", "cameraList", "useCamera", "textCue", "tourSeen", "tourDone", "cymLightPreset"]
+   "chooseLayerB", "clearLayerB", "cameraList", "useCamera", "textCue", "tourSeen", "tourDone", "cymLightPreset", "flashingAsked", "setLimitFlashing"]
     .map((name) => [name, Juce.getNativeFunction(name)]));
 
 // Shorter labels than the host-facing parameter names, where those are long.
@@ -600,17 +600,21 @@ function showCamera(layer, id) {
   }
 }
 
+// A file the project uses that wasn't where it was (the project keeps it, so it can come back).
+const missingText = "This file is missing: moved, renamed, or on a drive that isn't plugged in. Choose it again to point to it, or put it back and it loads by itself.";
+
 function applyLayerBStatus(layer) {
   const zone = $("#layerb-drop");
   const detail = $("#layerb-detail");
   zone.classList.toggle("loaded", layer.loaded);
   $("#layerb-icon").innerHTML = layer.kind === "Video" || layer.kind === "Camera" ? icons.video : icons.photo;
   $("#layerb-name").textContent = layer.loading ? layer.loading : layer.loaded ? layer.name : "Empty";
-  $("#layerb-clear").disabled = !layer.loaded;
+  $("#layerb-clear").disabled = !layer.loaded && !layer.missing;
   showCamera(1, layer.camera);
 
-  detail.classList.toggle("error", !!layer.error);
-  if (layer.error) detail.textContent = layer.error;
+  detail.classList.toggle("error", !!(layer.error || layer.missing));
+  if (layer.missing) { $("#layerb-name").textContent = layer.missing; detail.textContent = missingText; }
+  else if (layer.error) detail.textContent = layer.error;
   else if (layer.loading) detail.textContent = "Loading...";
   else if (layer.loaded) detail.textContent = layer.width > 0 ? `${layer.kind}, ${layer.width} \u00d7 ${layer.height}` : `${layer.kind}, starting`;
   else detail.textContent = "A second image, video or camera, mixed into the media.";
@@ -624,11 +628,14 @@ function applyMediaStatus(media) {
   zone.classList.toggle("loaded", media.loaded);
   $("#media-icon").innerHTML = isModel ? icons.model : media.loaded && media.kind === "Video" ? icons.video : icons.photo;
   $("#media-name").textContent = media.loading ? media.loading : media.loaded ? media.name : "No file loaded";
-  $("#media-clear").disabled = !media.loaded;
+  $("#media-clear").disabled = !media.loaded && !media.missing;
   $("#model-section").hidden = !isModel;
 
-  detail.classList.toggle("error", !!media.error);
-  if (media.error)
+  detail.classList.toggle("error", !!(media.error || media.missing));
+  if (media.missing) {
+    $("#media-name").textContent = media.missing;
+    detail.textContent = missingText;
+  } else if (media.error)
     detail.textContent = media.error;
   else if (media.loading)
     detail.textContent = "Loading 3D model...";
@@ -1397,7 +1404,7 @@ function renderShaders(force = false) {
         card.status.append(el("span", `shader-cost ${level}`, `${level[0].toUpperCase() + level.slice(1)} · ${gpuMs.toFixed(1)} ms`));
       }
     }
-    const problem = slot.loadError || error;
+    const problem = slot.loadError || error || (slot.missing ? `${slot.missing} is missing. The project remembers it: choose it again, or put it back and reopen the project.` : "");
     card.error.hidden = !problem;
     card.error.textContent = problem ?? "";
   });
@@ -1443,6 +1450,7 @@ function buildPerform() {
     bindPerformButton(pad, id, { momentary: true });
   }
   bindSegmented($("#strobe-rate"), "strobeRate");
+  $("#limit-flashing").onclick = () => native.setLimitFlashing(!$("#limit-flashing").classList.contains("on")).then(applyStatus);
 
   bindPerformButton($("#blackout"), "blackout", { momentary: false });
   $("#blackout-fade").append(createSliderRow("blackoutFade", { label: "Fade" }));
@@ -1860,7 +1868,7 @@ function applyRenderStatus(render, popOut) {
   if (document.activeElement !== select) select.value = String(render.scale);
   if (document.activeElement !== $("#frame-rate")) $("#frame-rate").value = String(render.frameRate);
   $("#render-status").textContent = render.width > 0
-    ? `${render.auto > 0 ? `Auto ${render.auto}%: ` : ""}${render.width} \u00d7 ${render.height}, ${render.fps} fps${popOut ? " (stage window)" : ""}`
+    ? `${render.auto > 0 ? `Auto ${render.auto}%${render.detail < 100 ? `, simulation ${render.detail}%` : ""}: ` : ""}${render.width} \u00d7 ${render.height}, ${render.fps} fps${popOut ? " (stage window)" : ""}`
     : "Visuals not on screen";
   $("#stage-button").innerHTML = `${icons.popout}<span>${popOut ? "Close Stage Window" : "Open Stage Window"}</span>`;
 }
@@ -1936,9 +1944,10 @@ function applyOverlayStatus(overlay, previewPaused) {
   $("#text-cue-next").disabled = cues < 2;
   $("#overlay-colour").hidden = (overlay.colourMode ?? 0) !== 0;
 
-  $("#logo-name").textContent = overlay.logoError || (overlay.logo ? `${overlay.logo}, ${overlay.logoWidth} \u00d7 ${overlay.logoHeight}` : "No logo");
-  $("#logo-name").classList.toggle("error", !!overlay.logoError);
-  $("#logo-clear").disabled = !overlay.logo;
+  $("#logo-name").textContent = overlay.logoMissing ? `Missing: ${overlay.logoMissing}` : overlay.logoError || (overlay.logo ? `${overlay.logo}, ${overlay.logoWidth} \u00d7 ${overlay.logoHeight}` : "No logo");
+  $("#logo-name").classList.toggle("error", !!(overlay.logoError || overlay.logoMissing));
+  $("#logo-name").title = overlay.logoMissing ? missingText : "";
+  $("#logo-clear").disabled = !overlay.logo && !overlay.logoMissing;
 
   const editing = document.activeElement;
   if (editing !== $("#overlay-text") && !textTimer) $("#overlay-text").value = overlay.text;
@@ -2570,9 +2579,9 @@ function applyCymaticsStatus(cym) {
   if (!cym || !cymaticsShown) return;
   cymImageAspect = cym.imageAspect || 0;
   for (const { name, clear } of cymImageRows) {
-    name.textContent = cym.imageError || cym.image || "Built-in: LUMEN";
-    name.title = name.textContent;
-    clear.hidden = !cym.image;
+    name.textContent = cym.imageMissing ? `Missing: ${cym.imageMissing}` : cym.imageError || cym.image || "Built-in: LUMEN";
+    name.title = cym.imageMissing ? missingText : name.textContent;
+    clear.hidden = !cym.image && !cym.imageMissing;
   }
   $("#cym-pitch").textContent = `${cym.hz.toFixed(cym.hz < 100 ? 1 : 0)} Hz (${cym.note})` + (cym.sure ? "" : ", held");
   $("#cym-pitch-dot").className = "dot " + (cym.sure || cym.held ? "ok" : "");
@@ -2683,6 +2692,8 @@ function applyStatus(status) {
     $("#map-points").textContent = status.mapping.points ? `${status.mapping.points} edge point${status.mapping.points === 1 ? "" : "s"}` : "";
     renderMapSurfaces(status.mapping);
   }
+  $("#limit-flashing").classList.toggle("on", !!status.limitFlashing);
+  $("#limit-flashing").setAttribute("aria-checked", String(!!status.limitFlashing));
   if (status.overlay) applyOverlayStatus(status.overlay, status.previewPaused);
 }
 
@@ -2976,7 +2987,9 @@ function init() {
 
   // The first time Lumen opens, a short tour of where things are.
   $("#tour-start").onclick = () => startTour();
-  native.tourSeen().then((seen) => { if (!seen) startTour(); });
+  // Before it, once on each computer, the warning about flashing lights.
+  const tourIfNew = () => native.tourSeen().then((seen) => { if (!seen) startTour(); });
+  native.flashingAsked().then((asked) => { if (asked) tourIfNew(); else askAboutFlashing(tourIfNew); });
 
   // No browser context menu ("Reload" etc.) inside a plugin.
   document.addEventListener("contextmenu", (event) => event.preventDefault());
@@ -3007,6 +3020,24 @@ const tourSteps = [
     text: "To find any control, type in the <b>search</b> box at the top. MIDI Learn (the knob button) puts any slider on your controller. You can take this tour again from <b>Control</b> &rsaquo; Sidebar." },
 ];
 let tourIndex = -1;
+
+function askAboutFlashing(done) {
+  const card = el("div", "tour-card");
+  card.id = "flashing-card";
+  card.setAttribute("role", "alertdialog");
+  card.setAttribute("aria-labelledby", "flashing-title");
+  card.innerHTML = `<h3 id="flashing-title">Flashing lights</h3>
+    <p>Lumen can flash and strobe quickly, which can trigger seizures in people with <b>photosensitive epilepsy</b>.
+    <b>Limit flashing</b> keeps its own flashes under three a second. Clips, custom shaders and fast scenes can still flash.
+    You can change this on the <b>Perform</b> tab.</p>
+    <div class="tour-buttons"><button class="push small" id="flashing-allow">Don't limit</button><span></span>
+    <button class="push small primary" id="flashing-limit">Limit flashing</button></div>`;
+  document.body.append(card);
+  const answer = (limit) => native.setLimitFlashing(limit).then((status) => { applyStatus(status); card.remove(); done(); });
+  $("#flashing-allow").onclick = () => answer(false);
+  $("#flashing-limit").onclick = () => answer(true);
+  $("#flashing-limit").focus();
+}
 
 function startTour() {
   tourIndex = 0;

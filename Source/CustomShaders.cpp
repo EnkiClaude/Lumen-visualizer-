@@ -131,6 +131,7 @@ bool CustomShaders::load (int slot, const juce::String& id, juce::String& error)
     const auto name = id.startsWith ("builtin:") ? id.fromFirstOccurrenceOf ("builtin:", false, false)
                                                  : juce::File (id).getFileNameWithoutExtension();
     const juce::SpinLock::ScopedLockType sl (lock);
+    unloaded[(size_t) slot] = {};
     slots[(size_t) slot] = { id, name, shader, {}, nextVersion++, 0, juce::Time::getMillisecondCounterHiRes() };
     statuses[(size_t) slot] = {};
     return true;
@@ -142,6 +143,7 @@ void CustomShaders::clear (int slot)
         return;
 
     const juce::SpinLock::ScopedLockType sl (lock);
+    unloaded[(size_t) slot] = {};
     slots[(size_t) slot] = {};
     slots[(size_t) slot].version = nextVersion++;
     statuses[(size_t) slot] = {};
@@ -156,6 +158,13 @@ void CustomShaders::retry (int slot)
     ++slots[(size_t) slot].retries;
     statuses[(size_t) slot].tooHeavy = false;
     statuses[(size_t) slot].error.clear();
+}
+
+juce::String CustomShaders::getMissingName (int slot) const
+{
+    const juce::SpinLock::ScopedLockType sl (lock);
+    const auto id = unloaded[(size_t) slot].isValid() ? unloaded[(size_t) slot].getProperty ("id").toString() : juce::String();
+    return id.startsWith ("builtin:") ? id.fromFirstOccurrenceOf (":", false, false) : id.isEmpty() ? id : juce::File (id).getFileName();
 }
 
 void CustomShaders::setInput (int slot, const juce::String& name, std::array<float, 4> value)
@@ -199,6 +208,12 @@ juce::ValueTree CustomShaders::toValueTree() const
     for (int i = 0; i < numSlots; ++i)
     {
         const auto& slot = slots[(size_t) i];
+        if (slot.id.isEmpty() && unloaded[(size_t) i].isValid())
+        {
+            tree.appendChild (unloaded[(size_t) i].createCopy(), nullptr);
+            continue;
+        }
+
         juce::ValueTree child ("Slot");
         child.setProperty ("index", i, nullptr);
         child.setProperty ("id", slot.id, nullptr);
@@ -233,7 +248,11 @@ void CustomShaders::fromValueTree (const juce::ValueTree& tree)
 
         juce::String error;
         if (! load (index, id, error))
-            continue;   // gone since: the slot stays empty
+        {
+            const juce::SpinLock::ScopedLockType sl (lock);   // gone since: the slot stays empty
+            unloaded[(size_t) index] = child.createCopy();
+            continue;
+        }
 
         for (int k = 0; k < 4; ++k)
             state.getParameter (Params::visualIds[Params::shaderInput (index, k)])->setValueNotifyingHost (sliders[(size_t) k]);
